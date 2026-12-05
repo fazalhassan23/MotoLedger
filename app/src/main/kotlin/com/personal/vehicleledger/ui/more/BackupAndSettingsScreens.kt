@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,9 +28,13 @@ import com.personal.vehicleledger.importexport.ImportMode
 import com.personal.vehicleledger.importexport.ImportPreview
 import com.personal.vehicleledger.importexport.ReconciliationReport
 import com.personal.vehicleledger.importexport.SelectiveExporter
+import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
+import com.personal.vehicleledger.ui.components.PremiumCard
+import com.personal.vehicleledger.ui.components.StatusPill
+import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.DomainResult
 import com.pvl.domain.describe
 import com.pvl.domain.fuelio.MappingOptions
@@ -50,7 +55,11 @@ fun BackupImportScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit
         }
     ) { pad ->
         Column(modifier = Modifier.padding(pad).fillMaxSize()) {
-            TabRow(selectedTabIndex = tab) {
+            TabRow(
+                selectedTabIndex = tab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.secondary,
+            ) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Fuelio Import") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Native & Cloud") })
             }
@@ -106,7 +115,13 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
             Text("Semicolon / Decimal Comma CSV")
         }
 
-        Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = busyMessage == null, modifier = Modifier.fillMaxWidth()) {
+        Button(
+            onClick = { filePicker.launch(arrayOf("*/*")) },
+            enabled = busyMessage == null,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) {
             Icon(Icons.Default.UploadFile, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Choose Fuelio ZIP / CSV")
@@ -127,8 +142,8 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
 
         preview?.let { pv ->
             val counts = pv.classifiedOutcomes.groupingBy { it.effectiveStatus }.eachCount()
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PremiumCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val tripCount = pv.scanned.csvFiles.sumOf { it.trips.size }
                     Text("Preview: ${pv.sourceName}", fontWeight = FontWeight.Bold)
                     Text("SHA-256: ${pv.scanned.sourceHash.take(16)}…", style = MaterialTheme.typography.bodySmall)
@@ -184,8 +199,8 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
 
         report?.let { r ->
             val repText = vm.container.importEngine.formatReconciliationText(r)
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PremiumCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(repText, style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "fuelio_reconciliation.txt", "text/plain") { out ->
@@ -378,9 +393,17 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             // Capability Matrix
             Text("Provider Capability Matrix", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             vm.capabilityMatrix().forEach { cap ->
-                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text("${cap.feature} — ${cap.provider}: ${cap.status.label}", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
+                val (bg, fg) = when (cap.status) {
+                    ProviderCapability.READY -> PvlBrandColors.EconGreenBg to PvlBrandColors.EconGreenFg
+                    ProviderCapability.OPT_IN_DISABLED, ProviderCapability.NOT_CONFIGURED -> PvlBrandColors.FuelPeachBg to PvlBrandColors.FuelPeachFg
+                    else -> PvlBrandColors.ServiceStoneBg to PvlBrandColors.ServiceStoneFg
+                }
+                PremiumCard {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${cap.feature} — ${cap.provider}: ${cap.status.label}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            StatusPill(cap.status.name, bg, fg)
+                        }
                         Text(cap.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
