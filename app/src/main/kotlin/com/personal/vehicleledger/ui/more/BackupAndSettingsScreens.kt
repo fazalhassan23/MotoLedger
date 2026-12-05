@@ -71,6 +71,7 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
     var preview by remember { mutableStateOf<ImportPreview?>(null) }
     var report by remember { mutableStateOf<ReconciliationReport?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var busyMessage by remember { mutableStateOf<String?>(null) }
     var conflictChoices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
     var showReplaceConfirm by remember { mutableStateOf(false) }
 
@@ -79,9 +80,14 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
             scope.launch {
                 errorMsg = null
                 report = null
-                when (val res = vm.inspectFuelioUri(uri, MappingOptions(currency = currency, zone = timezone, decimalComma = decimalComma))) {
-                    is DomainResult.Ok -> preview = res.value
-                    is DomainResult.Err -> errorMsg = res.error.describe()
+                busyMessage = "Scanning Fuelio archive & verifying integrity…"
+                try {
+                    when (val res = vm.inspectFuelioUri(uri, MappingOptions(currency = currency, zone = timezone, decimalComma = decimalComma))) {
+                        is DomainResult.Ok -> preview = res.value
+                        is DomainResult.Err -> errorMsg = res.error.describe()
+                    }
+                } finally {
+                    busyMessage = null
                 }
             }
         }
@@ -100,10 +106,17 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
             Text("Semicolon / Decimal Comma CSV")
         }
 
-        Button(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = busyMessage == null, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.UploadFile, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Choose Fuelio ZIP / CSV")
+        }
+
+        busyMessage?.let { msg ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
 
         errorMsg?.let {
@@ -116,9 +129,10 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
             val counts = pv.classifiedOutcomes.groupingBy { it.effectiveStatus }.eachCount()
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val tripCount = pv.scanned.csvFiles.sumOf { it.trips.size }
                     Text("Preview: ${pv.sourceName}", fontWeight = FontWeight.Bold)
                     Text("SHA-256: ${pv.scanned.sourceHash.take(16)}…", style = MaterialTheme.typography.bodySmall)
-                    Text("Files: ${pv.scanned.csvFiles.size} CSV, ${pv.scanned.mediaAssets.size} media, ${pv.scanned.gpxCandidates.size} GPX, ${pv.scanned.unknownMembers.size} archived unknowns")
+                    Text("Files: ${pv.scanned.csvFiles.size} CSV, ${pv.scanned.mediaAssets.size} media, ${pv.scanned.gpxCandidates.size} GPX, ${pv.scanned.routeTracks.size} routes, $tripCount trips, ${pv.scanned.unknownMembers.size} archived unknowns")
                     Text("Rows: Ready=${counts[RowStatus.READY] ?: 0}, Dup=${counts[RowStatus.DUPLICATE] ?: 0}, Conflict=${counts[RowStatus.CONFLICT] ?: 0}, Invalid=${counts[RowStatus.INVALID] ?: 0}, Archived=${counts[RowStatus.ARCHIVED] ?: 0}")
 
                     val conflicts = pv.classifiedOutcomes.filter { it.effectiveStatus == RowStatus.CONFLICT && it.outcome.sourceKey != null }
@@ -145,15 +159,24 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
                             onClick = {
                                 if (mode == ImportMode.REPLACE) showReplaceConfirm = true
                                 else scope.launch {
-                                    when (val res = vm.commitFuelio(ApprovedImportPlan(pv, mode, conflictResolutions = conflictChoices, allowUnresolved = true))) {
-                                        is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Import committed") }
-                                        is DomainResult.Err -> errorMsg = res.error.describe()
+                                    busyMessage = "Importing vehicles, logs, trips & media…"
+                                    try {
+                                        when (val res = vm.commitFuelio(ApprovedImportPlan(pv, mode, conflictResolutions = conflictChoices, allowUnresolved = true))) {
+                                            is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Import committed") }
+                                            is DomainResult.Err -> errorMsg = res.error.describe()
+                                        }
+                                    } finally {
+                                        busyMessage = null
                                     }
                                 }
                             },
+                            enabled = busyMessage == null,
                             modifier = Modifier.weight(1f),
                         ) { Text("Commit Import") }
-                        OutlinedButton(onClick = { preview = null; vm.notify("Import cancelled; ledger unchanged") }) { Text("Cancel") }
+                        OutlinedButton(
+                            onClick = { preview = null; vm.notify("Import cancelled; ledger unchanged") },
+                            enabled = busyMessage == null,
+                        ) { Text("Cancel") }
                     }
                 }
             }
@@ -185,9 +208,14 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
                 val pv = preview!!
                 showReplaceConfirm = false
                 scope.launch {
-                    when (val res = vm.commitFuelio(ApprovedImportPlan(pv, ImportMode.REPLACE, conflictResolutions = conflictChoices, allowUnresolved = true))) {
-                        is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Replace import committed") }
-                        is DomainResult.Err -> errorMsg = res.error.describe()
+                    busyMessage = "Backing up existing data & replacing garage…"
+                    try {
+                        when (val res = vm.commitFuelio(ApprovedImportPlan(pv, ImportMode.REPLACE, conflictResolutions = conflictChoices, allowUnresolved = true))) {
+                            is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Replace import committed") }
+                            is DomainResult.Err -> errorMsg = res.error.describe()
+                        }
+                    } finally {
+                        busyMessage = null
                     }
                 }
             },

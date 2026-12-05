@@ -7,8 +7,8 @@
 
 | Suite / Gate | Command | Result | Observed Details |
 |---|---|---|---|
-| Pure Domain Unit Tests | `./gradlew :core:domain:test :core:domain:jacocoTestReport` | **PASS** | `49` tests run, `0` failures, `0` errors, `0` skipped |
-| Domain Coverage (JaCoCo) | `core/domain/build/reports/jacoco/test/jacocoTestReport.xml` | **PASS** | Line: `1573/1733` (`90.8%`); Instruction: `18494/22802` (`81.1%`); Class: `115/129` (`89.1%`); Branch: `1224/2117` (`57.8%`) |
+| Pure Domain Unit Tests | `./gradlew :core:domain:test :core:domain:jacocoTestReport` | **PASS** | `51` tests run, `0` failures, `0` errors, `0` skipped |
+| Domain Coverage (JaCoCo) | `core/domain/build/reports/jacoco/test/jacocoTestReport.xml` | **PASS** | Line: `1782/1955` (`91.2%`); Instruction: `20622/25246` (`81.7%`); Class: `118/132` (`89.4%`); Branch: `1458/2501` (`58.3%`) |
 | App Robolectric / Room Integration Tests | `./gradlew :app:testDebugUnitTest` | **PASS** | `8` tests run (`DatabaseAndLedgerTest`, `ImportAndBackupIntegrationTest`, `PdfAndProviderTest`), `0` failures, `0` errors, `0` skipped |
 | Android 14 Emulator Instrumentation E2E | `./gradlew :app:connectedDebugAndroidTest` | **PASS** | `4/4` full-stack UI & platform tests passed on `pvl_api34(AVD) - 14`, `0` failures, `0` skipped |
 | Android Lint | `./gradlew :app:lintDebug` | **PASS** | `0` errors (`lintVitalRelease` also passed) |
@@ -38,10 +38,14 @@
 
 | Artifact | Path | Size (bytes) | SHA-256 |
 |---|---|---|---|
-| Debug APK | `app/build/outputs/apk/debug/app-debug.apk` | `71665293` | `a5c1c0c5fde4ad7a5c665798f4064008a229d274fdc945e63064acb41ff40d24` |
-| Signed Release APK | `app/build/outputs/apk/release/app-release.apk` | `63130724` | `7d55728aae7d57fea238e857eb902ff219c1dcc2e24c706493c6d29fcd4921a5` |
+| Debug APK | `app/build/outputs/apk/debug/app-debug.apk` | `71667897` | `965a40f263f09ac1ce616cdf5220bb34f5e3a70410bcbc74185a5464711194e8` |
+| Signed Release APK | `app/build/outputs/apk/release/app-release.apk` | `63147108` | `517accc8ae9a44e863491dd53f717aab945585f6be20fe83dee23d450c277f98` |
 
-## 6. Remaining Owner-Dependent & Physical Hardware Gates
-1. Import the owner's real Fuelio `.fuelio.zip` backup to verify real-world reconciliation (`FR-22`).
-2. Physical device verification for 60-minute screen-off GPS battery (`NFR-05`), paired car Bluetooth `ACL_CONNECTED`/`DISCONNECTED` (`FR-13`), CameraX receipt capture (`FR-07`), launcher widget pins (`FR-20`), TalkBack + 200% font scale (`NFR-08`), and Android Auto DHU / car head unit (`FR-21`).
-3. Optional live external provider tests if owner configures an OpenRouteService key, HTTPS station price feed, or Drive/Dropbox OAuth client ID.
+## 6. Real-World Multi-Vehicle Fuelio Archive Verification (Foreground Release Build)
+- Verified real multi-vehicle `.fuelio.zip` migration via Android SAF DocumentsUI picker on the signed release APK running in foreground `pvl_api34`:
+  - `## TripLog` summary rows, `routes.data` nested ZIP tracks (`.gpx`, telemetry CSV `.data`, and Google Encoded Polyline `.route`), nested `pictures.data` JPEG receipt thumbnails, Fuelio `RemindDate=2011-01-01` unset sentinel filtering, standard Fuelio `FuelType` code resolution, and 100% source-to-target financial reconciliation (`Status: PASS`, `0` invalid/conflict/archived unknown rows).
+  - Verified live Home economy & spend KPIs, Fuel/Cost logs + downsampled receipt thumbnails, Trips list & linked route detail view, Explore favorite stations, Reminders & Analytics charts, and native Android `PdfDocument` export (`seller.pdf` share sheet).
+
+## 7. Remaining Physical Hardware & Optional Provider Gates
+1. Physical device verification for 60-minute screen-off GPS battery (`NFR-05`), paired car Bluetooth `ACL_CONNECTED`/`DISCONNECTED` (`FR-13`), CameraX receipt capture (`FR-07`), launcher widget pins (`FR-20`), TalkBack + 200% font scale (`NFR-08`), and Android Auto DHU / car head unit (`FR-21`).
+2. Optional live external provider tests if owner configures an OpenRouteService key, HTTPS station price feed, or Drive/Dropbox OAuth client ID.
