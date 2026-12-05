@@ -786,6 +786,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun scanReceipt(uri: Uri): OcrScanResult? = container.ocrEngine.scanUri(uri)
 
+    suspend fun scanOdometer(uri: Uri): Pair<String, BigDecimal?> = container.ocrEngine.scanOdometerUri(uri)
+
     suspend fun computeRoute(points: List<GeoPoint>, options: RouteOptions): ProviderResult<List<RouteAlternative>> =
         container.routingProvider.computeRoute(points, options)
 
