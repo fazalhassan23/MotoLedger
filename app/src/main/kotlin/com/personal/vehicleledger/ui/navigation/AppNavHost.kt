@@ -71,6 +71,11 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
             "add-fuel" -> { navController.navigate("fuel_form"); onDeepLinkHandled() }
             "trips" -> { navController.navigate(Routes.TRIPS); onDeepLinkHandled() }
             "reminders" -> { navController.navigate(Routes.REMINDERS); onDeepLinkHandled() }
+            "oauth2redirect" -> {
+                vm.handleOAuthRedirect(initialDeepLink)
+                navController.navigate(Routes.BACKUP_IMPORT)
+                onDeepLinkHandled()
+            }
         }
     }
 

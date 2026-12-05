@@ -1,6 +1,7 @@
 package com.personal.vehicleledger.providers
 
 import android.content.Context
+import android.net.Uri
 import com.personal.vehicleledger.data.SecureCredentialStore
 import com.pvl.domain.DomainError
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.Request
@@ -52,6 +54,94 @@ class CloudBackupManager(
         val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
         return verifier to challenge
+    }
+
+    /** Initiates an OAuth2 Authorization Code + PKCE browser flow using user-supplied Client ID. */
+    fun startPkceAuthorization(provider: String, clientId: String): Uri {
+        val cleanClient = clientId.trim()
+        val clientKey = if (provider == "DRIVE") SecureCredentialStore.KEY_DRIVE_CLIENT_ID else SecureCredentialStore.KEY_DROPBOX_CLIENT_ID
+        creds.put(clientKey, cleanClient)
+        val (verifier, challenge) = generatePkceVerifierAndChallenge()
+        creds.put(SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER, verifier)
+        creds.put(SecureCredentialStore.KEY_OAUTH_PKCE_PROVIDER, provider)
+        return if (provider == "DRIVE") {
+            Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
+                .appendQueryParameter("client_id", cleanClient)
+                .appendQueryParameter("redirect_uri", REDIRECT_URI)
+                .appendQueryParameter("response_type", "code")
+                .appendQueryParameter("scope", "https://www.googleapis.com/auth/drive.appdata")
+                .appendQueryParameter("code_challenge", challenge)
+                .appendQueryParameter("code_challenge_method", "S256")
+                .appendQueryParameter("access_type", "offline")
+                .appendQueryParameter("prompt", "consent")
+                .build()
+        } else {
+            Uri.parse("https://www.dropbox.com/oauth2/authorize").buildUpon()
+                .appendQueryParameter("client_id", cleanClient)
+                .appendQueryParameter("redirect_uri", REDIRECT_URI)
+                .appendQueryParameter("response_type", "code")
+                .appendQueryParameter("token_access_type", "offline")
+                .appendQueryParameter("code_challenge", challenge)
+                .appendQueryParameter("code_challenge_method", "S256")
+                .build()
+        }
+    }
+
+    /** Exchanges a PKCE authorization [code] for an access token and stores it in Android Keystore. */
+    suspend fun exchangeAuthorizationCode(code: String, explicitProvider: String? = null): ProviderResult<String> =
+        withContext(Dispatchers.IO) {
+            val provider = explicitProvider ?: creds.get(SecureCredentialStore.KEY_OAUTH_PKCE_PROVIDER)
+                ?: return@withContext ProviderResult.Err(DomainError.NotConfigured("OAuth provider"))
+            val verifier = creds.get(SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER)
+                ?: return@withContext ProviderResult.Err(DomainError.NotConfigured("PKCE verifier"))
+            val clientKey = if (provider == "DRIVE") SecureCredentialStore.KEY_DRIVE_CLIENT_ID else SecureCredentialStore.KEY_DROPBOX_CLIENT_ID
+            val clientId = creds.get(clientKey)
+                ?: return@withContext ProviderResult.Err(DomainError.NotConfigured("$provider Client ID"))
+            if (!ProviderHttp.isOnline(context)) return@withContext ProviderResult.Err(DomainError.Offline)
+
+            val endpoint = if (provider == "DRIVE") "https://oauth2.googleapis.com/token" else "https://api.dropboxapi.com/oauth2/token"
+            val body = FormBody.Builder()
+                .add("code", code.trim())
+                .add("client_id", clientId)
+                .add("code_verifier", verifier)
+                .add("grant_type", "authorization_code")
+                .add("redirect_uri", REDIRECT_URI)
+                .build()
+            val req = Request.Builder().url(endpoint).post(body).build()
+            try {
+                ProviderHttp.client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext ProviderResult.Err(DomainError.ProviderError(resp.code, resp.message))
+                    val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                    val access = obj["access_token"]?.jsonPrimitive?.content
+                        ?: return@withContext ProviderResult.Err(DomainError.ProviderError(resp.code, "Missing access_token"))
+                    val refresh = obj["refresh_token"]?.jsonPrimitive?.content
+                    if (provider == "DRIVE") {
+                        creds.put(SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN, access)
+                        if (refresh != null) creds.put(SecureCredentialStore.KEY_DRIVE_REFRESH_TOKEN, refresh)
+                    } else {
+                        creds.put(SecureCredentialStore.KEY_DROPBOX_ACCESS_TOKEN, access)
+                        if (refresh != null) creds.put(SecureCredentialStore.KEY_DROPBOX_REFRESH_TOKEN, refresh)
+                    }
+                    creds.put(SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER, null)
+                    ProviderResult.Ok(provider)
+                }
+            } catch (e: Exception) {
+                ProviderResult.Err(DomainError.ProviderError(null, e.message ?: "OAuth token exchange failed"))
+            }
+        }
+
+    fun disconnect(provider: String) {
+        if (provider == "DRIVE") {
+            creds.put(SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN, null)
+            creds.put(SecureCredentialStore.KEY_DRIVE_REFRESH_TOKEN, null)
+        } else if (provider == "DROPBOX") {
+            creds.put(SecureCredentialStore.KEY_DROPBOX_ACCESS_TOKEN, null)
+            creds.put(SecureCredentialStore.KEY_DROPBOX_REFRESH_TOKEN, null)
+        }
+    }
+
+    companion object {
+        const val REDIRECT_URI = "pvl://oauth2redirect"
     }
 
     suspend fun uploadBackup(provider: String, filename: String, archiveBytes: ByteArray): ProviderResult<RemoteBackupMeta> =

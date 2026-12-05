@@ -833,6 +833,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun computeRoute(points: List<GeoPoint>, options: RouteOptions): ProviderResult<List<RouteAlternative>> =
         container.routingProvider.computeRoute(points, options)
 
+    fun handleOAuthRedirect(uriString: String) = viewModelScope.launch {
+        val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return@launch
+        val error = parsed.getQueryParameter("error")
+        if (!error.isNullOrBlank()) {
+            notify("Cloud sign-in declined: $error")
+            return@launch
+        }
+        val code = parsed.getQueryParameter("code") ?: return@launch
+        when (val res = container.cloudBackup.exchangeAuthorizationCode(code)) {
+            is ProviderResult.Ok -> {
+                container.prefs.update { it.copy(cloudProvider = res.value) }
+                notify("Connected ${res.value} cloud backup")
+            }
+            is ProviderResult.Err -> notify("Cloud auth failed: ${res.error.describe()}")
+        }
+    }
+
     suspend fun inspectFuelioUri(uri: Uri, options: MappingOptions): DomainResult<ImportPreview> = withContext(Dispatchers.IO) {
         val resolver = getApplication<Application>().contentResolver
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
