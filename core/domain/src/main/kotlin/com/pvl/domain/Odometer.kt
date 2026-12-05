@@ -1,0 +1,131 @@
+package com.pvl.domain
+
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/** A reading on the vehicle's chronological odometer stream. */
+data class OdoPoint(val id: String, val localDateTime: String, val ordinal: Int, val logicalM: Long)
+
+/** A reset/replacement: readings at or after [startLocal] get [offsetM] added to raw metres. */
+data class OdoSegmentDef(val id: String, val startLocal: String, val offsetM: Long)
+
+object Odometer {
+    fun logical(rawM: Long, localDateTime: String, segments: List<OdoSegmentDef>): Long {
+        val seg = segments.filter { it.startLocal <= localDateTime }.maxByOrNull { it.startLocal }
+        return rawM + (seg?.offsetM ?: 0)
+    }
+
+    sealed interface Check {
+        data object Ok : Check
+        data class LowerThanPrevious(val previous: OdoPoint) : Check
+        data class HigherThanNext(val next: OdoPoint) : Check
+    }
+
+    /**
+     * FR-03 AC1: a reading must not be lower than the latest earlier reading nor higher than the
+     * next later one. Equal readings are allowed (zero distance). [excludeId] skips the entry being edited.
+     */
+    fun check(stream: List<OdoPoint>, localDateTime: String, ordinal: Int, logicalM: Long, excludeId: String? = null): Check {
+        val others = stream.filter { it.id != excludeId }
+        val key = localDateTime to ordinal
+        val prev = others.filter { (it.localDateTime to it.ordinal).cmp(key) <= 0 }.maxWithOrNull(compareBy({ it.localDateTime }, { it.ordinal }))
+        val next = others.filter { (it.localDateTime to it.ordinal).cmp(key) > 0 }.minWithOrNull(compareBy({ it.localDateTime }, { it.ordinal }))
+        if (prev != null && logicalM < prev.logicalM) return Check.LowerThanPrevious(prev)
+        if (next != null && logicalM > next.logicalM) return Check.HigherThanNext(next)
+        return Check.Ok
+    }
+
+    private fun Pair<String, Int>.cmp(o: Pair<String, Int>): Int = compareValuesBy(this, o, { it.first }, { it.second })
+
+    /** FR-03 AC2: latest timestamped valid reading, not the maximum raw value. */
+    fun latest(stream: List<OdoPoint>): OdoPoint? = stream.maxWithOrNull(compareBy({ it.localDateTime }, { it.ordinal }))
+}
+
+enum class ReminderSeverity { NONE, UPCOMING, URGENT, DUE }
+
+data class ReminderSpec(
+    val dueDate: LocalDate?,
+    val dueOdoM: Long?,
+    val warningDays: Int,
+    val warningDistanceM: Long,
+    val anchorDate: LocalDate?,
+    val anchorOdoM: Long?,
+    val repeatMonths: Int?,
+    val repeatDistanceM: Long?,
+)
+
+data class ReminderState(
+    val severity: ReminderSeverity,
+    val dateSeverity: ReminderSeverity?,
+    val odoSeverity: ReminderSeverity?,
+    val daysRemaining: Long?,
+    val distanceRemainingM: Long?,
+    val progress: Double?,
+)
+
+/** ALG-04 reminders and recurrence. */
+object Reminders {
+    fun evaluate(spec: ReminderSpec, today: LocalDate, currentOdoM: Long?): ReminderState {
+        val dateSev = spec.dueDate?.let { t ->
+            when {
+                !today.isBefore(t) -> ReminderSeverity.DUE
+                !today.isBefore(t.minusDays(spec.warningDays.toLong())) -> ReminderSeverity.URGENT
+                else -> ReminderSeverity.UPCOMING
+            }
+        }
+        val odoSev = if (spec.dueOdoM != null && currentOdoM != null) when {
+            currentOdoM >= spec.dueOdoM -> ReminderSeverity.DUE
+            currentOdoM >= spec.dueOdoM - spec.warningDistanceM -> ReminderSeverity.URGENT
+            else -> ReminderSeverity.UPCOMING
+        } else null
+        val severity = listOfNotNull(dateSev, odoSev).maxByOrNull { it.ordinal } ?: ReminderSeverity.NONE
+        val days = spec.dueDate?.let { ChronoUnit.DAYS.between(today, it) }
+        val dist = if (spec.dueOdoM != null && currentOdoM != null) spec.dueOdoM - currentOdoM else null
+        val pDate = if (spec.dueDate != null && spec.anchorDate != null && spec.dueDate.isAfter(spec.anchorDate))
+            ChronoUnit.DAYS.between(spec.anchorDate, today).toDouble() / ChronoUnit.DAYS.between(spec.anchorDate, spec.dueDate) else null
+        val pOdo = if (spec.dueOdoM != null && spec.anchorOdoM != null && currentOdoM != null && spec.dueOdoM > spec.anchorOdoM)
+            (currentOdoM - spec.anchorOdoM).toDouble() / (spec.dueOdoM - spec.anchorOdoM) else null
+        val progress = listOfNotNull(pDate, pOdo).maxOrNull()?.coerceIn(0.0, 1.0)
+        return ReminderState(severity, dateSev, odoSev, days, dist, progress)
+    }
+
+    data class NextSchedule(val dueDate: LocalDate?, val dueOdoM: Long?, val anchorDate: LocalDate, val anchorOdoM: Long?)
+
+    /** Repeat from the actual completion date/odometer; null when the reminder does not repeat. */
+    fun next(spec: ReminderSpec, completedOn: LocalDate, completedOdoM: Long?): NextSchedule? {
+        if (spec.repeatMonths == null && spec.repeatDistanceM == null) return null
+        val date = spec.repeatMonths?.let { completedOn.plusMonths(it.toLong()) }
+        val odo = if (spec.repeatDistanceM != null && completedOdoM != null) completedOdoM + spec.repeatDistanceM else null
+        if (date == null && odo == null) return null
+        return NextSchedule(date, odo, completedOn, completedOdoM)
+    }
+}
+
+object Recurrence {
+    /**
+     * Monthly recurrence preserving the anchor day: Jan 31 -> Feb 28/29 -> Mar 31.
+     * Occurrence n is always computed from the anchor, never from the previous clamped date.
+     */
+    fun occurrence(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, n: Int): LocalDate = when {
+        intervalMonths != null && intervalMonths > 0 -> anchor.plusMonths(intervalMonths.toLong() * n) // plusMonths clamps to month end
+        intervalDays != null && intervalDays > 0 -> anchor.plusDays(intervalDays.toLong() * n)
+        else -> anchor
+    }
+
+    /** Occurrences in [from, to] inclusive; bounded to [limit] to avoid unbounded catch-up. */
+    fun occurrencesBetween(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, from: LocalDate, to: LocalDate, limit: Int = 120): List<LocalDate> {
+        if ((intervalMonths ?: 0) <= 0 && (intervalDays ?: 0) <= 0) return if (!anchor.isBefore(from) && !anchor.isAfter(to)) listOf(anchor) else emptyList()
+        val out = mutableListOf<LocalDate>()
+        var n = 0
+        while (out.size < limit && n < 10_000) {
+            val d = occurrence(anchor, intervalMonths, intervalDays, n)
+            if (d.isAfter(to)) break
+            if (!d.isBefore(from)) out += d
+            n++
+        }
+        return out
+    }
+
+    /** Idempotency key for posting an occurrence. */
+    fun key(templateId: String, occurrence: LocalDate) = "$templateId|$occurrence"
+}

@@ -1,0 +1,405 @@
+package com.pvl.domain.report
+
+import com.pvl.domain.Analytics
+import com.pvl.domain.ConsumptionEngine
+import com.pvl.domain.ConsumptionSegment
+import com.pvl.domain.CostRecord
+import com.pvl.domain.Direction
+import com.pvl.domain.DistanceUnit
+import com.pvl.domain.EconomyUnit
+import com.pvl.domain.FuelRecord
+import com.pvl.domain.MC
+import com.pvl.domain.QuantityUnit
+import com.pvl.domain.csv.CsvParser
+import com.pvl.domain.plain
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+
+enum class ReportType(val title: String) {
+    SELLER("Seller Vehicle Summary"),
+    CUSTOM("Custom Vehicle Report"),
+    COST_OF_OWNERSHIP("Total Cost of Ownership"),
+    ANNUAL_SUMMARY("Annual Summary"),
+    FUEL_EFFICIENCY("Fuel Efficiency Report"),
+    MAINTENANCE_HISTORY("Maintenance & Service History"),
+    TAX_MILEAGE("Tax / Mileage Log"),
+    WEEKLY_TRIP_SUMMARY("Weekly Trip Summary"),
+    TRIP_LOG("Trip Log"),
+}
+
+data class ReportCostItem(
+    val date: String,
+    val title: String,
+    val category: String,
+    val amount: BigDecimal?,
+    val currency: String,
+    val direction: Direction,
+    val odoDisplay: String?,
+    val notes: String?,
+)
+
+data class ReportFuelItem(
+    val date: String,
+    val odoDisplay: String,
+    val quantity: BigDecimal,
+    val unit: QuantityUnit,
+    val paid: BigDecimal?,
+    val currency: String,
+    val fillKind: String,
+    val station: String?,
+    val notes: String?,
+)
+
+data class ReportTripItem(
+    val date: String,
+    val weekKey: String,
+    val category: String,
+    val distanceM: Long?,
+    val activeDurationMs: Long?,
+    val startLabel: String?,
+    val endLabel: String?,
+    val estimateAmount: BigDecimal?,
+    val currency: String?,
+    val notes: String?,
+)
+
+data class ReportDataset(
+    val vehicleName: String,
+    val makeModelYear: String?,
+    val vin: String?,
+    val plate: String?,
+    val insuranceRef: String?,
+    val currency: String,
+    val distanceUnit: DistanceUnit,
+    val economyUnit: EconomyUnit,
+    val dateRangeLabel: String,
+    val generatedOn: LocalDate,
+    val fuels: List<ReportFuelItem>,
+    val segments: List<ConsumptionSegment>,
+    val costs: List<ReportCostItem>,
+    val trips: List<ReportTripItem>,
+    val fuelRecordsForAnalytics: List<FuelRecord>,
+    val costRecordsForAnalytics: List<CostRecord>,
+)
+
+data class CustomReportOptions(
+    val includeFuel: Boolean = true,
+    val includeCosts: Boolean = true,
+    val includeTrips: Boolean = true,
+    val includeAmounts: Boolean = true,
+    val includeNotes: Boolean = true,
+    val includeVinPlate: Boolean = false,
+    val includeLocations: Boolean = false,
+    val includePricesOnSeller: Boolean = false,
+    val selectedCategories: Set<String> = emptySet(), // empty = all
+)
+
+data class ReportSection(
+    val title: String,
+    val headers: List<String>,
+    val rows: List<List<String>>,
+    val summaryPairs: List<Pair<String, String>> = emptyList(),
+)
+
+data class ReportDocument(
+    val type: ReportType,
+    val title: String,
+    val metadata: List<Pair<String, String>>,
+    val sections: List<ReportSection>,
+    val disclaimers: List<String>,
+    val isEmpty: Boolean,
+)
+
+/**
+ * FR-16 offline report builder covering all 9 report types with Seller privacy defaults,
+ * actual-vs-estimated separation, explicit unavailable labels, and CSV/text renderers.
+ */
+object ReportBuilder {
+    fun build(
+        type: ReportType,
+        data: ReportDataset,
+        options: CustomReportOptions = CustomReportOptions(),
+    ): ReportDocument {
+        val meta = mutableListOf(
+            "Vehicle" to data.vehicleName,
+            "Period" to data.dateRangeLabel,
+            "Currency" to data.currency,
+            "Distance Unit" to data.distanceUnit.label,
+            "Economy Unit" to data.economyUnit.label,
+            "Generated" to data.generatedOn.toString(),
+            "Engine" to "PVL v${ConsumptionEngine.ALGORITHM_VERSION}",
+        )
+        data.makeModelYear?.let { meta += "Model" to it }
+
+        val showPrivate = when (type) {
+            ReportType.SELLER -> options.includeVinPlate
+            ReportType.CUSTOM -> options.includeVinPlate
+            else -> true
+        }
+        if (showPrivate) {
+            data.vin?.let { meta += "VIN" to it }
+            data.plate?.let { meta += "Plate" to it }
+        }
+
+        val showAmounts = when (type) {
+            ReportType.SELLER -> options.includePricesOnSeller
+            ReportType.CUSTOM -> options.includeAmounts
+            else -> true
+        }
+
+        val filteredCosts = if (options.selectedCategories.isEmpty()) data.costs
+        else data.costs.filter { it.category in options.selectedCategories }
+
+        val disclaimers = mutableListOf<String>()
+        val sections = mutableListOf<ReportSection>()
+
+        val moneyByMonth = Analytics.byCurrencyMonth(data.fuelRecordsForAnalytics, data.costRecordsForAnalytics)[data.currency].orEmpty()
+        val totals = Analytics.totals(moneyByMonth)
+        val weighted = ConsumptionEngine.weightedEconomy(data.segments, data.economyUnit)
+        val segTotals = ConsumptionEngine.weightedTotals(data.segments)
+
+        when (type) {
+            ReportType.SELLER -> {
+                disclaimers += "Seller report redacts VIN, plate, coordinates, notes and purchase prices by default."
+                val summary = mutableListOf(
+                    "Weighted Economy" to (weighted?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${data.economyUnit.label}" } ?: "Unavailable"),
+                    "Fuel Fills" to data.fuels.size.toString(),
+                    "Service & Maintenance Records" to filteredCosts.size.toString(),
+                )
+                if (showAmounts) {
+                    summary += "Actual Spend (Gross)" to "${totals.gross.plain()} ${data.currency}"
+                }
+                sections += ReportSection("Vehicle Highlights", emptyList(), emptyList(), summary)
+                if (filteredCosts.isNotEmpty()) {
+                    val headers = if (showAmounts) listOf("Date", "Title", "Category", "Odometer", "Amount")
+                    else listOf("Date", "Title", "Category", "Odometer")
+                    val rows = filteredCosts.map { c ->
+                        val base = mutableListOf(c.date, c.title, c.category, c.odoDisplay ?: "Unknown")
+                        if (showAmounts) base += (c.amount?.let { "${it.plain()} ${c.currency}" } ?: "Unknown")
+                        base
+                    }
+                    sections += ReportSection("Maintenance History", headers, rows)
+                }
+            }
+
+            ReportType.COST_OF_OWNERSHIP -> {
+                val summary = listOf(
+                    "Fuel Actual Spend" to "${totals.fuel.plain()} ${data.currency}",
+                    "Other Expenses" to "${totals.expense.plain()} ${data.currency}",
+                    "Gross Spending" to "${totals.gross.plain()} ${data.currency}",
+                    "Income" to "${totals.income.plain()} ${data.currency}",
+                    "Net Ownership Cost" to "${totals.net.plain()} ${data.currency}",
+                    "Unknown Cost Rows" to totals.unknownCount.toString(),
+                    "Estimated Trip Costs (Not in Actual)" to "${sumTripEstimates(data.trips).plain()} ${data.currency}",
+                )
+                sections += ReportSection("Ownership Cost Breakdown", emptyList(), emptyList(), summary)
+                val byCat = Analytics.byCategory(data.costRecordsForAnalytics, data.currency)
+                if (byCat.isNotEmpty()) {
+                    sections += ReportSection(
+                        "By Expense Category",
+                        listOf("Category", "Amount (${data.currency})"),
+                        byCat.map { (k, v) -> listOf(k, v.plain()) },
+                    )
+                }
+            }
+
+            ReportType.ANNUAL_SUMMARY -> {
+                val byYear = moneyByMonth.entries.groupBy { it.key.year }
+                val rows = byYear.toSortedMap().map { (year, entries) ->
+                    val b = entries.fold(com.pvl.domain.MoneyBucket.ZERO) { acc, e -> acc + e.value }
+                    listOf(year.toString(), b.fuel.plain(), b.expense.plain(), b.income.plain(), b.net.plain(), b.unknownCount.toString())
+                }
+                sections += ReportSection(
+                    "Annual Totals (${data.currency})",
+                    listOf("Year", "Fuel", "Other Expenses", "Income", "Net", "Unknown Rows"),
+                    rows,
+                )
+            }
+
+            ReportType.FUEL_EFFICIENCY -> {
+                val segRows = data.segments.map { s ->
+                    val distDisp = data.distanceUnit.fromMetres(s.distanceM).setScale(1, RoundingMode.HALF_EVEN).plain()
+                    val econ = s.economy(data.economyUnit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable"
+                    val est = s.costEstimate?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable"
+                    listOf(s.startId.take(8), s.endId.take(8), "$distDisp ${data.distanceUnit.label}", s.consumed?.plain() ?: "-", econ, est, s.quality.name)
+                }
+                sections += ReportSection(
+                    "Consumption Intervals",
+                    listOf("From", "To", "Distance", "Consumed", data.economyUnit.label, "Est. Burned Cost", "Quality"),
+                    segRows,
+                    summaryPairs = listOf(
+                        "Measured + Estimated Segments" to segTotals.segments.toString(),
+                        "Weighted Overall Economy" to (weighted?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${data.economyUnit.label}" } ?: "Unavailable"),
+                    ),
+                )
+            }
+
+            ReportType.MAINTENANCE_HISTORY -> {
+                val rows = filteredCosts.map { c ->
+                    listOf(
+                        c.date,
+                        c.title,
+                        c.category,
+                        c.direction.name,
+                        c.odoDisplay ?: "Unknown",
+                        c.amount?.let { "${it.plain()} ${c.currency}" } ?: "Unknown",
+                        c.notes.orEmpty(),
+                    )
+                }
+                sections += ReportSection(
+                    "Maintenance & Costs",
+                    listOf("Date", "Title", "Category", "Direction", "Odometer", "Amount", "Notes"),
+                    rows,
+                )
+            }
+
+            ReportType.TAX_MILEAGE -> {
+                disclaimers += "Informational mileage summary only; this report is not tax, accounting, or legal advice."
+                val byCat = data.trips.groupBy { it.category }
+                val summary = byCat.map { (cat, list) ->
+                    val m = list.sumOf { it.distanceM ?: 0L }
+                    val d = data.distanceUnit.fromMetres(m).setScale(2, RoundingMode.HALF_EVEN).plain()
+                    "$cat Distance" to "$d ${data.distanceUnit.label} (${list.size} trips)"
+                }
+                val rows = data.trips.map { t ->
+                    val d = t.distanceM?.let { data.distanceUnit.fromMetres(it).setScale(2, RoundingMode.HALF_EVEN).plain() } ?: "Unknown"
+                    listOf(
+                        t.date,
+                        t.category,
+                        t.startLabel ?: "-",
+                        t.endLabel ?: "-",
+                        "$d ${data.distanceUnit.label}",
+                        t.estimateAmount?.let { "${it.plain()} ${t.currency ?: data.currency}" } ?: "Unavailable",
+                    )
+                }
+                sections += ReportSection(
+                    "Mileage Log",
+                    listOf("Date", "Category", "Origin", "Destination", "Distance", "Est. Rate Value"),
+                    rows,
+                    summaryPairs = summary,
+                )
+            }
+
+            ReportType.WEEKLY_TRIP_SUMMARY -> {
+                val byWeek = data.trips.groupBy { it.weekKey }.toSortedMap()
+                val rows = byWeek.map { (wk, list) ->
+                    val dist = data.distanceUnit.fromMetres(list.sumOf { it.distanceM ?: 0L }).setScale(2, RoundingMode.HALF_EVEN).plain()
+                    val mins = list.sumOf { it.activeDurationMs ?: 0L } / 60_000L
+                    val est = sumTripEstimates(list).setScale(2, RoundingMode.HALF_EVEN).plain()
+                    listOf(wk, list.size.toString(), "$dist ${data.distanceUnit.label}", "${mins} min", "$est ${data.currency}")
+                }
+                sections += ReportSection(
+                    "Weekly Summary",
+                    listOf("Week", "Trips", "Distance", "Active Duration", "Est. Cost"),
+                    rows,
+                )
+            }
+
+            ReportType.TRIP_LOG -> {
+                val rows = data.trips.map { t ->
+                    val d = t.distanceM?.let { data.distanceUnit.fromMetres(it).setScale(2, RoundingMode.HALF_EVEN).plain() } ?: "Unknown"
+                    val mins = t.activeDurationMs?.let { "${it / 60_000L} min" } ?: "Unknown"
+                    listOf(t.date, t.category, t.startLabel ?: "-", t.endLabel ?: "-", d, mins, t.notes.orEmpty())
+                }
+                sections += ReportSection(
+                    "Trips",
+                    listOf("Date", "Category", "Start", "End", "Distance (${data.distanceUnit.label})", "Duration", "Notes"),
+                    rows,
+                )
+            }
+
+            ReportType.CUSTOM -> {
+                if (options.includeFuel && data.fuels.isNotEmpty()) {
+                    val headers = buildList {
+                        add("Date"); add("Odometer"); add("Quantity"); add("Type")
+                        if (showAmounts) add("Paid")
+                        if (options.includeLocations) add("Station")
+                        if (options.includeNotes) add("Notes")
+                    }
+                    val rows = data.fuels.map { f ->
+                        buildList {
+                            add(f.date); add(f.odoDisplay); add("${f.quantity.plain()} ${f.unit.label}"); add(f.fillKind)
+                            if (showAmounts) add(f.paid?.let { "${it.plain()} ${f.currency}" } ?: "Unknown")
+                            if (options.includeLocations) add(f.station ?: "-")
+                            if (options.includeNotes) add(f.notes.orEmpty())
+                        }
+                    }
+                    sections += ReportSection("Fuel Entries", headers, rows)
+                }
+                if (options.includeCosts && filteredCosts.isNotEmpty()) {
+                    val headers = buildList {
+                        add("Date"); add("Title"); add("Category"); add("Direction")
+                        if (showAmounts) add("Amount")
+                        if (options.includeNotes) add("Notes")
+                    }
+                    val rows = filteredCosts.map { c ->
+                        buildList {
+                            add(c.date); add(c.title); add(c.category); add(c.direction.name)
+                            if (showAmounts) add(c.amount?.let { "${it.plain()} ${c.currency}" } ?: "Unknown")
+                            if (options.includeNotes) add(c.notes.orEmpty())
+                        }
+                    }
+                    sections += ReportSection("Expenses & Income", headers, rows)
+                }
+                if (options.includeTrips && data.trips.isNotEmpty()) {
+                    val headers = buildList {
+                        add("Date"); add("Category"); add("Distance (${data.distanceUnit.label})")
+                        if (showAmounts) add("Est. Cost")
+                        if (options.includeNotes) add("Notes")
+                    }
+                    val rows = data.trips.map { t ->
+                        buildList {
+                            add(t.date); add(t.category)
+                            add(t.distanceM?.let { data.distanceUnit.fromMetres(it).setScale(2, RoundingMode.HALF_EVEN).plain() } ?: "Unknown")
+                            if (showAmounts) add(t.estimateAmount?.let { "${it.plain()} ${t.currency ?: data.currency}" } ?: "Unavailable")
+                            if (options.includeNotes) add(t.notes.orEmpty())
+                        }
+                    }
+                    sections += ReportSection("Trips", headers, rows)
+                }
+            }
+        }
+
+        val isEmpty = sections.all { it.rows.isEmpty() && it.summaryPairs.isEmpty() }
+        return ReportDocument(type, type.title, meta, sections, disclaimers, isEmpty)
+    }
+
+    private fun sumTripEstimates(trips: List<ReportTripItem>): BigDecimal =
+        trips.mapNotNull { it.estimateAmount }.fold(BigDecimal.ZERO, BigDecimal::add)
+
+    fun toPlainText(doc: ReportDocument): String = buildString {
+        appendLine("=== ${doc.title} ===")
+        doc.metadata.forEach { (k, v) -> appendLine("$k: $v") }
+        appendLine()
+        if (doc.isEmpty) {
+            appendLine("No records available for the selected filters.")
+        } else {
+            for (s in doc.sections) {
+                appendLine("--- ${s.title} ---")
+                s.summaryPairs.forEach { (k, v) -> appendLine("  $k: $v") }
+                if (s.headers.isNotEmpty()) {
+                    appendLine(s.headers.joinToString(" | "))
+                    s.rows.forEach { r -> appendLine(r.joinToString(" | ")) }
+                }
+                appendLine()
+            }
+        }
+        doc.disclaimers.forEach { appendLine("Note: $it") }
+    }
+
+    fun toCsv(doc: ReportDocument, spreadsheetSafe: Boolean = true): String = buildString {
+        append(CsvParser.line(listOf("Report", doc.title), spreadsheetSafe))
+        doc.metadata.forEach { (k, v) -> append(CsvParser.line(listOf(k, v), spreadsheetSafe)) }
+        append(CsvParser.line(emptyList(), spreadsheetSafe))
+        for (s in doc.sections) {
+            append(CsvParser.line(listOf(s.title), spreadsheetSafe))
+            s.summaryPairs.forEach { (k, v) -> append(CsvParser.line(listOf(k, v), spreadsheetSafe)) }
+            if (s.headers.isNotEmpty()) {
+                append(CsvParser.line(s.headers, spreadsheetSafe))
+                s.rows.forEach { r -> append(CsvParser.line(r, spreadsheetSafe)) }
+            }
+            append(CsvParser.line(emptyList(), spreadsheetSafe))
+        }
+    }
+}

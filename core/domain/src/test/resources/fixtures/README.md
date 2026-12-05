@@ -1,0 +1,2 @@
+# Synthetic fixture set
+These are constructed test files based on publicly observed header patterns, not exports from the Fuelio app. Use them to test parser behavior and arithmetic, not certify compatibility. The trip file name is deliberately illustrative; actual Fuelio trip metadata format requires a real export. The standalone CSV references photos available only in the synthetic ZIP. Confirm mapping before import. `expected.json` documents expected outputs.

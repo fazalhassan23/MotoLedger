@@ -1,0 +1,40 @@
+{
+  "fixture_status": "synthetic; not a verified Fuelio backup",
+  "mapping_required": {
+    "currency": "BDT",
+    "timezone": "Asia/Dhaka",
+    "fuel": "petrol (confirm code)",
+    "distance": "km",
+    "quantity": "L"
+  },
+  "vehicle_count": 1,
+  "fuel_count": 3,
+  "purchased_litres": 80,
+  "fuel_paid_BDT": 8700,
+  "actual_expense_BDT": 500,
+  "income_BDT": 200,
+  "gross_BDT": 9200,
+  "net_BDT": 9000,
+  "template_count": 1,
+  "template_amount_BDT": 100,
+  "full_interval": {
+    "distance_km": 500,
+    "consumed_litres": 40,
+    "km_per_litre": 12.5,
+    "litres_per_100km": 8
+  },
+  "cost_categories": 2,
+  "favorite_stations": 1,
+  "trip_categories": 2,
+  "full_zip": {
+    "photos": 2,
+    "expected_photo_associations": {
+      "fuel.png": "fill-a",
+      "cost.png": "cost-a"
+    },
+    "gpx_candidate": 1,
+    "unknown_member": 1
+  },
+  "standalone_csv": "photos missing: explicit unresolved records, not silently dropped",
+  "repeat_import": "0 new ledger rows after same approved mapping"
+}
