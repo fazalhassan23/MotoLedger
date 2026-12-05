@@ -228,7 +228,7 @@ fun TripsScreen(
             distUnit = distUnit,
             currency = active.currency,
             categories = state.tripCategories,
-            initialDateTime = LocalDateTime.now(ZoneId.of(active.timezone)).withSecond(0).withNano(0),
+            initialDateTime = LocalDateTime.now(ZoneId.of(active.timezone)),
             onSave = { startDt, distM, durMs, startL, endL, catId, rate, notes ->
                 vm.saveManualTrip(active.id, startDt, distM, durMs, startL, endL, catId, rate, notes)
                 showManualDialog = false

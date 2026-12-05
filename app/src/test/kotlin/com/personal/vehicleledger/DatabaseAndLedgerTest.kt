@@ -6,26 +6,34 @@ import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.MediaStoreManager
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
+import com.personal.vehicleledger.data.db.BluetoothBindingEntity
+import com.personal.vehicleledger.data.db.RoutePlanEntity
+import com.personal.vehicleledger.data.db.RouteStopEntity
 import com.personal.vehicleledger.data.db.TrackingSessionEntity
 import com.personal.vehicleledger.data.db.VehicleLedgerDatabase
+import com.personal.vehicleledger.data.db.WorkScheduleEntity
 import com.pvl.domain.Direction
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.DomainError
 import com.pvl.domain.DomainResult
+import com.pvl.domain.EconomyUnit
 import com.pvl.domain.FillKind
 import com.pvl.domain.FuelFamily
 import com.pvl.domain.QuantityUnit
+import com.pvl.domain.WorkRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.math.BigDecimal
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
@@ -199,5 +207,120 @@ class DatabaseAndLedgerTest {
 
         assertTrue(repo.undoLastReminderCompletion(remId))
         assertEquals("2026-02-01", db.reminderDao().getById(remId)!!.dueDate)
+    }
+
+    @Test
+    fun `bluetooth binding, work schedule, route plan cascade, and tank economy unit update`() = runBlocking {
+        val v1 = (repo.createVehicleWithDefaultTank("Sedan") as DomainResult.Ok).value
+        val t1 = db.vehicleDao().getTanks(v1).single()
+
+        // 1. Bluetooth binding upsert, lookup, toggle, delete
+        val btId = UUID.randomUUID().toString()
+        val mac = "AA:BB:CC:DD:EE:FF"
+        db.vehicleDao().upsertBluetoothBinding(
+            BluetoothBindingEntity(
+                id = btId,
+                vehicleId = v1,
+                associationKey = mac,
+                label = "Car Audio",
+                enabled = 1,
+                disconnectPolicy = "STOP",
+                graceSeconds = 120,
+            )
+        )
+        assertNotNull(db.vehicleDao().findEnabledBluetoothBinding(mac))
+        db.vehicleDao().upsertBluetoothBinding(
+            BluetoothBindingEntity(id = btId, vehicleId = v1, associationKey = mac, label = "Car Audio", enabled = 0)
+        )
+        assertNull(db.vehicleDao().findEnabledBluetoothBinding(mac))
+        db.vehicleDao().deleteBluetoothBinding(btId)
+        assertTrue(db.vehicleDao().getAllBluetoothBindings().isEmpty())
+
+        // 2. Work schedule mask + DAO CRUD
+        db.tripDao().upsertCategory(
+            com.personal.vehicleledger.data.db.TripCategoryEntity(
+                id = "trip_business",
+                name = "Business",
+                color = null,
+                archived = 0,
+            )
+        )
+        val mask = WorkRule.maskOf(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY))
+        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY), WorkRule.daysOf(mask))
+        val wsId = UUID.randomUUID().toString()
+        db.tripDao().upsertWorkSchedule(
+            WorkScheduleEntity(
+                id = wsId,
+                vehicleId = v1,
+                categoryId = "trip_business",
+                dayMask = mask,
+                startMinute = 9 * 60,
+                endMinute = 18 * 60,
+                zone = "Asia/Dhaka",
+                active = 1,
+            )
+        )
+        assertEquals(1, db.tripDao().getWorkSchedules().size)
+        db.tripDao().deleteWorkSchedule(wsId)
+        assertTrue(db.tripDao().getWorkSchedules().isEmpty())
+
+        // 3. Route plan + stop upsert & deletePlan cascade
+        val planId = UUID.randomUUID().toString()
+        db.routeDao().upsertPlan(
+            RoutePlanEntity(
+                id = planId,
+                vehicleId = v1,
+                tankId = t1.id,
+                title = "Dhaka -> Chattogram",
+                originJson = "{\"lat\":23.8103,\"lon\":90.4125}",
+                destinationJson = "{\"lat\":22.3569,\"lon\":91.7832}",
+                optionsJson = "{\"km\":\"250\"}",
+                provider = "OFFLINE",
+                distanceM = 250_000L,
+                createdMs = 1_700_000_000_000L,
+            )
+        )
+        db.routeDao().upsertStops(
+            listOf(
+                RouteStopEntity(
+                    id = UUID.randomUUID().toString(),
+                    planId = planId,
+                    seq = 0,
+                    stationId = null,
+                    projectedDistanceM = 120_000L,
+                    assumptionsJson = "{\"name\":\"Comilla Stop\"}",
+                )
+            )
+        )
+        assertEquals(1, db.routeDao().observeByVehicle(v1).first().size)
+        assertEquals(1, db.routeDao().getStops(planId).size)
+        db.routeDao().deletePlan(planId)
+        assertTrue(db.routeDao().observeByVehicle(v1).first().isEmpty())
+        assertTrue(db.routeDao().getStops(planId).isEmpty())
+
+        // 4. Tank defaultEconomyUnit update preserves canonical quantities & rebuilds segments
+        repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v1, tankId = t1.id, localDateTime = LocalDateTime.of(2026, 2, 1, 9, 0),
+                zone = "Asia/Dhaka", odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM,
+                fuelType = FuelFamily.PETROL, quantity = BigDecimal("20"), quantityUnit = QuantityUnit.L,
+                unitPrice = BigDecimal("125"), paid = BigDecimal("2500"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v1, tankId = t1.id, localDateTime = LocalDateTime.of(2026, 2, 10, 9, 0),
+                zone = "Asia/Dhaka", odoRaw = BigDecimal("1250"), odoUnit = DistanceUnit.KM,
+                fuelType = FuelFamily.PETROL, quantity = BigDecimal("20"), quantityUnit = QuantityUnit.L,
+                unitPrice = BigDecimal("125"), paid = BigDecimal("2500"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        db.vehicleDao().upsertTank(t1.copy(economyUnit = EconomyUnit.L_PER_100KM.name))
+        repo.rebuildConsumptionSegments(v1)
+        val fuels = db.fuelDao().getByVehicle(v1)
+        assertEquals(2, fuels.size)
+        assertTrue(fuels.all { BigDecimal(it.quantityDecimal).compareTo(BigDecimal("20")) == 0 })
+        assertEquals(EconomyUnit.L_PER_100KM.name, db.vehicleDao().getTanks(v1).single().economyUnit)
+        assertEquals(250_000L, db.fuelDao().getSegments(v1).single().distanceM)
     }
 }

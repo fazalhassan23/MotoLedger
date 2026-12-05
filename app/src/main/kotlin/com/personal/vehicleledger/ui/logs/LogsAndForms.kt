@@ -358,7 +358,7 @@ fun FuelFormScreen(
     val initNotes = remember(existing) { existing?.notes ?: "" }
     val initDateTime = remember(existing, active.timezone) {
         existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() }
-            ?: LocalDateTime.now(ZoneId.of(active.timezone)).withSecond(0).withNano(0)
+            ?: LocalDateTime.now(ZoneId.of(active.timezone))
     }
 
     var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
@@ -734,7 +734,7 @@ fun CostFormScreen(
     var entryDateTime by remember(existing, active.timezone) {
         mutableStateOf(
             existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() }
-                ?: LocalDateTime.now(ZoneId.of(active.timezone)).withSecond(0).withNano(0)
+                ?: LocalDateTime.now(ZoneId.of(active.timezone))
         )
     }
     var newCategoryName by remember { mutableStateOf("") }
@@ -773,7 +773,6 @@ fun CostFormScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
-            DateTimeSelectorRow(dateTime = entryDateTime, onDateTimeChange = { entryDateTime = it })
 
             OutlinedTextField(
                 value = odoText, onValueChange = { odoText = it },
