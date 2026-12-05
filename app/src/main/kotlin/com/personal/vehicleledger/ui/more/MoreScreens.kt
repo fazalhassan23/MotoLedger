@@ -568,7 +568,8 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
             Box(Modifier.padding(pad).fillMaxSize().padding(16.dp)) { EmptyStateCard("No Active Vehicle", "Select a vehicle to view analytics.") }
             return@Scaffold
         }
-        val tank = state.tanks.firstOrNull()
+        var selectedTankId by remember(active.id, state.tanks) { mutableStateOf(state.tanks.firstOrNull()?.id) }
+        val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
         val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
         val fuelRecs = state.fuels.mapNotNull { f ->
             val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
@@ -580,15 +581,26 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
         }
         val byMonth = Analytics.byCurrencyMonth(fuelRecs, costRecs)[active.currency].orEmpty()
         val totals = Analytics.totals(byMonth)
-        val econPts = state.segments.filter { it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.mapIndexedNotNull { i, s ->
+        val econPts = state.segments.filter { (tank == null || it.tankId == tank.id) && it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.mapIndexedNotNull { i, s ->
             Economy.compute(s.distanceM, BigDecimal(s.consumedDecimal), econUnit)?.let { ChartPoint("#${i + 1}", it.toDouble()) }
         }
         val spendPts = byMonth.entries.map { (m, b) -> ChartPoint(m.toString(), b.gross.toDouble()) }
-        val pricePts = state.fuels.reversed().mapNotNull { f ->
+        val pricePts = state.fuels.filter { tank == null || it.tankId == tank.id }.reversed().mapNotNull { f ->
             f.unitPriceDecimal?.toDecimalOrNull()?.let { ChartPoint(f.localDatetime.take(10), it.toDouble()) }
         }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.tanks.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.tanks.forEach { t ->
+                        FilterChip(
+                            selected = t.id == tank?.id,
+                            onClick = { selectedTankId = t.id },
+                            label = { Text("${t.name} (${t.fuelFamily})") },
+                        )
+                    }
+                }
+            }
             PremiumCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
