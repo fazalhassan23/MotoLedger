@@ -2,6 +2,7 @@ package com.personal.vehicleledger.ui
 
 import android.app.Application
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personal.vehicleledger.VehicleLedgerApp
@@ -20,9 +21,11 @@ import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
 import com.pvl.domain.*
 import com.pvl.domain.fuelio.MappingOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -492,15 +495,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun computeRoute(points: List<GeoPoint>, options: RouteOptions): ProviderResult<List<RouteAlternative>> =
         container.routingProvider.computeRoute(points, options)
 
-    suspend fun inspectFuelioUri(uri: Uri, options: MappingOptions): DomainResult<ImportPreview> {
-        val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return DomainResult.Err(DomainError.PermissionDenied)
-        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "import.zip"
-        return container.importEngine.inspectBytes(name, bytes, "fuelio-default", options)
+    suspend fun inspectFuelioUri(uri: Uri, options: MappingOptions): DomainResult<ImportPreview> = withContext(Dispatchers.IO) {
+        val resolver = getApplication<Application>().contentResolver
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return@withContext DomainResult.Err(DomainError.PermissionDenied)
+        val displayName = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        val name = displayName ?: uri.lastPathSegment?.substringAfterLast('/') ?: "import.zip"
+        container.importEngine.inspectBytes(name, bytes, "fuelio-default", options)
     }
 
-    suspend fun commitFuelio(plan: ApprovedImportPlan): DomainResult<ReconciliationReport> =
+    suspend fun commitFuelio(plan: ApprovedImportPlan): DomainResult<ReconciliationReport> = withContext(Dispatchers.IO) {
         container.importEngine.commit(plan, container.backupEngine)
+    }
 
     fun wipeAllData() = viewModelScope.launch {
         repo.wipeAllData()

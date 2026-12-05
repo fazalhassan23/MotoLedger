@@ -340,6 +340,9 @@ interface TripDao {
     @Upsert
     suspend fun insertPoints(points: List<TripPointEntity>)
 
+    @Query("DELETE FROM trip_point WHERE trip_id = :tripId")
+    suspend fun deletePoints(tripId: String)
+
     @Query("SELECT * FROM trip_stop WHERE trip_id = :tripId ORDER BY start_ms ASC")
     suspend fun getStops(tripId: String): List<TripStopEntity>
 
@@ -408,6 +411,9 @@ interface StationDao {
 interface MediaDao {
     @Query("SELECT * FROM media WHERE sha256 = :sha256 LIMIT 1")
     suspend fun findBySha256(sha256: String): MediaEntity?
+
+    @Query("SELECT * FROM media WHERE id IN (:ids)")
+    suspend fun getMediaByIds(ids: List<String>): List<MediaEntity>
 
     @Query("SELECT * FROM media")
     suspend fun getAllMedia(): List<MediaEntity>
