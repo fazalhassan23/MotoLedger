@@ -547,35 +547,24 @@ fun FuelFormScreen(
                 OutlinedTextField(value = weatherText, onValueChange = { weatherText = it }, label = { Text("Weather (manual or opt-in)") }, modifier = Modifier.weight(1f))
                 OutlinedButton(onClick = {
                     scope.launch {
-                        val st = state.stations.firstOrNull { it.latitude != null && it.longitude != null }
-                        if (st == null) {
-                            weatherText = "No coords for lookup"
-                        } else {
-                            when (val r = vm.container.weatherProvider.fetchAt(GeoPoint(st.latitude!!, st.longitude!!), Instant.now(), state.prefs.weatherOptIn)) {
-                                is ProviderResult.Ok -> {
-                                    weatherText = "${r.value.temperatureC}°C ${r.value.condition}"
-                                    val wid = UUID.randomUUID().toString()
-                                    vm.container.db.fuelDao().upsertWeather(
-                                        WeatherObservationEntity(wid, r.value.observedMs, r.value.temperatureC, r.value.condition, r.value.humidityPercent, r.value.source, "OK", r.value.rawJson)
-                                    )
-                                    weatherId = wid
-                                }
-                                is ProviderResult.Err -> weatherText = r.error.describe()
+                        val loc = vm.resolveReferenceLocation()
+                        val inst = entryDateTime.atZone(ZoneId.of(active.timezone)).toInstant()
+                        when (val r = vm.container.weatherProvider.fetchAt(loc, inst, state.prefs.weatherOptIn)) {
+                            is ProviderResult.Ok -> {
+                                weatherText = "${r.value.temperatureC}°C ${r.value.condition}"
+                                val wid = UUID.randomUUID().toString()
+                                vm.container.db.fuelDao().upsertWeather(
+                                    WeatherObservationEntity(wid, r.value.observedMs, r.value.temperatureC, r.value.condition, r.value.humidityPercent, r.value.source, "OK", r.value.rawJson)
+                                )
+                                weatherId = wid
                             }
+                            is ProviderResult.Err -> weatherText = r.error.describe()
                         }
                     }
                 }) { Text("Fetch") }
             }
 
             OutlinedTextField(value = notesText, onValueChange = { notesText = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-
-            if (attachUri != null) {
-                Text("Receipt image attached", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-            if (existing != null) {
-                val attsFlow = remember(existing.id) { vm.container.db.mediaDao().observeForCost(existing.id) }
-                AttachedReceiptsStrip(vm = vm, attachmentsFlow = attsFlow)
-            }
 
             if (attachUri != null) {
                 Text("Receipt image attached", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

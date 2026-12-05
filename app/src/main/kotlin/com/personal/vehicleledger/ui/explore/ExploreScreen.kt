@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.data.db.RoutePlanEntity
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
@@ -31,6 +32,10 @@ import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.*
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -66,6 +71,10 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val priceCap = vm.container.stationProviders.livePriceFeedCapability(state.prefs.customPriceFeedUrl)
     val nowMs = System.currentTimeMillis()
     val favIds = remember(state.favorites) { state.favorites.map { it.stationId }.toSet() }
+    var refPoint by remember { mutableStateOf(GeoPoint(23.8103, 90.4125)) }
+    LaunchedEffect(state.activeVehicle?.id, state.stations.size) {
+        refPoint = vm.resolveReferenceLocation()
+    }
     val latestPriceByStation = remember(state.stationPrices) {
         state.stationPrices.groupBy { it.stationId }.mapValues { (_, list) -> list.maxByOrNull { it.observedMs } }
     }
@@ -87,8 +96,8 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 )
             }
     }
-    val ranked = remember(priceViews, sortByPrice, currency) {
-        StationRanking.rank(priceViews, GeoPoint(23.8103, 90.4125), FuelFamily.PETROL, QuantityUnit.L, currency, nowMs, state.prefs.priceTtlHours * 3600_000L, sortByPrice)
+    val ranked = remember(priceViews, sortByPrice, currency, refPoint) {
+        StationRanking.rank(priceViews, refPoint, FuelFamily.PETROL, QuantityUnit.L, currency, nowMs, state.prefs.priceTtlHours * 3600_000L, sortByPrice)
     }
     val areaAvg = remember(ranked) { StationRanking.areaAverage(ranked) }
 
@@ -103,8 +112,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                         Button(
                             onClick = {
                                 scope.launch {
+                                    refPoint = vm.resolveReferenceLocation()
                                     val res = vm.container.stationProviders.fetchNearbyOverpassStations(
-                                        GeoPoint(23.8103, 90.4125), state.prefs.stationRadiusKm * 1000, true
+                                        refPoint, state.prefs.stationRadiusKm * 1000, true
                                     )
                                     when (res) {
                                         is ProviderResult.Ok -> {
@@ -236,6 +246,11 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
     val currency = active?.currency ?: state.prefs.defaultCurrency
     val scope = rememberCoroutineScope()
 
+    val savedPlans by remember(active?.id) {
+        if (active == null) kotlinx.coroutines.flow.flowOf(emptyList()) else vm.observeRoutePlans(active.id)
+    }.collectAsState(initial = emptyList())
+
+    var planTitle by remember { mutableStateOf("") }
     var originLat by remember { mutableStateOf("23.8103") }
     var originLon by remember { mutableStateOf("90.4125") }
     var destLat by remember { mutableStateOf("22.3569") }
@@ -272,6 +287,16 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = avoidHighways, onClick = { avoidHighways = !avoidHighways }, label = { Text("Avoid Highways") })
             FilterChip(selected = avoidTolls, onClick = { avoidTolls = !avoidTolls }, label = { Text("Avoid Tolls") })
+            AssistChip(
+                onClick = {
+                    scope.launch {
+                        val p = vm.resolveReferenceLocation()
+                        originLat = "%.5f".format(p.lat)
+                        originLon = "%.5f".format(p.lon)
+                    }
+                },
+                label = { Text("Use GPS Origin") },
+            )
         }
 
         Button(
@@ -354,6 +379,75 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                     }
                     if (plan.gaps.isNotEmpty()) {
                         Text("Range coverage gap: ${plan.gaps.size} segment(s) exceed usable tank range without a known corridor station.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (active != null && tank != null) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = planTitle,
+                            onValueChange = { planTitle = it },
+                            label = { Text("Plan name (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val oLat = originLat.toDoubleOrNull() ?: 23.8103
+                        val oLon = originLon.toDoubleOrNull() ?: 90.4125
+                        val dLat = destLat.toDoubleOrNull() ?: 22.3569
+                        val dLon = destLon.toDoubleOrNull() ?: 91.7832
+                        val chosenAlt = routeAlts.firstOrNull()
+                        OutlinedButton(
+                            onClick = {
+                                vm.saveRoutePlan(
+                                    vehicleId = active.id,
+                                    tankId = tank.id,
+                                    title = planTitle,
+                                    oLat = oLat,
+                                    oLon = oLon,
+                                    dLat = dLat,
+                                    dLon = dLon,
+                                    km = km.toDouble(),
+                                    fuelNeeded = plan.fuelNeeded,
+                                    estCost = plan.estimatedCost,
+                                    stops = plan.stops,
+                                    provider = chosenAlt?.provider,
+                                    etaSeconds = chosenAlt?.etaSeconds,
+                                )
+                                planTitle = ""
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Save Route Plan") }
+                    }
+                }
+            }
+        }
+
+        if (savedPlans.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Saved Route Plans (${savedPlans.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            savedPlans.forEach { saved ->
+                PremiumCard {
+                    Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(saved.title ?: "Route Plan", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            val kmStr = saved.distanceM?.let { "%.1f km".format(it / 1000.0) } ?: "-"
+                            val estMap = runCatching { Json.parseToJsonElement(saved.estimatesJson ?: "{}").jsonObject }.getOrNull()
+                            val fuelStr = estMap?.get("fuelNeeded")?.jsonPrimitive?.content?.let { " • $it L" } ?: ""
+                            Text("$kmStr$fuelStr • ${saved.provider ?: "OFFLINE"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = {
+                            runCatching {
+                                val orig = Json.parseToJsonElement(saved.originJson).jsonObject
+                                val dest = Json.parseToJsonElement(saved.destinationJson).jsonObject
+                                orig["lat"]?.jsonPrimitive?.doubleOrNull?.let { originLat = "%.5f".format(it) }
+                                orig["lon"]?.jsonPrimitive?.doubleOrNull?.let { originLon = "%.5f".format(it) }
+                                dest["lat"]?.jsonPrimitive?.doubleOrNull?.let { destLat = "%.5f".format(it) }
+                                dest["lon"]?.jsonPrimitive?.doubleOrNull?.let { destLon = "%.5f".format(it) }
+                                saved.distanceM?.let { manualKmText = "%.1f".format(it / 1000.0) }
+                            }
+                            vm.notify("Loaded route plan")
+                        }) { Text("Load") }
+                        IconButton(onClick = { vm.deleteRoutePlan(saved.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete plan")
+                        }
                     }
                 }
             }

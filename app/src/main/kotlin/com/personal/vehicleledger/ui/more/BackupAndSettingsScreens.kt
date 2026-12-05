@@ -3,6 +3,7 @@ package com.personal.vehicleledger.ui.more
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +41,11 @@ import com.pvl.domain.describe
 import com.pvl.domain.fuelio.MappingOptions
 import com.pvl.domain.fuelio.RowStatus
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +88,7 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
     var busyMessage by remember { mutableStateOf<String?>(null) }
     var conflictChoices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
     var showReplaceConfirm by remember { mutableStateOf(false) }
+    val history by vm.container.db.importBackupDao().observeSessions().collectAsState(initial = emptyList())
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -208,6 +214,31 @@ private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
                         }
                         context.startActivity(Intent.createChooser(intent, "Share Reconciliation Report"))
                     }) { Text("Export Reconciliation Report") }
+                }
+            }
+        }
+
+        if (history.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Import History (${history.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            history.take(8).forEach { sess ->
+                val whenStr = runCatching {
+                    LocalDateTime.ofInstant(Instant.ofEpochMilli(sess.createdMs), ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                }.getOrDefault("")
+                PremiumCard {
+                    Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(sess.sourceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("$whenStr • ${sess.adapterVersion}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val (bg, fg) = if (sess.status == "COMMITTED") {
+                            PvlBrandColors.EconGreenBg to PvlBrandColors.EconGreenFg
+                        } else {
+                            PvlBrandColors.ServiceStoneBg to PvlBrandColors.ServiceStoneFg
+                        }
+                        StatusPill(sess.status, bg, fg)
+                    }
                 }
             }
         }
@@ -355,6 +386,80 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 listOf("en" to "English", "bn" to "বাংলা").forEach { (tag, label) ->
                     FilterChip(selected = prefs.localeTag == tag, onClick = { scope.launch { vm.container.prefs.update { it.copy(localeTag = tag) } } }, label = { Text(label) })
                 }
+            }
+
+            HorizontalDivider()
+            Text("Automation, Widgets & Notifications", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            val activeVehicles = remember(state.vehicles) { state.vehicles.filter { it.archived == 0 } }
+            if (activeVehicles.isNotEmpty()) {
+                Text("Pinned Widget Vehicle", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = prefs.pinnedWidgetVehicleId == null,
+                        onClick = {
+                            scope.launch {
+                                vm.container.prefs.update { it.copy(pinnedWidgetVehicleId = null) }
+                                vm.refreshWidgets()
+                            }
+                        },
+                        label = { Text("Follow Active") },
+                    )
+                    activeVehicles.forEach { v ->
+                        FilterChip(
+                            selected = prefs.pinnedWidgetVehicleId == v.id,
+                            onClick = {
+                                scope.launch {
+                                    vm.container.prefs.update { it.copy(pinnedWidgetVehicleId = v.id) }
+                                    vm.refreshWidgets()
+                                }
+                            },
+                            label = { Text(v.name) },
+                        )
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    Text("Daily Reminder Check Hour")
+                    Text("Scheduled check at %02d:00".format(prefs.reminderHour), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = {
+                        val next = (prefs.reminderHour - 1).coerceIn(0, 23)
+                        scope.launch { vm.container.prefs.update { it.copy(reminderHour = next) } }
+                    }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("-") }
+                    Text("%02d:00".format(prefs.reminderHour), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
+                    OutlinedButton(onClick = {
+                        val next = (prefs.reminderHour + 1).coerceIn(0, 23)
+                        scope.launch { vm.container.prefs.update { it.copy(reminderHour = next) } }
+                    }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("+") }
+                }
+            }
+            state.activeVehicle?.let { v ->
+                val isMuted = v.id in prefs.mutedVehicleIds
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = isMuted,
+                        onCheckedChange = { mute ->
+                            scope.launch {
+                                vm.container.prefs.update { cur ->
+                                    val next = if (mute) cur.mutedVehicleIds + v.id else cur.mutedVehicleIds - v.id
+                                    cur.copy(mutedVehicleIds = next)
+                                }
+                            }
+                        },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Mute reminder alerts for ${v.name}")
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                    checked = prefs.autoOdoOnTrip,
+                    onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(autoOdoOnTrip = v) } } },
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Auto-apply GPS trip distance to odometer")
             }
 
             HorizontalDivider()
