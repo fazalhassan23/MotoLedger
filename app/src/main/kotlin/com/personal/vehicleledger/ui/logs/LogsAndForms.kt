@@ -44,6 +44,7 @@ import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
+import com.personal.vehicleledger.ui.components.MediaLightboxDialog
 import com.personal.vehicleledger.ui.components.ScanMode
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
@@ -916,7 +917,8 @@ private fun AttachedReceiptsStrip(
     attachmentsFlow: Flow<List<AttachmentEntity>>,
 ) {
     val attachments by attachmentsFlow.collectAsState(initial = emptyList())
-    var loaded by remember { mutableStateOf<List<Pair<MediaEntity, Bitmap?>>>(emptyList()) }
+    var loaded by remember { mutableStateOf<List<Triple<AttachmentEntity, MediaEntity, Bitmap?>>>(emptyList()) }
+    var activePreview by remember { mutableStateOf<Pair<AttachmentEntity, MediaEntity>?>(null) }
     LaunchedEffect(attachments) {
         if (attachments.isEmpty()) {
             loaded = emptyList()
@@ -927,18 +929,21 @@ private fun AttachedReceiptsStrip(
             attachments.mapNotNull { att ->
                 val m = mediaMap[att.mediaId] ?: return@mapNotNull null
                 val bmp = vm.container.mediaStore.loadBoundedThumbnail(m.relativePath, maxDimPx = 512)
-                m to bmp
+                Triple(att, m, bmp)
             }
         }
     }
     if (loaded.isNotEmpty()) {
-        Text("Attached Receipts (${loaded.size})", style = MaterialTheme.typography.labelMedium)
+        Text("Attached Receipts (${loaded.size}) • Tap to zoom/delete", style = MaterialTheme.typography.labelMedium)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            loaded.forEach { (media, bmp) ->
-                OutlinedCard(shape = RoundedCornerShape(14.dp)) {
+            loaded.forEach { (att, media, bmp) ->
+                OutlinedCard(
+                    onClick = { activePreview = att to media },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
                     Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (bmp != null) {
                             Image(
@@ -952,13 +957,22 @@ private fun AttachedReceiptsStrip(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            (media.originalFilename ?: media.relativePath).take(22),
+                            (att.caption ?: media.originalFilename ?: media.relativePath).take(22),
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 }
             }
         }
+    }
+
+    activePreview?.let { (att, media) ->
+        MediaLightboxDialog(
+            vm = vm,
+            attachment = att,
+            media = media,
+            onDismiss = { activePreview = null },
+        )
     }
 }
 
