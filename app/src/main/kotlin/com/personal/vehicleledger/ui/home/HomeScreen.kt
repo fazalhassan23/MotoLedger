@@ -15,9 +15,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.components.*
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
@@ -93,7 +95,7 @@ fun HomeScreen(
         if (active == null) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    Text("Garage overview", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text("Offline fuel, cost, maintenance, and telemetry cockpit.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -101,7 +103,7 @@ fun HomeScreen(
                 EmptyStateCard(
                     title = "Welcome to Personal Vehicle Ledger",
                     message = "Offline-first fuel, cost, maintenance, and trip tracking. Add a vehicle or import your Fuelio backup to begin.",
-                    actionLabel = "Add First Vehicle",
+                    actionLabel = stringResource(R.string.home_add_first_vehicle),
                     onAction = onOpenGarage,
                 )
             }
@@ -127,9 +129,9 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Garage overview", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "Fuel, expenses, and trips at a glance.",
+                        stringResource(R.string.home_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -140,7 +142,7 @@ fun HomeScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    Text("+ Fuel", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.home_add_fuel), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -189,7 +191,7 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(16.dp), tint = PvlBrandColors.ExpenseVioletFg)
                     Spacer(Modifier.width(6.dp))
-                    Text("+ Cost", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.home_add_cost), style = MaterialTheme.typography.labelLarge)
                 }
                 OutlinedButton(
                     onClick = onOpenTrips,
@@ -204,7 +206,7 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Default.Route, contentDescription = null, modifier = Modifier.size(16.dp), tint = PvlBrandColors.EconGreenFg)
                     Spacer(Modifier.width(6.dp))
-                    Text("Trip", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.home_trip), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -231,12 +233,12 @@ fun HomeScreen(
                 PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Latest", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.home_latest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             IconSquircle(Icons.Default.Speed, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, size = 30.dp, iconSize = 16.dp, cornerRadius = 9.dp)
                         }
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
-                                if (state.prefs.privacyMode) "•••" else latestEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable",
+                                if (state.prefs.privacyMode) "•••" else latestEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: stringResource(R.string.status_unavailable),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -255,12 +257,12 @@ fun HomeScreen(
                 PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Weighted Average", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.home_weighted_avg), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             IconSquircle(Icons.AutoMirrored.Filled.ShowChart, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, size = 30.dp, iconSize = 16.dp, cornerRadius = 9.dp)
                         }
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
-                                if (state.prefs.privacyMode) "•••" else weightedEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable",
+                                if (state.prefs.privacyMode) "•••" else weightedEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: stringResource(R.string.status_unavailable),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -413,14 +415,14 @@ fun HomeScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
-                            Text("Upcoming service", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.home_upcoming_service), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
                                 if (dueCount > 0) "$dueCount due or urgent reminder(s)" else "All reminders up to date (${state.reminders.size} total)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (dueCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text("View all", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
                     }
 
                     evaluated.take(3).forEachIndexed { i, (r, st) ->
@@ -477,7 +479,7 @@ fun HomeScreen(
             val combined = recentFuel + recentCost
             PremiumCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Recent Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.home_recent_entries), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (combined.isEmpty()) {
                         Text("No entries yet. Use + Fuel or + Cost above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {

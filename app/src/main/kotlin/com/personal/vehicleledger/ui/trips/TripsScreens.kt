@@ -35,12 +35,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.TripPointEntity
 import com.personal.vehicleledger.data.db.TripStopEntity
 import com.personal.vehicleledger.importexport.SelectiveExporter
@@ -102,6 +104,7 @@ fun TripsScreen(
 
     val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
     val catById = remember(state.tripCategories) { state.tripCategories.associateBy { it.id } }
+    var tripLimit by remember(active.id) { mutableIntStateOf(100) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Active Session / Controls
@@ -110,7 +113,7 @@ fun TripsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     IconSquircle(Icons.Default.GpsFixed, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, size = 34.dp, iconSize = 18.dp)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Trip Recorder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.trips_recorder_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("Background-safe GPS tracking with Bluetooth auto-start.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = { showAutomationDialog = true }) { Text("Auto-Trip Rules") }
@@ -138,7 +141,7 @@ fun TripsScreen(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Start GPS Trip")
+                            Text(stringResource(R.string.trips_start_gps))
                         }
                         OutlinedButton(
                             onClick = { showManualDialog = true },
@@ -147,7 +150,7 @@ fun TripsScreen(
                         ) {
                             Icon(Icons.Default.EditRoad, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Manual Trip")
+                            Text(stringResource(R.string.trips_manual_trip))
                         }
                     }
                 } else {
@@ -177,7 +180,7 @@ fun TripsScreen(
             EmptyStateCard("No Trips Yet", "Start a live GPS recording or log a manual trip offline.")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(state.trips, key = { it.id }) { t ->
+                items(state.trips.take(tripLimit), key = { it.id }) { t ->
                     val cat = t.categoryId?.let { catById[it]?.name } ?: "Unclassified"
                     PremiumCard(onClick = { onOpenTrip(t.id) }) {
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -216,6 +219,13 @@ fun TripsScreen(
                                 Text(t.distanceM?.let { formatDistance(it, distUnit) } ?: "Unknown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 t.activeDurationMs?.let { Text("${it / 60_000} min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
+                        }
+                    }
+                }
+                if (state.trips.size > tripLimit) {
+                    item(key = "load_more_trips") {
+                        OutlinedButton(onClick = { tripLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${stringResource(R.string.logs_load_more)} (${state.trips.size - tripLimit})")
                         }
                     }
                 }

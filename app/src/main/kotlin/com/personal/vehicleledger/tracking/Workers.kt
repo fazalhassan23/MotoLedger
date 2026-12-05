@@ -18,6 +18,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.personal.vehicleledger.MainActivity
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.personal.vehicleledger.data.db.NotificationDeliveryEntity
 import com.pvl.domain.Recurrence
@@ -94,7 +95,7 @@ class ReminderCheckWorker(appContext: Context, params: WorkerParameters) : Corou
         )
         val text = if (count == 1) firstTitle else "$firstTitle (+${count - 1} more)"
         val notif = NotificationCompat.Builder(context, chId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notif_reminder)
             .setContentTitle("Maintenance Due")
             .setContentText(text)
             .setAutoCancel(true)

@@ -15,4 +15,37 @@
     <string name="action_delete">মুছুন</string>
     <string name="status_unavailable">পাওয়া যায়নি</string>
     <string name="status_offline">অফলাইন</string>
+
+    <string name="home_title">গ্যারেজ সংক্ষিপ্তসার</string>
+    <string name="home_subtitle">এক নজরে জ্বালানি, খরচ এবং ট্রিপ।</string>
+    <string name="home_add_fuel">+ জ্বালানি</string>
+    <string name="home_add_cost">+ খরচ</string>
+    <string name="home_trip">ট্রিপ</string>
+    <string name="home_latest">সর্বশেষ</string>
+    <string name="home_weighted_avg">গড় মাইলেজ</string>
+    <string name="home_upcoming_service">আসন্ন সার্ভিস</string>
+    <string name="home_view_all">সব দেখুন</string>
+    <string name="home_recent_entries">সাম্প্রতিক এন্ট্রি</string>
+    <string name="home_add_first_vehicle">প্রথম যানবাহন যোগ করুন</string>
+
+    <string name="logs_search_hint">নোট, স্টেশন, শিরোনাম খুঁজুন…</string>
+    <string name="logs_timeline">টাইমলাইন</string>
+    <string name="logs_load_more">আরও লোড করুন</string>
+
+    <string name="trips_recorder_title">ট্রিপ রেকর্ডার</string>
+    <string name="trips_start_gps">জিপিএস ট্রিপ শুরু</string>
+    <string name="trips_manual_trip">ম্যানুয়াল ট্রিপ</string>
+
+    <string name="explore_tab_stations">স্টেশন ও দাম</string>
+    <string name="explore_tab_routes">রুট প্ল্যানার</string>
+
+    <string name="more_header_title">গ্যারেজ ও টুলস</string>
+    <string name="more_header_subtitle">যানবাহন, রক্ষণাবেক্ষণ, অ্যানালিটিক্স এবং ব্যাকআপ।</string>
+    <string name="more_garage">গ্যারেজ ও যানবাহন</string>
+    <string name="more_reminders">রিমাইন্ডার ও নিয়মিত খরচ</string>
+    <string name="more_analytics">অ্যানালিটিক্স ও চার্ট</string>
+    <string name="more_reports">রিপোর্ট (PDF / CSV / টেক্সট)</string>
+    <string name="more_calculator">জ্বালানি ও রেঞ্জ ক্যালকুলেটর</string>
+    <string name="more_backup">ব্যাকআপ, রিস্টোর ও Fuelio ইমপোর্ট</string>
+    <string name="more_settings">সেটিংস, প্রোভাইডার ও সহায়তা</string>
 </resources>

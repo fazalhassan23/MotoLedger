@@ -24,10 +24,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.data.db.AttachmentEntity
@@ -78,6 +80,7 @@ fun LogsScreen(
     var deleteFuelId by remember { mutableStateOf<String?>(null) }
     var deleteCostId by remember { mutableStateOf<String?>(null) }
     val active = state.activeVehicle
+    var visibleLimit by remember(tab, query, active?.id) { mutableIntStateOf(100) }
 
     if (active == null) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -119,13 +122,13 @@ fun LogsScreen(
         ) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Fuel (${filteredFuels.size})") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Costs (${filteredCosts.size})") })
-            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Timeline") })
+            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.logs_timeline)) })
         }
 
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Search notes, station, title…") },
+            placeholder = { Text(stringResource(R.string.logs_search_hint)) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -149,7 +152,7 @@ fun LogsScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(filteredFuels, key = { it.id }) { f ->
+                            items(filteredFuels.take(visibleLimit), key = { it.id }) { f ->
                                 val odo = odoById[f.odoId]
                                 val seg = segByEndId[f.id]
                                 val tank = tankById[f.tankId]
@@ -213,6 +216,13 @@ fun LogsScreen(
                                     }
                                 }
                             }
+                            if (filteredFuels.size > visibleLimit) {
+                                item(key = "load_more_fuel") {
+                                    OutlinedButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("${stringResource(R.string.logs_load_more)} (${filteredFuels.size - visibleLimit})")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -226,7 +236,7 @@ fun LogsScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(filteredCosts, key = { it.id }) { c ->
+                            items(filteredCosts.take(visibleLimit), key = { it.id }) { c ->
                                 val catName = catById[c.categoryId]?.name ?: "Other"
                                 val isIncome = c.direction == "INCOME"
                                 PremiumCard(onClick = { onEditCost(c.id) }) {
@@ -266,19 +276,36 @@ fun LogsScreen(
                                     }
                                 }
                             }
+                            if (filteredCosts.size > visibleLimit) {
+                                item(key = "load_more_cost") {
+                                    OutlinedButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("${stringResource(R.string.logs_load_more)} (${filteredCosts.size - visibleLimit})")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 else -> {
-                    val timeline = (filteredFuels.map { TimelineItem(it.localDatetime, "FUEL: ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode), 0) } +
-                        filteredCosts.map { TimelineItem(it.localDatetime, "${it.direction}: ${it.title}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode), 1) } +
-                        state.trips.map { TimelineItem(it.startLocal, "TRIP: ${it.startLabel ?: "Recorded"}", it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-", 2) })
-                        .sortedByDescending { it.dt }
+                    val filteredTrips = remember(state.trips, query) {
+                        if (query.isBlank()) state.trips
+                        else state.trips.filter {
+                            (it.startLabel ?: "").contains(query, ignoreCase = true) ||
+                                (it.endLabel ?: "").contains(query, ignoreCase = true) ||
+                                (it.notes ?: "").contains(query, ignoreCase = true)
+                        }
+                    }
+                    val timeline = remember(filteredFuels, filteredCosts, filteredTrips, state.prefs.privacyMode, distUnit) {
+                        (filteredFuels.map { TimelineItem("f_${it.id}", it.localDatetime, "FUEL: ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode), 0) } +
+                            filteredCosts.map { TimelineItem("c_${it.id}", it.localDatetime, "${it.direction}: ${it.title}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode), 1) } +
+                            filteredTrips.map { TimelineItem("t_${it.id}", it.startLocal, "TRIP: ${it.startLabel ?: "Recorded"}", it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-", 2) })
+                            .sortedByDescending { it.dt }
+                    }
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(timeline) { item ->
+                        items(timeline.take(visibleLimit), key = { it.key }) { item ->
                             val (icon, bg, fg) = when (item.kind) {
                                 0 -> Triple(Icons.Default.LocalGasStation, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg)
                                 1 -> Triple(Icons.Default.Receipt, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg)
@@ -294,6 +321,13 @@ fun LogsScreen(
                                     }
                                     Spacer(Modifier.width(8.dp))
                                     Text(item.right, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        if (timeline.size > visibleLimit) {
+                            item(key = "load_more_timeline") {
+                                OutlinedButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("${stringResource(R.string.logs_load_more)} (${timeline.size - visibleLimit})")
                                 }
                             }
                         }
@@ -976,4 +1010,4 @@ private fun AttachedReceiptsStrip(
     }
 }
 
-private data class TimelineItem(val dt: String, val title: String, val right: String, val kind: Int)
+private data class TimelineItem(val key: String, val dt: String, val title: String, val right: String, val kind: Int)

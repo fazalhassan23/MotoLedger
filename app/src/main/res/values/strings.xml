@@ -15,4 +15,37 @@
     <string name="action_delete">Delete</string>
     <string name="status_unavailable">Unavailable</string>
     <string name="status_offline">Offline</string>
+
+    <string name="home_title">Garage overview</string>
+    <string name="home_subtitle">Fuel, expenses, and trips at a glance.</string>
+    <string name="home_add_fuel">+ Fuel</string>
+    <string name="home_add_cost">+ Cost</string>
+    <string name="home_trip">Trip</string>
+    <string name="home_latest">Latest</string>
+    <string name="home_weighted_avg">Weighted Average</string>
+    <string name="home_upcoming_service">Upcoming service</string>
+    <string name="home_view_all">View all</string>
+    <string name="home_recent_entries">Recent entries</string>
+    <string name="home_add_first_vehicle">Add First Vehicle</string>
+
+    <string name="logs_search_hint">Search notes, station, title…</string>
+    <string name="logs_timeline">Timeline</string>
+    <string name="logs_load_more">Load More</string>
+
+    <string name="trips_recorder_title">Trip Recorder</string>
+    <string name="trips_start_gps">Start GPS Trip</string>
+    <string name="trips_manual_trip">Manual Trip</string>
+
+    <string name="explore_tab_stations">Stations &amp; Prices</string>
+    <string name="explore_tab_routes">Route Planner</string>
+
+    <string name="more_header_title">Garage &amp; Tools</string>
+    <string name="more_header_subtitle">Vehicles, maintenance schedules, analytics, and backups.</string>
+    <string name="more_garage">Garage &amp; Vehicles</string>
+    <string name="more_reminders">Reminders &amp; Recurring Costs</string>
+    <string name="more_analytics">Analytics &amp; Charts</string>
+    <string name="more_reports">Reports (PDF / CSV / Text)</string>
+    <string name="more_calculator">Fuel &amp; Range Calculator</string>
+    <string name="more_backup">Backup, Restore &amp; Fuelio Import</string>
+    <string name="more_settings">Settings, Providers &amp; Help</string>
 </resources>

@@ -28,10 +28,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.DeletePreview
 import com.personal.vehicleledger.data.db.AttachmentEntity
 import com.personal.vehicleledger.data.db.MediaEntity
@@ -81,17 +83,17 @@ fun MoreMenuScreen(
 ) {
     val groups = listOf(
         "Fleet & Maintenance" to listOf(
-            MoreMenuRow("Garage & Vehicles", "Vehicles, fuel tanks, archive", Icons.Default.DirectionsCar, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenGarage),
-            MoreMenuRow("Reminders & Recurring Costs", "Service alerts and repeating costs", Icons.Default.NotificationsActive, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, onOpenReminders),
+            MoreMenuRow(stringResource(R.string.more_garage), "Vehicles, fuel tanks, archive", Icons.Default.DirectionsCar, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenGarage),
+            MoreMenuRow(stringResource(R.string.more_reminders), "Service alerts and repeating costs", Icons.Default.NotificationsActive, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, onOpenReminders),
         ),
         "Insights & Exports" to listOf(
-            MoreMenuRow("Analytics & Charts", "Economy trends, spend and price charts", Icons.Default.Analytics, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, onOpenAnalytics),
-            MoreMenuRow("Reports (PDF / CSV / Text)", "Seller packet, tax logs and summaries", Icons.Default.Description, PvlBrandColors.ExpenseVioletBg, PvlBrandColors.ExpenseVioletFg, onOpenReports),
-            MoreMenuRow("Fuel & Range Calculator", "Trip budget, range and consumption math", Icons.Default.Calculate, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenCalculator),
+            MoreMenuRow(stringResource(R.string.more_analytics), "Economy trends, spend and price charts", Icons.Default.Analytics, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, onOpenAnalytics),
+            MoreMenuRow(stringResource(R.string.more_reports), "Seller packet, tax logs and summaries", Icons.Default.Description, PvlBrandColors.ExpenseVioletBg, PvlBrandColors.ExpenseVioletFg, onOpenReports),
+            MoreMenuRow(stringResource(R.string.more_calculator), "Trip budget, range and consumption math", Icons.Default.Calculate, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenCalculator),
         ),
         "Backup & Preferences" to listOf(
-            MoreMenuRow("Backup, Restore & Fuelio Import", "Migrate archives and encrypted backups", Icons.Default.Backup, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenBackupImport),
-            MoreMenuRow("Settings, Providers & Help", "Appearance, language and API status", Icons.Default.Settings, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenSettings),
+            MoreMenuRow(stringResource(R.string.more_backup), "Migrate archives and encrypted backups", Icons.Default.Backup, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenBackupImport),
+            MoreMenuRow(stringResource(R.string.more_settings), "Appearance, language and API status", Icons.Default.Settings, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenSettings),
         ),
     )
 
@@ -102,8 +104,8 @@ fun MoreMenuScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Garage & Tools", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Vehicles, maintenance schedules, analytics, and backups.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.more_header_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.more_header_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         items(groups) { (groupTitle, rows) ->
