@@ -95,6 +95,13 @@ data class CustomReportOptions(
     val selectedCategories: Set<String> = emptySet(), // empty = all
 )
 
+data class ReportChartSeries(
+    val title: String,
+    val unit: String,
+    val points: List<Pair<String, Double>>,
+    val isBar: Boolean = false,
+)
+
 data class ReportSection(
     val title: String,
     val headers: List<String>,
@@ -109,6 +116,7 @@ data class ReportDocument(
     val sections: List<ReportSection>,
     val disclaimers: List<String>,
     val isEmpty: Boolean,
+    val charts: List<ReportChartSeries> = emptyList(),
 )
 
 /**
@@ -361,8 +369,35 @@ object ReportBuilder {
             }
         }
 
+        val charts = mutableListOf<ReportChartSeries>()
+        val econChartPts = data.segments.mapIndexedNotNull { idx, s ->
+            s.economy(data.economyUnit)?.let { "#${idx + 1}" to it.toDouble() }
+        }
+        val spendChartPts = moneyByMonth.entries.map { (m, b) -> m.toString() to b.gross.toDouble() }
+        when (type) {
+            ReportType.SELLER, ReportType.FUEL_EFFICIENCY -> {
+                if (econChartPts.size >= 2) {
+                    charts += ReportChartSeries("Fuel Economy Trend", data.economyUnit.label, econChartPts, isBar = false)
+                }
+            }
+            ReportType.COST_OF_OWNERSHIP -> {
+                if (showAmounts && spendChartPts.isNotEmpty()) {
+                    charts += ReportChartSeries("Monthly Gross Spending", data.currency, spendChartPts, isBar = true)
+                }
+            }
+            ReportType.ANNUAL_SUMMARY, ReportType.CUSTOM -> {
+                if (econChartPts.size >= 2) {
+                    charts += ReportChartSeries("Fuel Economy Trend", data.economyUnit.label, econChartPts, isBar = false)
+                }
+                if (showAmounts && spendChartPts.isNotEmpty()) {
+                    charts += ReportChartSeries("Monthly Gross Spending", data.currency, spendChartPts, isBar = true)
+                }
+            }
+            else -> {}
+        }
+
         val isEmpty = sections.all { it.rows.isEmpty() && it.summaryPairs.isEmpty() }
-        return ReportDocument(type, type.title, meta, sections, disclaimers, isEmpty)
+        return ReportDocument(type, type.title, meta, sections, disclaimers, isEmpty, charts)
     }
 
     private fun sumTripEstimates(trips: List<ReportTripItem>): BigDecimal =

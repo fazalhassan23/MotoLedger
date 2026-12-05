@@ -89,7 +89,11 @@ class SecureCredentialStore(context: Context) {
         const val KEY_PRICE_FEED_TOKEN = "price_feed_token"
         const val KEY_DRIVE_CLIENT_ID = "drive_client_id"
         const val KEY_DRIVE_ACCESS_TOKEN = "drive_access_token"
+        const val KEY_DRIVE_REFRESH_TOKEN = "drive_refresh_token"
         const val KEY_DROPBOX_CLIENT_ID = "dropbox_client_id"
         const val KEY_DROPBOX_ACCESS_TOKEN = "dropbox_access_token"
+        const val KEY_DROPBOX_REFRESH_TOKEN = "dropbox_refresh_token"
+        const val KEY_OAUTH_PKCE_VERIFIER = "oauth_pkce_verifier"
+        const val KEY_OAUTH_PKCE_PROVIDER = "oauth_pkce_provider"
     }
 }

@@ -66,6 +66,17 @@
             android:foregroundServiceType="location" />
 
         <service
+            android:name=".tracking.QuickTripTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_trip"
+            android:label="@string/widget_trip_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".car.VehicleLedgerCarAppService"
             android:exported="true"
             android:label="@string/app_name">

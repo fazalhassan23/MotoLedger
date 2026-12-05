@@ -140,10 +140,15 @@ class NativeBackupAndReportTest {
             assertTrue(csv.isNotBlank())
         }
 
-        val sellerText = ReportBuilder.toPlainText(ReportBuilder.build(ReportType.SELLER, dataset))
+        val sellerDoc = ReportBuilder.build(ReportType.SELLER, dataset)
+        val sellerText = ReportBuilder.toPlainText(sellerDoc)
         assertFalse(sellerText.contains("VIN-SECRET-123"))
         assertFalse(sellerText.contains("DHAKA-METRO-11"))
         assertFalse(sellerText.contains("1500 BDT"))
+        assertTrue(sellerDoc.charts.none { it.isBar })
+
+        val costDoc = ReportBuilder.build(ReportType.COST_OF_OWNERSHIP, dataset)
+        assertTrue(costDoc.charts.any { it.isBar && it.title == "Monthly Gross Spending" })
 
         val taxText = ReportBuilder.toPlainText(ReportBuilder.build(ReportType.TAX_MILEAGE, dataset))
         assertTrue(taxText.contains("not tax, accounting, or legal advice"))

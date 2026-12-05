@@ -30,6 +30,8 @@ import com.personal.vehicleledger.importexport.ImportPreview
 import com.personal.vehicleledger.importexport.ReconciliationReport
 import com.personal.vehicleledger.importexport.SelectiveExporter
 import com.personal.vehicleledger.providers.ProviderCapability
+import com.personal.vehicleledger.providers.ProviderResult
+import com.personal.vehicleledger.providers.RemoteBackupMeta
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
@@ -41,6 +43,8 @@ import com.pvl.domain.describe
 import com.pvl.domain.fuelio.MappingOptions
 import com.pvl.domain.fuelio.RowStatus
 import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -335,10 +339,168 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
         }
 
         HorizontalDivider()
-        Text("Cloud Backup Status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        val cloudCap = vm.container.cloudBackup.capability(state.prefs.cloudProvider)
-        Text("Provider: ${state.prefs.cloudProvider} (${cloudCap.label})", style = MaterialTheme.typography.bodySmall)
-        Text("SAF document picker above always works with installed Google Drive / Dropbox apps without OAuth setup. Direct automatic OAuth requires configuring a Client ID & Token in Settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val provider = state.prefs.cloudProvider
+        val cloudCap = vm.container.cloudBackup.capability(provider)
+        var clientIdInput by remember(provider) {
+            val key = if (provider == "DRIVE") SecureCredentialStore.KEY_DRIVE_CLIENT_ID else SecureCredentialStore.KEY_DROPBOX_CLIENT_ID
+            mutableStateOf(if (provider == "NONE") "" else vm.container.creds.get(key) ?: "")
+        }
+        var manualTokenOrCode by remember(provider) { mutableStateOf("") }
+        var remoteBackups by remember { mutableStateOf<List<RemoteBackupMeta>>(emptyList()) }
+        var cloudBusy by remember { mutableStateOf(false) }
+
+        Text("Direct Cloud Backup (OAuth2 PKCE + SAF)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Provider: $provider (${cloudCap.label}) • Zero secrets shipped in APK; provide your own OAuth2 Client ID for direct Drive appDataFolder or Dropbox sync, or use SAF above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("NONE" to "None (SAF)", "DRIVE" to "Google Drive", "DROPBOX" to "Dropbox").forEach { (id, lbl) ->
+                FilterChip(
+                    selected = provider == id,
+                    onClick = { scope.launch { vm.container.prefs.update { it.copy(cloudProvider = id) } } },
+                    label = { Text(lbl) },
+                )
+            }
+        }
+
+        if (provider == "DRIVE" || provider == "DROPBOX") {
+            OutlinedTextField(
+                value = clientIdInput,
+                onValueChange = { clientIdInput = it },
+                label = { Text("$provider OAuth2 Client ID") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = manualTokenOrCode,
+                onValueChange = { manualTokenOrCode = it },
+                label = { Text("Auth Code or Access Token (optional manual paste)") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        if (clientIdInput.isBlank()) {
+                            statusMsg = "Enter your $provider OAuth2 Client ID first"
+                            return@Button
+                        }
+                        val authUri = vm.container.cloudBackup.startPkceAuthorization(provider, clientIdInput)
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, authUri))
+                        }.onFailure {
+                            statusMsg = "No browser found to launch OAuth flow"
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Authorize (PKCE)") }
+                OutlinedButton(
+                    onClick = {
+                        val clientKey = if (provider == "DRIVE") SecureCredentialStore.KEY_DRIVE_CLIENT_ID else SecureCredentialStore.KEY_DROPBOX_CLIENT_ID
+                        val tokenKey = if (provider == "DRIVE") SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN else SecureCredentialStore.KEY_DROPBOX_ACCESS_TOKEN
+                        if (clientIdInput.isNotBlank()) vm.container.creds.put(clientKey, clientIdInput.trim())
+                        val pasted = manualTokenOrCode.trim()
+                        if (pasted.isNotEmpty()) {
+                            vm.container.creds.put(tokenKey, pasted)
+                            manualTokenOrCode = ""
+                            statusMsg = "$provider token saved in Android Keystore"
+                        } else {
+                            statusMsg = "$provider Client ID saved in Android Keystore"
+                        }
+                    },
+                ) { Text("Save Creds") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                    checked = state.prefs.cloudAutoBackup,
+                    onCheckedChange = { auto -> scope.launch { vm.container.prefs.update { it.copy(cloudAutoBackup = auto) } } },
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Automatic scheduled cloud backup")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    enabled = !cloudBusy && cloudCap == ProviderCapability.READY,
+                    onClick = {
+                        scope.launch {
+                            cloudBusy = true
+                            try {
+                                val baos = ByteArrayOutputStream()
+                                when (val exp = vm.container.backupEngine.exportToStream(baos, password = password.ifEmpty { null })) {
+                                    is DomainResult.Ok -> {
+                                        val fname = "vehicle-ledger-${LocalDate.now()}.pvl.zip"
+                                        when (val up = vm.container.cloudBackup.uploadBackup(provider, fname, baos.toByteArray())) {
+                                            is ProviderResult.Ok -> statusMsg = "Uploaded ${up.value.name} (${up.value.sizeBytes ?: 0} bytes) to $provider"
+                                            is ProviderResult.Err -> statusMsg = up.error.describe()
+                                        }
+                                    }
+                                    is DomainResult.Err -> statusMsg = exp.error.describe()
+                                }
+                            } finally {
+                                cloudBusy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Upload Now") }
+                OutlinedButton(
+                    enabled = !cloudBusy && cloudCap == ProviderCapability.READY,
+                    onClick = {
+                        scope.launch {
+                            cloudBusy = true
+                            try {
+                                when (val ls = vm.container.cloudBackup.listBackups(provider)) {
+                                    is ProviderResult.Ok -> {
+                                        remoteBackups = ls.value
+                                        statusMsg = "Found ${ls.value.size} cloud backup(s) on $provider"
+                                    }
+                                    is ProviderResult.Err -> statusMsg = ls.error.describe()
+                                }
+                            } finally {
+                                cloudBusy = false
+                            }
+                        }
+                    },
+                ) { Text("List Backups") }
+                TextButton(onClick = {
+                    vm.container.cloudBackup.disconnect(provider)
+                    remoteBackups = emptyList()
+                    statusMsg = "Disconnected $provider tokens"
+                }) { Text("Disconnect") }
+            }
+
+            remoteBackups.forEach { rb ->
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(rb.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text("${rb.modifiedTime ?: "-"} • ${rb.sizeBytes ?: 0} B", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = {
+                            scope.launch {
+                                cloudBusy = true
+                                try {
+                                    when (val dl = vm.container.cloudBackup.downloadBackup(provider, rb.id)) {
+                                        is ProviderResult.Ok -> {
+                                            when (val r = vm.container.backupEngine.restoreFromStream(ByteArrayInputStream(dl.value), password.ifEmpty { null })) {
+                                                is DomainResult.Ok -> {
+                                                    vm.refreshWidgets()
+                                                    statusMsg = "Restored ${rb.name} (${r.value.counts})"
+                                                }
+                                                is DomainResult.Err -> statusMsg = r.error.describe()
+                                            }
+                                        }
+                                        is ProviderResult.Err -> statusMsg = dl.error.describe()
+                                    }
+                                } finally {
+                                    cloudBusy = false
+                                }
+                            }
+                        }) { Text("Restore") }
+                    }
+                }
+            }
+        }
     }
 }
 

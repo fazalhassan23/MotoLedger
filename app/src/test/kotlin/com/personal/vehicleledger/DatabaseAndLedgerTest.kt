@@ -348,4 +348,21 @@ class DatabaseAndLedgerTest {
         assertTrue(db.mediaDao().getAllMedia().isEmpty())
         assertTrue(!mediaStore.resolveFile(relPath).exists())
     }
+
+    @Test
+    fun `cloud backup PKCE authorization stores verifier and builds valid redirect uri`() {
+        val creds = com.personal.vehicleledger.data.SecureCredentialStore(context)
+        val cloud = com.personal.vehicleledger.providers.CloudBackupManager(context, creds)
+        val driveUri = cloud.startPkceAuthorization("DRIVE", "test-client-123")
+        assertEquals("https", driveUri.scheme)
+        assertEquals("accounts.google.com", driveUri.host)
+        assertEquals("S256", driveUri.getQueryParameter("code_challenge_method"))
+        assertEquals(com.personal.vehicleledger.providers.CloudBackupManager.REDIRECT_URI, driveUri.getQueryParameter("redirect_uri"))
+        assertEquals("test-client-123", creds.get(com.personal.vehicleledger.data.SecureCredentialStore.KEY_DRIVE_CLIENT_ID))
+        assertNotNull(creds.get(com.personal.vehicleledger.data.SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER))
+
+        creds.put(com.personal.vehicleledger.data.SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN, "tok-abc")
+        cloud.disconnect("DRIVE")
+        assertNull(creds.get(com.personal.vehicleledger.data.SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN))
+    }
 }

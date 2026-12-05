@@ -625,9 +625,23 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     StatusPill("${r.status} • ${st.severity.name}", pillBg, pillFg)
                                 }
                                 r.dueDate?.let { Text("Due date: $it (${st.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall) }
-                                r.dueOdoM?.let {
+                                r.dueOdoM?.let { dueM ->
                                     val remStr = st.distanceRemainingM?.let { rem -> formatDistance(rem, distUnit) } ?: "Odometer unknown"
-                                    Text("Due odo: ${formatDistance(it, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Due odo: ${formatDistance(dueM, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val odoPts = remember(state.odoObservations) {
+                                        state.odoObservations.filter { it.valid == 1 }.mapNotNull { o ->
+                                            runCatching { LocalDate.parse(o.localDatetime.take(10)) to o.logicalM }.getOrNull()
+                                        }
+                                    }
+                                    val pred = Analytics.predictServiceEta(odoPts, dueM, today)
+                                    if (pred != null) {
+                                        val dailyKm = pred.avgDailyMetres.divide(BigDecimal(1000), 1, RoundingMode.HALF_EVEN).plain()
+                                        Text(
+                                            "Predicted due: ${pred.estimatedDate} (~${pred.daysRemaining}d at $dailyKm km/day)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                        )
+                                    }
                                 }
                                 st.progress?.let { p ->
                                     LinearProgressIndicator(
@@ -742,6 +756,14 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     }
 }
 
+private enum class AnalyticsRange(val label: String) {
+    D30("30D"),
+    D90("90D"),
+    YTD("YTD"),
+    Y1("1Y"),
+    ALL("All"),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
@@ -758,30 +780,107 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
             Box(Modifier.padding(pad).fillMaxSize().padding(16.dp)) { EmptyStateCard("No Active Vehicle", "Select a vehicle to view analytics.") }
             return@Scaffold
         }
+        var selectedRange by remember { mutableStateOf(AnalyticsRange.ALL) }
         var selectedTankId by remember(active.id, state.tanks) { mutableStateOf(state.tanks.firstOrNull()?.id) }
         val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
         val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
-        val fuelRecs = state.fuels.mapNotNull { f ->
+        val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+
+        val today = LocalDate.now()
+        val cutoffDate: LocalDate? = remember(selectedRange, today) {
+            when (selectedRange) {
+                AnalyticsRange.D30 -> today.minusDays(30)
+                AnalyticsRange.D90 -> today.minusDays(90)
+                AnalyticsRange.YTD -> LocalDate.of(today.year, 1, 1)
+                AnalyticsRange.Y1 -> today.minusYears(1)
+                AnalyticsRange.ALL -> null
+            }
+        }
+        val filteredFuels = remember(state.fuels, cutoffDate) {
+            if (cutoffDate == null) state.fuels
+            else state.fuels.filter { f ->
+                runCatching { LocalDate.parse(f.localDatetime.take(10)) >= cutoffDate }.getOrDefault(false)
+            }
+        }
+        val filteredFuelIds = remember(filteredFuels) { filteredFuels.map { it.id }.toSet() }
+        val filteredCosts = remember(state.costs, cutoffDate) {
+            val actual = state.costs.filter { it.status == "ACTUAL" }
+            if (cutoffDate == null) actual
+            else actual.filter { c ->
+                runCatching { LocalDate.parse(c.localDatetime.take(10)) >= cutoffDate }.getOrDefault(false)
+            }
+        }
+        val filteredTrips = remember(state.trips, cutoffDate) {
+            if (cutoffDate == null) state.trips
+            else state.trips.filter { t ->
+                runCatching { LocalDate.parse(t.startLocal.take(10)) >= cutoffDate }.getOrDefault(false)
+            }
+        }
+
+        val catNameById = remember(state.costCategories) { state.costCategories.associate { it.id to it.name } }
+        val tripCatNameById = remember(state.tripCategories) { state.tripCategories.associate { it.id to it.name } }
+        val stationByFuelId = remember(state.fuels) { state.fuels.associate { it.id to it.stationLabel } }
+
+        val fuelRecs = filteredFuels.mapNotNull { f ->
             val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
             FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
         }
-        val costRecs = state.costs.filter { it.status == "ACTUAL" }.mapNotNull { c ->
+        val costRecs = filteredCosts.mapNotNull { c ->
             val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-            CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), c.categoryId)
+            val catLabel = catNameById[c.categoryId] ?: c.categoryId
+            CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), catLabel)
         }
         val byMonth = Analytics.byCurrencyMonth(fuelRecs, costRecs)[active.currency].orEmpty()
         val totals = Analytics.totals(byMonth)
-        val econPts = state.segments.filter { (tank == null || it.tankId == tank.id) && it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.mapIndexedNotNull { i, s ->
-            Economy.compute(s.distanceM, BigDecimal(s.consumedDecimal), econUnit)?.let { ChartPoint("#${i + 1}", it.toDouble()) }
+        val filteredSegEntities = state.segments.filter {
+            (tank == null || it.tankId == tank.id) &&
+                (cutoffDate == null || it.endFuelId in filteredFuelIds)
+        }
+        val measuredSegs = filteredSegEntities.filter { it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.map { s ->
+            ConsumptionSegment(s.startFuelId, s.endFuelId, 0L, 0L, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED, s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
+        }
+        val totalSpanM = measuredSegs.sumOf { it.distanceM }
+        val runningCostPerKm = if (totalSpanM > 0 && totals.net.signum() > 0) Analytics.perKm(totals.net, totalSpanM) else null
+        val anomaly = Analytics.detectConsumptionAnomaly(measuredSegs, econUnit)
+        val leaderboard = Analytics.stationLeaderboard(measuredSegs, stationByFuelId, econUnit)
+        val categorySpend = Analytics.byCategory(costRecs, active.currency)
+        val tripTaxSummary = Analytics.summarizeTripsByClass(
+            filteredTrips.map { t ->
+                TripAnalyticsItem(t.categoryId?.let { tripCatNameById[it] }, t.distanceM, t.estimateDecimal?.toDecimalOrNull(), t.currency)
+            },
+            active.currency,
+        )
+        val odoPts = remember(state.odoObservations) {
+            state.odoObservations.filter { it.valid == 1 }.mapNotNull { o ->
+                runCatching { LocalDate.parse(o.localDatetime.take(10)) to o.logicalM }.getOrNull()
+            }
+        }
+        val nextPredictedService = remember(state.reminders, odoPts, today) {
+            state.reminders.filter { (it.status == "ACTIVE" || it.status == "UNRESOLVED") && it.dueOdoM != null }
+                .mapNotNull { r -> Analytics.predictServiceEta(odoPts, r.dueOdoM!!, today)?.let { r to it } }
+                .minByOrNull { it.second.daysRemaining }
+        }
+
+        val econPts = measuredSegs.mapIndexedNotNull { i, s ->
+            s.economy(econUnit)?.let { ChartPoint("#${i + 1}", it.toDouble()) }
         }
         val spendPts = byMonth.entries.map { (m, b) -> ChartPoint(m.toString(), b.gross.toDouble()) }
-        val pricePts = state.fuels.filter { tank == null || it.tankId == tank.id }.reversed().mapNotNull { f ->
+        val pricePts = filteredFuels.filter { tank == null || it.tankId == tank.id }.reversed().mapNotNull { f ->
             f.unitPriceDecimal?.toDecimalOrNull()?.let { ChartPoint(f.localDatetime.take(10), it.toDouble()) }
         }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AnalyticsRange.entries.forEach { range ->
+                    FilterChip(
+                        selected = selectedRange == range,
+                        onClick = { selectedRange = range },
+                        label = { Text(range.label) },
+                    )
+                }
+            }
             if (state.tanks.size > 1) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.tanks.forEach { t ->
                         FilterChip(
                             selected = t.id == tank?.id,
@@ -796,8 +895,8 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         IconSquircle(Icons.Default.Analytics, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
                         Column {
-                            Text("All-Time Totals (${active.currency})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Fuel fills: ${state.fuels.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${selectedRange.label} Totals (${active.currency})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Fuel fills: ${filteredFuels.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -805,9 +904,108 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
                     Text("Other expenses: ${formatMoney(totals.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
                     Text("Income: ${formatMoney(totals.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
                     Text("Net spend: ${formatMoney(totals.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (runningCostPerKm != null && !state.prefs.privacyMode) {
+                        Text(
+                            "Running cost: ${runningCostPerKm.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/km",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PvlBrandColors.EconGreenFg,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     if (totals.unknownCount > 0) Text("Rows with unknown amount: ${totals.unknownCount}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+
+            if (anomaly != null) {
+                val dropPct = anomaly.dropFraction.multiply(BigDecimal(100), MC).setScale(1, RoundingMode.HALF_EVEN).plain()
+                PremiumCard(containerColor = PvlBrandColors.DangerRedBg.copy(alpha = 0.45f), borderColor = PvlBrandColors.DangerRedFg.copy(alpha = 0.5f)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Efficiency Anomaly (-$dropPct%)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PvlBrandColors.DangerRedFg)
+                        Text(
+                            "Latest fill (${anomaly.latestEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()}) vs baseline (${anomaly.baselineEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}).",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            nextPredictedService?.let { (rem, pred) ->
+                PremiumCard {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Predictive Next Service ETA", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val dailyKm = pred.avgDailyMetres.divide(BigDecimal(1000), 1, RoundingMode.HALF_EVEN).plain()
+                        Text("${rem.title}: predicted ${pred.estimatedDate} (~${pred.daysRemaining} days at $dailyKm km/day)", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            if (categorySpend.isNotEmpty()) {
+                val totalCat = categorySpend.values.fold(BigDecimal.ZERO, BigDecimal::add).coerceAtLeast(BigDecimal.ONE)
+                PremiumCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Expense Breakdown by Category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        categorySpend.entries.forEach { (cat, amt) ->
+                            val frac = amt.divide(totalCat, MC).toFloat().coerceIn(0f, 1f)
+                            val pct = (frac * 100f).toInt()
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(cat, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                    Text("${formatMoney(amt.plain(), active.currency, state.prefs.privacyMode)} ($pct%)", style = MaterialTheme.typography.bodySmall)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { frac },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (filteredTrips.isNotEmpty()) {
+                PremiumCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Work vs Private Tax Mileage", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Work/Business: ${tripTaxSummary.workCount} trips • ${formatDistance(tripTaxSummary.workDistanceM, distUnit)}" +
+                                if (!state.prefs.privacyMode && tripTaxSummary.workEstimate.signum() > 0) " • Est. ${tripTaxSummary.workEstimate.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "Private/Other: ${tripTaxSummary.privateCount} trips • ${formatDistance(tripTaxSummary.privateDistanceM, distUnit)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (tripTaxSummary.unratedWorkCount > 0) {
+                            Text("${tripTaxSummary.unratedWorkCount} work trip(s) have no reimbursement rate set.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            if (leaderboard.isNotEmpty()) {
+                PremiumCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Station Fuel-Quality Leaderboard", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        leaderboard.take(8).forEachIndexed { idx, row ->
+                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${idx + 1}. ${row.stationName}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text("${row.segmentCount} fills • ${formatDistance(row.totalDistanceM, distUnit)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    "${row.weightedEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PvlBrandColors.EconGreenFg,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             ChartWithTableToggle("Fuel Economy History", econUnit.label, econPts)
             ChartWithTableToggle("Monthly Gross Spending", active.currency, spendPts, isBar = true)
             ChartWithTableToggle("Fuel Unit Price Trend", "${active.currency}/unit", pricePts)

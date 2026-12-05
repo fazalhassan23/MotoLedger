@@ -293,4 +293,51 @@ class AnalyticsTest {
         assertEquals(0, BigDecimal(4500).compareTo(b.gross)); assertEquals(0, BigDecimal(4300).compareTo(b.net)); assertEquals(1, b.unknownCount)
         assertEquals(0, BigDecimal(900).compareTo(res["INR"]!![m]!!.fuel))
     }
+
+    @Test fun `station leaderboard, consumption anomaly, predictive ETA, and tax mileage`() {
+        val segs = listOf(
+            ConsumptionSegment("f1", "f2", 0L, 400_000L, 400_000L, BigDecimal("25"), SegmentQuality.MEASURED),   // 16.0 km/L
+            ConsumptionSegment("f2", "f3", 400_000L, 800_000L, 400_000L, BigDecimal("25"), SegmentQuality.MEASURED), // 16.0 km/L
+            ConsumptionSegment("f3", "f4", 800_000L, 1_100_000L, 300_000L, BigDecimal("25"), SegmentQuality.MEASURED), // 12.0 km/L
+            ConsumptionSegment("f4", "f5", 1_100_000L, 1_300_000L, 200_000L, BigDecimal("20"), SegmentQuality.MEASURED), // 10.0 km/L
+        )
+        val stations = mapOf("f1" to "Padma", "f2" to "padma", "f3" to "Meghna", "f4" to "Jamuna")
+        val boardKmL = Analytics.stationLeaderboard(segs, stations, EconomyUnit.KM_PER_L)
+        assertEquals(3, boardKmL.size)
+        assertEquals("Padma", boardKmL.first().stationName)
+        assertEquals(0, BigDecimal("16").compareTo(boardKmL.first().weightedEconomy))
+        assertEquals("Jamuna", boardKmL.last().stationName)
+
+        val boardL100 = Analytics.stationLeaderboard(segs, stations, EconomyUnit.L_PER_100KM)
+        assertEquals("Padma", boardL100.first().stationName)
+
+        val anomaly = Analytics.detectConsumptionAnomaly(segs, EconomyUnit.KM_PER_L)
+        assertNotNull(anomaly)
+        assertTrue(anomaly!!.dropFraction >= BigDecimal("0.15"))
+        assertNull(Analytics.detectConsumptionAnomaly(segs.take(3), EconomyUnit.KM_PER_L))
+
+        val eta = Analytics.predictServiceEta(
+            listOf(java.time.LocalDate.of(2026, 1, 1) to 10_000_000L, java.time.LocalDate.of(2026, 1, 11) to 10_500_000L),
+            12_000_000L,
+            java.time.LocalDate.of(2026, 1, 11),
+        )
+        assertNotNull(eta)
+        assertEquals(30L, eta!!.daysRemaining)
+        assertEquals(java.time.LocalDate.of(2026, 2, 10), eta.estimatedDate)
+
+        val tax = Analytics.summarizeTripsByClass(
+            listOf(
+                TripAnalyticsItem("Business Travel", 60_000L, BigDecimal("600"), "BDT"),
+                TripAnalyticsItem("Work Commute", 20_000L, null, null),
+                TripAnalyticsItem("Personal", 30_000L, BigDecimal("300"), "BDT"),
+            ),
+            "BDT",
+        )
+        assertEquals(2, tax.workCount)
+        assertEquals(80_000L, tax.workDistanceM)
+        assertEquals(0, BigDecimal("600").compareTo(tax.workEstimate))
+        assertEquals(1, tax.unratedWorkCount)
+        assertEquals(1, tax.privateCount)
+        assertEquals(30_000L, tax.privateDistanceM)
+    }
 }
