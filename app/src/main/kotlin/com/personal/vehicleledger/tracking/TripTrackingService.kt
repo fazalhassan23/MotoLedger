@@ -26,6 +26,7 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.personal.vehicleledger.MainActivity
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.personal.vehicleledger.data.db.TrackingSessionEntity
 import com.personal.vehicleledger.data.db.TripEntity
@@ -324,21 +325,21 @@ class TripTrackingService : LifecycleService() {
         )
         val toggleAction = if (paused) {
             NotificationCompat.Action(
-                android.R.drawable.ic_media_play, "Resume",
+                R.drawable.ic_notif_play, "Resume",
                 PendingIntent.getService(this, 1, Intent(this, TripTrackingService::class.java).setAction(ACTION_RESUME), PendingIntent.FLAG_IMMUTABLE)
             )
         } else {
             NotificationCompat.Action(
-                android.R.drawable.ic_media_pause, "Pause",
+                R.drawable.ic_notif_pause, "Pause",
                 PendingIntent.getService(this, 2, Intent(this, TripTrackingService::class.java).setAction(ACTION_PAUSE), PendingIntent.FLAG_IMMUTABLE)
             )
         }
         val stopAction = NotificationCompat.Action(
-            android.R.drawable.ic_menu_close_clear_cancel, "Stop",
+            R.drawable.ic_notif_stop, "Stop",
             PendingIntent.getService(this, 3, Intent(this, TripTrackingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_notif_trip)
             .setContentTitle("Personal Vehicle Ledger")
             .setContentText(text)
             .setContentIntent(openIntent)

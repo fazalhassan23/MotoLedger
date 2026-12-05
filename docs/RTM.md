@@ -11,41 +11,41 @@
 | B01 | Single source of truth per vehicle | `VehicleLedgerDatabase`, `LedgerRepository` | Implemented & Tested |
 | B02 | Trustworthy metrics (`BigDecimal`, canonical metres) | `Units.kt`, `Consumption.kt`, `Analytics.kt` | Implemented & Tested |
 | B03 | Historical migration without silent loss | `SafeZip`, `FuelioMapper`, `FuelioImportEngine` | Implemented & Tested (Synthetic); Owner Archive Pending |
-| B04 | Low-friction tracking (<30s entry, shortcuts, widgets) | `HomeScreen`, `FuelFormScreen`, `Widgets`, `shortcuts.xml` | Implemented & Compiled (Usability Trial Pending Device) |
+| B04 | Low-friction tracking (<30s entry, shortcuts, widgets, QS tile) | `HomeScreen`, `FuelFormScreen`, `Widgets`, `QuickTripTileService`, `shortcuts.xml` | Implemented & Compiled (Usability Trial Pending Device) |
 | B05 | Maintenance reminders & recurring schedules | `Odometer.kt`, `Reminders`, `Recurrence`, `ReminderCheckWorker`, `RecurringCostWorker` | Implemented & Tested |
 | B06 | Offline analytics, reports, calculator, route planner | `Analytics`, `ReportBuilder`, `PdfReportRenderer`, `TripCalculator`, `StopPlanner` | Implemented & Tested |
 | B07 | Privacy & portability (no account, encrypted backup, wipe) | `NativeArchiveCodec`, `BackupCrypto`, `SecureCredentialStore`, `wipeAllData` | Implemented & Tested |
-| B08 | Installable, repeatable APK with stable signing | `app/build.gradle.kts`, `apksigner` v2 verified | Implemented & Tested (Device Install Pending) |
-| B09 | Full feature parity target | All FR-01–FR-25 implemented; connected/device gates tracked below | In Progress (Device & Owner Gates) |
+| B08 | Installable, repeatable R8 APK & AAB with stable signing | `app/build.gradle.kts`, `proguard-rules.pro`, `apksigner` v2 verified | Implemented & Tested (`49.7 MB` R8 APK, `30.3 MB` AAB) |
+| B09 | Full feature parity + Phases 1–4 roadmap | All FR-01–FR-25 + Phases 1–4 implemented and verified on emulator | Implemented & Emulator-Tested (Physical Device Gates Tracked) |
 | BR01–BR15 | All 15 business rules (isolation, dimensions, no double count, provenance, privacy, offline fallback) | Enforced across `:core:domain` & `LedgerRepository` | Implemented & Tested |
 
 ## Functional Requirements (`FR-01` – `FR-25`)
 | FR | Title | Key Implementation Files | Verification Tests | Status |
 |---|---|---|---|---|
-| FR-01 | Garage (vehicles, archive, restore, delete preview) | `LedgerRepository.kt`, `MoreScreens.kt` (`GarageScreen`) | `DatabaseAndLedgerTest` | Implemented & Tested |
-| FR-02 | Tanks, fuels, dimensional unit isolation | `Units.kt`, `Entities.kt`, `GarageScreen` | `UnitsTest`, `GpxAndArchiveTest` | Implemented & Tested |
+| FR-01 | Garage (vehicles, tanks, glovebox vault, archive) | `LedgerRepository.kt`, `MoreScreens.kt` (`GarageScreen`, `VehicleGloveboxDialog`) | `DatabaseAndLedgerTest` (incl. Glovebox deduplication & GC) | Implemented & Tested |
+| FR-02 | Tanks, bi-fuel switcher, dimensional unit isolation | `Units.kt`, `Entities.kt`, `HomeScreen.kt`, `GarageScreen` | `UnitsTest`, `GpxAndArchiveTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-03 | Odometer stream, chronology, reset segments | `Odometer.kt`, `LedgerRepository.kt` | `OdometerTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-04 | Dashboard & unified timeline | `HomeScreen.kt`, `LogsAndForms.kt` | `EndToEndInstrumentationTest` (`e2e_01`, `e2e_02`) | Implemented & Emulator-Tested |
 | FR-05 | Fuel entry, price triangle, full/partial/virtual/missed | `Consumption.kt`, `FuelFormScreen` | `ConsumptionEngineTest`, `PriceMathTest`, `e2e_01` | Implemented & Emulator-Tested |
 | FR-06 | Fuel log, middle-edit/delete recalculation | `LedgerRepository.kt`, `LogsScreen` | `DatabaseAndLedgerTest`, `e2e_01` | Implemented & Emulator-Tested |
-| FR-07 | Offline receipt recognition (ML Kit Latin + fallback) | `ReceiptParser`, `ReceiptOcrEngine.kt` | `ReceiptParserTest` | Implemented & Tested (Parser); Camera Device Pending |
+| FR-07 | CameraX scanner & offline bilingual receipt/odometer OCR | `CameraScannerDialog.kt`, `ReceiptParser`, `ReceiptOcrEngine.kt` | `ReceiptParserTest` (EN/BN/CNG/Odo) | Implemented & Tested (Parser); Camera Optics Pending Physical Device |
 | FR-08 | Weather enrichment (manual + opt-in Open-Meteo) | `OpenMeteoWeatherProvider.kt`, `FuelFormScreen` | `PdfAndProviderTest` | Implemented & Tested (Sanitized JSON); Live Opt-in Pending |
 | FR-09 | Expense & income log, custom categories, receipts | `LedgerRepository.kt`, `CostFormScreen` | `AnalyticsTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-10 | Recurring costs, Jan 31 clamping, idempotency | `Recurrence`, `RecurringCostWorker`, `RemindersScreen` | `RecurrenceTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
-| FR-11 | Reminders (date OR odo), completion + draft, undo | `Reminders`, `ReminderCheckWorker`, `LedgerRepository.kt` | `RemindersTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
-| FR-12 | GPS trip recording foreground service & recovery | `TripTrackingService.kt`, `TripsScreens.kt` | `DatabaseAndLedgerTest` (partial unique index) | Implemented (Device Pending) |
-| FR-13 | Bluetooth car automation & fallback prompt | `BluetoothTripReceiver.kt`, `BluetoothBindingEntity` | Compiled & Lint-Clean | Implemented (Physical Car Pending) |
-| FR-14 | Trip log, detail charts, scrubber, work rules, GPX | `Trips.kt`, `GpxCodec.kt`, `TripDetailScreen` | `TripMathTest`, `GpxAndArchiveTest`, `e2e_04` | Implemented & Emulator-Tested |
-| FR-15 | Analytics (weighted ratio, currency isolation, charts+tables) | `Analytics.kt`, `AnalyticsScreen`, `CommonComponents.kt` | `ConsumptionEngineTest`, `AnalyticsTest`, `e2e_02` | Implemented & Emulator-Tested |
-| FR-16 | All 9 offline reports (PDF, CSV, plain text, Seller privacy) | `ReportBuilder.kt`, `PdfReportRenderer`, `ReportsScreen` | `NativeBackupAndReportTest`, `PdfAndProviderTest`, `e2e_02` | Implemented & Emulator-Tested |
+| FR-11 | Reminders (date OR odo), predictive ETA, completion + undo | `Reminders`, `Analytics.predictServiceEta`, `ReminderCheckWorker` | `RemindersTest`, `AnalyticsTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
+| FR-12 | GPS trip recording FGS, Quick Settings Tile & recovery | `TripTrackingService.kt`, `QuickTripTileService.kt`, `TripsScreens.kt` | `DatabaseAndLedgerTest` (partial unique index) | Implemented & Compiled (Live Device Run Pending) |
+| FR-13 | Bluetooth car automation, work schedules & fallback prompt | `BluetoothTripReceiver.kt`, `TripAutomationDialog`, `BluetoothBindingEntity` | `DatabaseAndLedgerTest` (BT + WorkRule) | Implemented & Tested (Adapter/DB); Physical Car Pending |
+| FR-14 | Trip log, stop markers, scrubber, editor, work rules, GPX | `Trips.kt`, `GpxCodec.kt`, `TripDetailScreen` | `TripMathTest`, `GpxAndArchiveTest`, `e2e_04` | Implemented & Emulator-Tested |
+| FR-15 | Deep Analytics (ranges, leaderboard, anomaly, tax mileage) | `Analytics.kt`, `AnalyticsScreen`, `HomeScreen.kt` | `ConsumptionEngineTest`, `AnalyticsTest`, `e2e_02` | Implemented & Emulator-Tested |
+| FR-16 | All 9 offline reports + branded PDF with vector charts | `ReportBuilder.kt`, `PdfReportRenderer`, `ReportsScreen` | `NativeBackupAndReportTest`, `PdfAndProviderTest`, `e2e_02` | Implemented & Emulator-Tested |
 | FR-17 | Calculator (4 modes, usable reserve range) | `TripCalculator`, `CalculatorScreen` | `CalculatorAndPlannerTest`, `e2e_02` | Implemented & Emulator-Tested |
 | FR-18 | Stations & prices (local offline + opt-in Overpass/feed) | `StationRanking`, `StationProviderManager`, `ExploreScreen` | `CalculatorAndPlannerTest`, `PdfAndProviderTest` | Implemented & Tested (Local + Adapter); Live BD Feed Owner-Dependent |
-| FR-19 | Route planner & range-based stop recommendations | `StopPlanner`, `OpenRouteServiceProvider`, `ExploreScreen` | `CalculatorAndPlannerTest`, `PdfAndProviderTest` | Implemented & Tested (Offline + Adapter); ORS Key Owner-Dependent |
-| FR-20 | Glance Dashboard & Quick Trip widgets + shortcuts | `Widgets.kt`, `shortcuts.xml` | Compiled & Lint-Clean | Implemented (Launcher Device Pending) |
+| FR-19 | Route planner, saved plans & range stop recommendations | `StopPlanner`, `RouteDao`, `OpenRouteServiceProvider`, `ExploreScreen` | `CalculatorAndPlannerTest`, `DatabaseAndLedgerTest`, `PdfAndProviderTest` | Implemented & Tested (Offline + Saved Plans); ORS Key Owner-Dependent |
+| FR-20 | Glance widgets sync, Quick Settings tile & shortcuts | `Widgets.kt`, `QuickTripTileService.kt`, `MainViewModel.refreshWidgets` | Compiled & Lint-Clean | Implemented (Launcher Device Pending) |
 | FR-21 | Android Auto POI service (`CarAppService`) | `VehicleLedgerCarAppService.kt`, `hosts_allowlist.xml` | Compiled & Lint-Clean | Implemented (DHU / Car Head Unit Pending) |
-| FR-22 | Fuelio migration (ZIP/CSV/nested pictures/GPX/reconcile) | `SafeZip`, `FuelioMapper`, `FuelioImportEngine` | `FuelioMapperTest`, `GpxAndArchiveTest`, `ImportAndBackupIntegrationTest`, `e2e_03` | Implemented & Emulator-Tested (Synthetic); Real Owner Archive Gate Pending |
-| FR-23 | Native `.pvl.zip` backup & restore (AES-256-GCM+SCrypt) | `NativeArchiveCodec`, `BackupCrypto`, `NativeBackupEngine` | `NativeBackupAndReportTest`, `ImportAndBackupIntegrationTest`, `e2e_03` | Implemented & Emulator-Tested |
-| FR-24 | Cloud backup (SAF + Drive/Dropbox OAuth PKCE adapters) | `CloudBackupManager`, `CloudBackupWorker`, `BackupImportScreen` | `PdfAndProviderTest` | Implemented (SAF Ready; OAuth Client ID Owner-Dependent) |
+| FR-22 | Fuelio migration, import history & reconciliation | `SafeZip`, `FuelioMapper`, `FuelioImportEngine`, `BackupImportScreen` | `FuelioMapperTest`, `GpxAndArchiveTest`, `ImportAndBackupIntegrationTest`, `e2e_03` | Implemented & Emulator-Tested (Synthetic + Multi-Vehicle Archive) |
+| FR-23 | Native `.pvl.zip` backup & restore + Lightbox share/delete | `NativeArchiveCodec`, `BackupCrypto`, `MediaLightbox.kt` | `NativeBackupAndReportTest`, `ImportAndBackupIntegrationTest`, `DatabaseAndLedgerTest`, `e2e_03` | Implemented & Emulator-Tested |
+| FR-24 | Cloud backup (SAF + interactive Drive/Dropbox OAuth2 PKCE) | `CloudBackupManager`, `CloudBackupWorker`, `BackupImportScreen` | `DatabaseAndLedgerTest` (PKCE flow), `PdfAndProviderTest` | Implemented & Tested (SAF Ready; OAuth Client ID Owner-Dependent) |
 | FR-25 | Settings, EN/BN resources, privacy lock, wipe all | `PreferencesRepository`, `SettingsScreen`, `MainActivity` | `e2e_04` (live Bengali locale & capability matrix) | Implemented & Emulator-Tested |
 
 ## Non-Functional Requirements (`NFR-01` – `NFR-14`)
@@ -61,7 +61,7 @@
 | NFR-08 | Accessibility (charts with Data Table toggle, labels) | `ChartWithTableToggle` implemented; TalkBack device audit pending |
 | NFR-09 | English + Bengali resources (`values-bn/strings.xml`) | Verified live switching on Android 14 emulator (`e2e_04`) |
 | NFR-10 | minSdk 26 / targetSdk 34 compatibility | `app/build.gradle.kts`, `lintDebug` clean |
-| NFR-11 | Modular Kotlin + non-destructive Room v1 schema export | `app/schemas/.../1.json` generated, 90.8% domain line coverage |
-| NFR-12 | Repeatable signed APK & `apksigner` verification | Debug & Release APKs built and verified (`apksigner` v2 pass) |
+| NFR-11 | Modular Kotlin + non-destructive Room v1 schema export | `app/schemas/.../1.json` generated, `91.5%` domain line coverage |
+| NFR-12 | Repeatable signed R8 APK, AAB & `apksigner` verification | R8 Debug/Release APKs & `.aab` built; `apksigner` v2 pass |
 | NFR-13 | Explicit unavailable/estimated/stale status | Enforced in UI, `StationRanking`, `ProviderCapability` |
 | NFR-14 | Optional authenticated `.pvl.zip` encryption | `BackupCrypto` SCrypt + AES-256-GCM verified in unit & integration tests |

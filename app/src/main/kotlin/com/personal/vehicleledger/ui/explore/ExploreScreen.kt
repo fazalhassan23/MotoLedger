@@ -15,9 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.RoutePlanEntity
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
@@ -48,8 +50,8 @@ fun ExploreScreen(vm: MainViewModel, state: MainUiState) {
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.secondary,
         ) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Stations & Prices") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Route Planner") })
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.explore_tab_stations)) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.explore_tab_routes)) })
         }
         when (tab) {
             0 -> StationsTab(vm, state)
