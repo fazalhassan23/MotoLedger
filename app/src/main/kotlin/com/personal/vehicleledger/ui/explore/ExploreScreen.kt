@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,6 +25,10 @@ import com.personal.vehicleledger.providers.RouteOptions
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.EmptyStateCard
+import com.personal.vehicleledger.ui.components.IconSquircle
+import com.personal.vehicleledger.ui.components.PremiumCard
+import com.personal.vehicleledger.ui.components.StatusPill
+import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.*
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -33,7 +38,11 @@ import java.math.RoundingMode
 fun ExploreScreen(vm: MainViewModel, state: MainUiState) {
     var tab by remember { mutableIntStateOf(0) } // 0=Stations, 1=Route Planner
     Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
+        TabRow(
+            selectedTabIndex = tab,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.secondary,
+        ) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Stations & Prices") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Route Planner") })
         }
@@ -83,53 +92,80 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     }
     val areaAvg = remember(ranked) { StationRanking.areaAverage(ranked) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("POI Source: ${poiCap.label} • Live Price Feed: ${priceCap.label}", style = MaterialTheme.typography.labelMedium)
-                Text("Local stations & user-entered prices always work offline. Regional live Bangladesh prices require a configured official feed.", style = MaterialTheme.typography.bodySmall)
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PremiumCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("POI Source: ${poiCap.label} • Live Price Feed: ${priceCap.label}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text("Local stations & user-entered prices always work offline. Regional live Bangladesh prices require a configured official feed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showAddDialog = true }) { Text("+ Local Station") }
+                    OutlinedButton(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp)) { Text("+ Local Station") }
                     if (poiCap == ProviderCapability.READY) {
-                        FilledTonalButton(onClick = {
-                            scope.launch {
-                                val res = vm.container.stationProviders.fetchNearbyOverpassStations(
-                                    GeoPoint(23.8103, 90.4125), state.prefs.stationRadiusKm * 1000, true
-                                )
-                                when (res) {
-                                    is ProviderResult.Ok -> {
-                                        vm.container.db.stationDao().upsertAll(res.value)
-                                        vm.notify("Fetched ${res.value.size} stations from Overpass")
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val res = vm.container.stationProviders.fetchNearbyOverpassStations(
+                                        GeoPoint(23.8103, 90.4125), state.prefs.stationRadiusKm * 1000, true
+                                    )
+                                    when (res) {
+                                        is ProviderResult.Ok -> {
+                                            vm.container.db.stationDao().upsertAll(res.value)
+                                            vm.notify("Fetched ${res.value.size} stations from Overpass")
+                                        }
+                                        is ProviderResult.Err -> vm.notify(res.error.describe())
                                     }
-                                    is ProviderResult.Err -> vm.notify(res.error.describe())
                                 }
-                            }
-                        }) { Text("Refresh POIs") }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                        ) { Text("Refresh POIs") }
                     }
                 }
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Search stations…") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Search stations…") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
             FilterChip(selected = sortByPrice, onClick = { sortByPrice = !sortByPrice }, label = { Text(if (sortByPrice) "Cheapest" else "Nearest") })
         }
 
         areaAvg?.let {
-            Text("Area average (fresh $currency/L): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            StatusPill(
+                text = "Area average (fresh $currency/L): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}",
+                backgroundColor = PvlBrandColors.EconGreenBg,
+                textColor = PvlBrandColors.EconGreenFg,
+            )
         }
 
         if (ranked.isEmpty()) {
             EmptyStateCard("No Stations Saved", "Add your frequent local fuel stations and prices.", "+ Local Station") { showAddDialog = true }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(ranked, key = { it.station.stationId }) { r ->
                     val st = state.stations.first { it.id == r.station.stationId }
                     val isFav = st.id in favIds
-                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(st.name, fontWeight = FontWeight.SemiBold)
+                    PremiumCard {
+                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconSquircle(
+                                icon = Icons.Default.EvStation,
+                                backgroundColor = if (isFav) PvlBrandColors.FuelPeachBg else PvlBrandColors.ServiceStoneBg,
+                                iconTint = if (isFav) PvlBrandColors.FuelPeachFg else PvlBrandColors.ServiceStoneFg,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(st.name, fontWeight = FontWeight.Bold)
                                 Text(
                                     (st.address ?: st.provider) + (r.straightLineM?.let { " • ${"%.1f".format(it / 1000)} km straight-line" } ?: ""),
                                     style = MaterialTheme.typography.bodySmall,
@@ -140,11 +176,17 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                                     if (p != null) "${p.priceDecimal} ${p.currency}/${p.unit} (${p.source}${if (r.stale) ", Stale" else ""})"
                                     else "Price unavailable",
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = if (p != null) PvlBrandColors.EconGreenFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (p != null) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                             }
                             if (active != null) {
                                 IconButton(onClick = { vm.toggleFavoriteStation(active.id, st.id, isFav) }) {
-                                    Icon(if (isFav) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = "Favorite")
+                                    Icon(
+                                        if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
+                                        contentDescription = "Favorite",
+                                        tint = if (isFav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -303,9 +345,9 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                 corridorM = 5_000.0,
                 defaultPrice = price,
             )
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Estimated Fuel Needed: ${plan.fuelNeeded.setScale(2, RoundingMode.HALF_EVEN).plain()} L", fontWeight = FontWeight.SemiBold)
+            PremiumCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Estimated Fuel Needed: ${plan.fuelNeeded.setScale(2, RoundingMode.HALF_EVEN).plain()} L", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     plan.estimatedCost?.let { Text("Estimated Fuel Cost: ${it.setScale(2, RoundingMode.HALF_EVEN).plain()} $currency (estimate only)") }
                     if (plan.stops.isNotEmpty()) {
                         Text("Recommended stops: ${plan.stops.joinToString { it.candidate.name }}")

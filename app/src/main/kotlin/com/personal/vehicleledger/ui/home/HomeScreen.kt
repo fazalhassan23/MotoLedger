@@ -3,8 +3,9 @@ package com.personal.vehicleledger.ui.home
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
@@ -13,12 +14,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.ui.MainUiState
-import com.personal.vehicleledger.ui.components.EmptyStateCard
-import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
-import com.personal.vehicleledger.ui.components.formatDistance
-import com.personal.vehicleledger.ui.components.formatMoney
+import com.personal.vehicleledger.ui.components.*
+import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -42,36 +42,58 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
     ) {
+        // Top Editorial Bar
         item {
-            VehicleSwitcherBar(
-                vehicles = state.vehicles,
-                activeVehicle = active,
-                onSelectVehicle = onSelectVehicle,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Overview",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                VehicleSwitcherBar(
+                    vehicles = state.vehicles,
+                    activeVehicle = active,
+                    onSelectVehicle = onSelectVehicle,
+                    compact = true,
+                )
+            }
         }
 
         if (state.activeSession != null) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth().clickable { onOpenTrips() },
+                PremiumCard(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
+                    onClick = onOpenTrips,
                 ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.GpsFixed, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
+                        IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Trip session: ${state.activeSession.status}", fontWeight = FontWeight.SemiBold)
-                            Text("Tap to manage or recover active GPS trip", style = MaterialTheme.typography.bodySmall)
+                            Text("Trip session: ${state.activeSession.status}", fontWeight = FontWeight.Bold)
+                            Text("Tap to manage or finish active GPS recording", style = MaterialTheme.typography.bodySmall)
                         }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     }
                 }
             }
         }
 
         if (active == null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    Text("Garage overview", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text("Offline fuel, cost, maintenance, and telemetry cockpit.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             item {
                 EmptyStateCard(
                     title = "Welcome to Personal Vehicle Ledger",
@@ -81,7 +103,11 @@ fun HomeScreen(
                 )
             }
             item {
-                OutlinedButton(onClick = onOpenImport, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onOpenImport,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
                     Icon(Icons.Default.UploadFile, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Import Fuelio Backup / CSV")
@@ -90,83 +116,156 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        // Quick Actions
+        // Garage Editorial Title + Primary "+ Fuel" CTA
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAddFuel, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.LocalGasStation, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("+ Fuel")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Garage overview", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Fuel, expenses, and trips at a glance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                FilledTonalButton(onClick = onAddCost, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Receipt, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("+ Cost")
-                }
-                OutlinedButton(onClick = onOpenTrips, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Route, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Trip")
+                Button(
+                    onClick = onAddFuel,
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text("+ Fuel", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        // Economy Card
+        // Forest-Pine Blueprint Hero Card
+        val tank = state.tanks.firstOrNull()
         item {
-            val tank = state.tanks.firstOrNull()
-            val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
-            val validSegs = state.segments.filter { it.quality == SegmentQuality.MEASURED.name }
-            val domainSegs = validSegs.map {
-                ConsumptionSegment(it.startFuelId, it.endFuelId, 0, it.distanceM, it.distanceM, it.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED)
-            }
-            val latestEcon = domainSegs.lastOrNull()?.economy(econUnit)
-            val prevEcon = if (domainSegs.size >= 2) domainSegs[domainSegs.size - 2].economy(econUnit) else null
-            val weightedEcon = ConsumptionEngine.weightedEconomy(domainSegs, econUnit, includeEstimated = false)
-            val improved = if (latestEcon != null && prevEcon != null) Economy.improved(prevEcon, latestEcon, econUnit) else null
-            val lastFuel = state.fuels.firstOrNull()
+            ActiveVehicleHeroCard(
+                vehicle = active,
+                tank = tank,
+                fillCount = state.fuels.size,
+                onClick = onOpenGarage,
+            )
+        }
 
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Fuel Economy (${econUnit.label})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.weight(1f))
-                        if (improved != null) {
-                            Icon(
-                                if (improved) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                                contentDescription = if (improved) "Improved" else "Worsened",
-                                tint = if (improved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-                            )
+        // Secondary Quick Actions ("+ Cost" and "Trip")
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton(
+                    onClick = onAddCost,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(16.dp), tint = PvlBrandColors.ExpenseVioletFg)
+                    Spacer(Modifier.width(6.dp))
+                    Text("+ Cost", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(
+                    onClick = onOpenTrips,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Icon(Icons.Default.Route, contentDescription = null, modifier = Modifier.size(16.dp), tint = PvlBrandColors.EconGreenFg)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Trip", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
+        // Economy & Odometer Calculations
+        val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+        val validSegs = state.segments.filter { it.quality == SegmentQuality.MEASURED.name }
+        val domainSegs = validSegs.map {
+            ConsumptionSegment(it.startFuelId, it.endFuelId, 0, it.distanceM, it.distanceM, it.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED)
+        }
+        val latestEcon = domainSegs.lastOrNull()?.economy(econUnit)
+        val prevEcon = if (domainSegs.size >= 2) domainSegs[domainSegs.size - 2].economy(econUnit) else null
+        val weightedEcon = ConsumptionEngine.weightedEconomy(domainSegs, econUnit, includeEstimated = false)
+        val improved = if (latestEcon != null && prevEcon != null) Economy.improved(prevEcon, latestEcon, econUnit) else null
+        val lastFuel = state.fuels.firstOrNull()
+        val lastOdo = state.latestOdoM?.let { formatDistance(it, DistanceUnit.valueOf(active.distanceUnit)) } ?: "Unknown"
+
+        // 2x2 KPI Bento Grid — Row 1: Latest Economy + Weighted Average
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Latest", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            IconSquircle(Icons.Default.Speed, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, size = 30.dp, iconSize = 16.dp, cornerRadius = 9.dp)
                         }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("Latest", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 if (state.prefs.privacyMode) "•••" else latestEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                             )
+                            Text(econUnit.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp))
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("Weighted Average", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Odo: $lastOdo • ${lastFuel?.localDatetime?.take(10) ?: "None"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Weighted Average", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            IconSquircle(Icons.AutoMirrored.Filled.ShowChart, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, size = 30.dp, iconSize = 16.dp, cornerRadius = 9.dp)
+                        }
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 if (state.prefs.privacyMode) "•••" else weightedEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                             )
+                            if (improved != null) {
+                                Icon(
+                                    if (improved) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                    contentDescription = if (improved) "Improved" else "Worsened",
+                                    tint = if (improved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp).padding(bottom = 2.dp),
+                                )
+                            }
                         }
+                        Text(
+                            if (validSegs.isEmpty()) "Add 2 full fills" else "${validSegs.size} measured fills • ${econUnit.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    val lastOdo = state.latestOdoM?.let { formatDistance(it, DistanceUnit.valueOf(active.distanceUnit)) } ?: "Unknown"
-                    Text(
-                        "Latest odometer: $lastOdo • Last fill: ${lastFuel?.localDatetime?.take(10) ?: "None"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
 
-        // Monthly Spending Comparison
+        // 2x2 KPI Bento Grid — Row 2: This Month & Previous Month Spending
         item {
             val fuelRecs = state.fuels.mapNotNull { f ->
                 val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
@@ -181,86 +280,153 @@ fun HomeScreen(
             val curB = byMonth[curMonth] ?: MoneyBucket.ZERO
             val prevB = byMonth[prevMonth] ?: MoneyBucket.ZERO
 
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Spending (${active.currency})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("This Month ($curMonth)", style = MaterialTheme.typography.labelSmall)
-                            Text("Fuel: ${formatMoney(curB.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                            Text("Other: ${formatMoney(curB.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                            Text("Income: ${formatMoney(curB.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                            Text("Net: ${formatMoney(curB.net.plain(), active.currency, state.prefs.privacyMode)}", fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("This Month ($curMonth)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            IconSquircle(Icons.Default.LocalGasStation, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, size = 28.dp, iconSize = 15.dp, cornerRadius = 8.dp)
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("Previous ($prevMonth)", style = MaterialTheme.typography.labelSmall)
-                            Text("Fuel: ${formatMoney(prevB.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                            Text("Other: ${formatMoney(prevB.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                            Text("Net: ${formatMoney(prevB.net.plain(), active.currency, state.prefs.privacyMode)}", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(2.dp))
+                        Text("Fuel: ${formatMoney(curB.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Other: ${formatMoney(curB.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Income: ${formatMoney(curB.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Net: ${formatMoney(curB.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Previous ($prevMonth)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            IconSquircle(Icons.Default.AccountBalanceWallet, PvlBrandColors.ExpenseVioletBg, PvlBrandColors.ExpenseVioletFg, size = 28.dp, iconSize = 15.dp, cornerRadius = 8.dp)
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text("Fuel: ${formatMoney(prevB.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Other: ${formatMoney(prevB.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Net: ${formatMoney(prevB.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Inline Fuel Economy Trend Chart (right below KPI grid!)
+        if (domainSegs.size >= 2) {
+            item {
+                val recentSegPts = domainSegs.takeLast(12).mapIndexedNotNull { idx, seg ->
+                    seg.economy(econUnit)?.let { ChartPoint("#${idx + 1}", it.toDouble()) }
+                }
+                if (recentSegPts.size >= 2) {
+                    ChartWithTableToggle("Fuel Economy (${econUnit.label})", econUnit.label, recentSegPts)
+                }
+            }
+        }
+
+        // Upcoming Service & Reminders Card
+        item {
+            val today = LocalDate.now()
+            val evaluated = state.reminders.map { r ->
+                val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
+                r to Reminders.evaluate(spec, today, state.latestOdoM)
+            }
+            val dueCount = evaluated.count { (r, st) ->
+                (r.status == "ACTIVE" || r.status == "UNRESOLVED") && (st.severity == ReminderSeverity.DUE || st.severity == ReminderSeverity.URGENT)
+            }
+            PremiumCard(onClick = onOpenReminders) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("Upcoming service", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (dueCount > 0) "$dueCount due or urgent reminder(s)" else "All reminders up to date (${state.reminders.size} total)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (dueCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text("View all", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    evaluated.take(3).forEachIndexed { i, (r, st) ->
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            IconSquircle(Icons.Default.Build, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, size = 34.dp, iconSize = 17.dp, cornerRadius = 10.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(r.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val dueStr = r.dueOdoM?.let { formatDistance(it, DistanceUnit.valueOf(active.distanceUnit)) } ?: r.dueDate ?: "Scheduled"
+                                Text(dueStr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            val (pillBg, pillFg) = when (st.severity) {
+                                ReminderSeverity.URGENT, ReminderSeverity.DUE -> PvlBrandColors.DangerRedBg to PvlBrandColors.DangerRedFg
+                                ReminderSeverity.UPCOMING -> PvlBrandColors.FuelPeachBg to PvlBrandColors.FuelPeachFg
+                                else -> PvlBrandColors.ServiceStoneBg to PvlBrandColors.ServiceStoneFg
+                            }
+                            StatusPill(st.severity.name, pillBg, pillFg)
                         }
                     }
                 }
             }
         }
 
-        // Reminders Summary
-        item {
-            val today = LocalDate.now()
-            val dueCount = state.reminders.filter { it.status == "ACTIVE" }.count { r ->
-                val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
-                val sev = Reminders.evaluate(spec, today, state.latestOdoM).severity
-                sev == ReminderSeverity.DUE || sev == ReminderSeverity.URGENT
-            }
-            OutlinedCard(modifier = Modifier.fillMaxWidth().clickable { onOpenReminders() }) {
-                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.NotificationsActive,
-                        contentDescription = null,
-                        tint = if (dueCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        if (dueCount > 0) "$dueCount due or urgent reminder(s)" else "All reminders up to date (${state.reminders.size} total)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
-
-        // Local station summary
+        // Local Station Summary Card
         item {
             val priced = state.stationPrices.filter { it.currency == active.currency }
             val cheapest = priced.minByOrNull { it.priceDecimal.toDecimalOrNull() ?: BigDecimal("9999999") }
             val stationName = cheapest?.let { p -> state.stations.firstOrNull { it.id == p.stationId }?.name }
-            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Local Stations & Prices", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    if (cheapest != null && stationName != null) {
-                        Text("Cheapest saved: $stationName • ${cheapest.priceDecimal} ${cheapest.currency}/${cheapest.unit}", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        Text("Live regional prices unavailable (not configured). Save local stations in Explore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PremiumCard {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconSquircle(Icons.Default.EvStation, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Local Stations & Prices", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        if (cheapest != null && stationName != null) {
+                            Text("Best saved: $stationName • ${cheapest.priceDecimal} ${cheapest.currency}/${cheapest.unit}", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Text("Save local stations & fuel prices in Explore (${state.stations.size} saved).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
         }
 
-        // Recent Activity
+        // Grouped Recent Activity Card
         item {
-            Text("Recent Activity", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        }
-        val recentFuel = state.fuels.take(3).map { "Fuel • ${it.localDatetime.take(10)} • ${it.originalQuantity} ${it.originalUnit}" to formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode) }
-        val recentCost = state.costs.take(3).map { "${it.title} • ${it.localDatetime.take(10)}" to formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode) }
-        val combined = recentFuel + recentCost
-        if (combined.isEmpty()) {
-            item { Text("No entries yet. Use + Fuel or + Cost above.", style = MaterialTheme.typography.bodySmall) }
-        } else {
-            items(combined) { (label, amt) ->
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    Text(amt, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            val recentFuel = state.fuels.take(3).map {
+                Triple(true, "Fuel • ${it.localDatetime.take(10)} • ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode))
+            }
+            val recentCost = state.costs.take(3).map {
+                Triple(false, "${it.title} • ${it.localDatetime.take(10)}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode))
+            }
+            val combined = recentFuel + recentCost
+            PremiumCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Recent Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (combined.isEmpty()) {
+                        Text("No entries yet. Use + Fuel or + Cost above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        combined.forEachIndexed { idx, (isFuel, label, amt) ->
+                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconSquircle(
+                                    icon = if (isFuel) Icons.Default.LocalGasStation else Icons.Default.Receipt,
+                                    backgroundColor = if (isFuel) PvlBrandColors.FuelPeachBg else PvlBrandColors.OdoBlueBg,
+                                    iconTint = if (isFuel) PvlBrandColors.FuelPeachFg else PvlBrandColors.OdoBlueFg,
+                                    size = 34.dp,
+                                    iconSize = 17.dp,
+                                    cornerRadius = 10.dp,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(8.dp))
+                                Text(amt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
-                HorizontalDivider()
             }
         }
     }

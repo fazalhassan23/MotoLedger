@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -15,8 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -30,8 +34,13 @@ import com.personal.vehicleledger.ui.components.ChartPoint
 import com.personal.vehicleledger.ui.components.ChartWithTableToggle
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.EmptyStateCard
+import com.personal.vehicleledger.ui.components.IconSquircle
+import com.personal.vehicleledger.ui.components.PremiumCard
+import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
+import com.personal.vehicleledger.ui.components.vehicleIconForKind
+import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.*
 import com.pvl.domain.report.*
 import kotlinx.coroutines.launch
@@ -52,31 +61,66 @@ fun MoreMenuScreen(
     onOpenBackupImport: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val items = listOf(
-        Triple("Garage & Vehicles", Icons.Default.DirectionsCar, onOpenGarage),
-        Triple("Reminders & Recurring Costs", Icons.Default.NotificationsActive, onOpenReminders),
-        Triple("Analytics & Charts", Icons.Default.Analytics, onOpenAnalytics),
-        Triple("Reports (PDF / CSV / Text)", Icons.Default.Description, onOpenReports),
-        Triple("Fuel & Range Calculator", Icons.Default.Calculate, onOpenCalculator),
-        Triple("Backup, Restore & Fuelio Import", Icons.Default.Backup, onOpenBackupImport),
-        Triple("Settings, Providers & Help", Icons.Default.Settings, onOpenSettings),
+    val groups = listOf(
+        "Fleet & Maintenance" to listOf(
+            MoreMenuRow("Garage & Vehicles", "Vehicles, fuel tanks, archive", Icons.Default.DirectionsCar, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenGarage),
+            MoreMenuRow("Reminders & Recurring Costs", "Service alerts and repeating costs", Icons.Default.NotificationsActive, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, onOpenReminders),
+        ),
+        "Insights & Exports" to listOf(
+            MoreMenuRow("Analytics & Charts", "Economy trends, spend and price charts", Icons.Default.Analytics, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, onOpenAnalytics),
+            MoreMenuRow("Reports (PDF / CSV / Text)", "Seller packet, tax logs and summaries", Icons.Default.Description, PvlBrandColors.ExpenseVioletBg, PvlBrandColors.ExpenseVioletFg, onOpenReports),
+            MoreMenuRow("Fuel & Range Calculator", "Trip budget, range and consumption math", Icons.Default.Calculate, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenCalculator),
+        ),
+        "Backup & Preferences" to listOf(
+            MoreMenuRow("Backup, Restore & Fuelio Import", "Migrate archives and encrypted backups", Icons.Default.Backup, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenBackupImport),
+            MoreMenuRow("Settings, Providers & Help", "Appearance, language and API status", Icons.Default.Settings, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenSettings),
+        ),
     )
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items) { (title, icon, action) ->
-            OutlinedCard(modifier = Modifier.fillMaxWidth().clickable { action() }) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(14.dp))
-                    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    Icon(Icons.Default.ChevronRight, contentDescription = null)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Garage & Tools", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Vehicles, maintenance schedules, analytics, and backups.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        items(groups) { (groupTitle, rows) ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(groupTitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PremiumCard {
+                    rows.forEachIndexed { idx, row ->
+                        if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { row.onClick() }.padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconSquircle(row.icon, row.bg, row.fg)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(row.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private data class MoreMenuRow(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val bg: Color,
+    val fg: Color,
+    val onClick: () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,21 +144,32 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 EmptyStateCard("No Vehicles", "Create your first vehicle to begin logging.", "Add Vehicle") { showAdd = true }
             }
         } else {
-            LazyColumn(modifier = Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(modifier = Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(state.vehicles, key = { it.id }) { v ->
                     val isActive = state.activeVehicle?.id == v.id
-                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PremiumCard(
+                        borderColor = if (isActive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconSquircle(
+                                    icon = vehicleIconForKind(v.kind),
+                                    backgroundColor = if (isActive) PvlBrandColors.FuelPeachBg else PvlBrandColors.ServiceStoneBg,
+                                    iconTint = if (isActive) PvlBrandColors.FuelPeachFg else PvlBrandColors.ServiceStoneFg,
+                                )
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(v.name + if (v.archived == 1) " (Archived)" else "", fontWeight = FontWeight.Bold)
-                                    Text("${v.kind} • ${v.currency} • ${v.distanceUnit} • ${v.timezone}", style = MaterialTheme.typography.bodySmall)
+                                    Text(v.name + if (v.archived == 1) " (Archived)" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("${v.kind} • ${v.currency} • ${v.distanceUnit} • ${v.timezone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (isActive) AssistChip(onClick = {}, label = { Text("Active") })
+                                if (isActive) {
+                                    StatusPill("Active", PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
+                                }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (!isActive && v.archived == 0) {
-                                    TextButton(onClick = { vm.selectVehicle(v.id) }) { Text("Select") }
+                                    FilledTonalButton(onClick = { vm.selectVehicle(v.id) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Select") }
                                 }
                                 TextButton(onClick = { addTankForVehicle = v }) { Text("+ Tank") }
                                 TextButton(onClick = { vm.archiveVehicle(v, v.archived == 0) }) { Text(if (v.archived == 0) "Archive" else "Restore") }
@@ -245,31 +300,53 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
 
         Column(modifier = Modifier.padding(pad).fillMaxSize()) {
-            TabRow(selectedTabIndex = tab) {
+            TabRow(
+                selectedTabIndex = tab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.secondary,
+            ) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Reminders (${state.reminders.size})") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Recurring (${state.templates.size})") })
             }
             if (tab == 0) {
-                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(state.reminders, key = { it.id }) { r ->
                         val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
                         val st = Reminders.evaluate(spec, today, state.latestOdoM)
-                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val (pillBg, pillFg) = when (st.severity) {
+                            ReminderSeverity.URGENT, ReminderSeverity.DUE -> PvlBrandColors.DangerRedBg to PvlBrandColors.DangerRedFg
+                            ReminderSeverity.UPCOMING -> PvlBrandColors.FuelPeachBg to PvlBrandColors.FuelPeachFg
+                            else -> PvlBrandColors.EconGreenBg to PvlBrandColors.EconGreenFg
+                        }
+                        PremiumCard {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(r.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    AssistChip(onClick = {}, label = { Text("${r.status} • ${st.severity.name}") })
+                                    IconSquircle(Icons.Default.Build, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, size = 32.dp, iconSize = 16.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(r.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    StatusPill("${r.status} • ${st.severity.name}", pillBg, pillFg)
                                 }
                                 r.dueDate?.let { Text("Due date: $it (${st.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall) }
                                 r.dueOdoM?.let {
                                     val remStr = st.distanceRemainingM?.let { rem -> formatDistance(rem, distUnit) } ?: "Odometer unknown"
-                                    Text("Due odo: ${formatDistance(it, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall)
+                                    Text("Due odo: ${formatDistance(it, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                st.progress?.let { p -> LinearProgressIndicator(progress = { p.toFloat() }, modifier = Modifier.fillMaxWidth()) }
+                                st.progress?.let { p ->
+                                    LinearProgressIndicator(
+                                        progress = { p.toFloat() },
+                                        color = pillFg,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                    )
+                                }
                                 if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { vm.completeReminder(r.id, createCostDraft = true) }) { Text("Complete + Draft") }
-                                        OutlinedButton(onClick = { vm.completeReminder(r.id, createCostDraft = false) }) { Text("Complete") }
+                                        Button(
+                                            onClick = { vm.completeReminder(r.id, createCostDraft = true) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                        ) { Text("Complete + Draft") }
+                                        OutlinedButton(onClick = { vm.completeReminder(r.id, createCostDraft = false) }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
                                         TextButton(onClick = { vm.snoozeReminder(r) }) { Text("Snooze 3d") }
                                     }
                                 }
@@ -278,14 +355,18 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     }
                 }
             } else {
-                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(state.templates, key = { it.id }) { t ->
-                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${t.title} (${t.status})", fontWeight = FontWeight.SemiBold)
+                        PremiumCard {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("${t.title} (${t.status})", fontWeight = FontWeight.Bold)
                                 Text("Expected: ${formatMoney(t.amountDecimal, t.currency, state.prefs.privacyMode)} • Next: ${t.nextDate ?: t.anchorDate}", style = MaterialTheme.typography.bodySmall)
                                 Text("Forecast templates are excluded from actual spending until posted.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Button(onClick = { vm.postTemplateNow(t) }) { Text("Post Next Occurrence") }
+                                Button(
+                                    onClick = { vm.postTemplateNow(t) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                ) { Text("Post Next Occurrence") }
                             }
                         }
                     }
@@ -400,15 +481,21 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
         }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("All-Time Totals (${active.currency})", fontWeight = FontWeight.SemiBold)
-                    Text("Fuel fills: ${state.fuels.size}")
-                    Text("Fuel spend: ${formatMoney(totals.fuel.plain(), active.currency, state.prefs.privacyMode)}")
-                    Text("Other expenses: ${formatMoney(totals.expense.plain(), active.currency, state.prefs.privacyMode)}")
-                    Text("Income: ${formatMoney(totals.income.plain(), active.currency, state.prefs.privacyMode)}")
-                    Text("Net spend: ${formatMoney(totals.net.plain(), active.currency, state.prefs.privacyMode)}", fontWeight = FontWeight.Bold)
-                    if (totals.unknownCount > 0) Text("Rows with unknown amount: ${totals.unknownCount}", style = MaterialTheme.typography.bodySmall)
+            PremiumCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IconSquircle(Icons.Default.Analytics, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
+                        Column {
+                            Text("All-Time Totals (${active.currency})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Fuel fills: ${state.fuels.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Text("Fuel spend: ${formatMoney(totals.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Other expenses: ${formatMoney(totals.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Income: ${formatMoney(totals.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Net spend: ${formatMoney(totals.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (totals.unknownCount > 0) Text("Rows with unknown amount: ${totals.unknownCount}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             ChartWithTableToggle("Fuel Economy History", econUnit.label, econPts)
@@ -537,24 +624,33 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = {
-                    val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.pdf", "application/pdf") { out ->
-                        PdfReportRenderer.render(doc, out)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Share PDF Report"))
-                }, modifier = Modifier.weight(1f)) { Text("Share PDF") }
+                Button(
+                    onClick = {
+                        val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.pdf", "application/pdf") { out ->
+                            PdfReportRenderer.render(doc, out)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share PDF Report"))
+                    },
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                    modifier = Modifier.weight(1f),
+                ) { Text("Share PDF") }
 
-                OutlinedButton(onClick = {
-                    val csv = ReportBuilder.toCsv(doc, spreadsheetSafe = true)
-                    val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.csv", "text/csv") { out ->
-                        out.write(csv.toByteArray(Charsets.UTF_8))
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Share CSV"))
-                }, modifier = Modifier.weight(1f)) { Text("Share CSV") }
+                OutlinedButton(
+                    onClick = {
+                        val csv = ReportBuilder.toCsv(doc, spreadsheetSafe = true)
+                        val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.csv", "text/csv") { out ->
+                            out.write(csv.toByteArray(Charsets.UTF_8))
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share CSV"))
+                    },
+                    shape = RoundedCornerShape(13.dp),
+                    modifier = Modifier.weight(1f),
+                ) { Text("Share CSV") }
             }
 
-            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                Text(previewText, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            PremiumCard {
+                Text(previewText, modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
             }
         }
     }
@@ -598,10 +694,10 @@ fun CalculatorScreen(state: MainUiState, onBack: () -> Unit) {
                 val d = distKm.toDecimalOrNull(); val e = economy.toDecimalOrNull(); val p = unitPrice.toDecimalOrNull()
                 if (d != null && e != null) {
                     when (val res = TripCalculator.required(d, e, econUnit, p)) {
-                        is DomainResult.Ok -> ElevatedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text("Required Fuel: ${res.value.quantity.setScale(2, RoundingMode.HALF_EVEN).plain()}", fontWeight = FontWeight.Bold)
-                                res.value.cost?.let { Text("Estimated Cost: ${it.setScale(2, RoundingMode.HALF_EVEN).plain()} $currency") }
+                        is DomainResult.Ok -> PremiumCard(containerColor = PvlBrandColors.EconGreenBg) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Required Fuel: ${res.value.quantity.setScale(2, RoundingMode.HALF_EVEN).plain()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                res.value.cost?.let { Text("Estimated Cost: ${it.setScale(2, RoundingMode.HALF_EVEN).plain()} $currency", style = MaterialTheme.typography.bodyMedium) }
                             }
                         }
                         is DomainResult.Err -> Text(res.error.describe(), color = MaterialTheme.colorScheme.error)

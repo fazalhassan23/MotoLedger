@@ -25,7 +25,7 @@ data class AppPreferences(
     val defaultQuantityUnit: String = "L",
     val defaultTimezone: String = "Asia/Dhaka",
     val themeMode: String = "SYSTEM", // SYSTEM, LIGHT, DARK
-    val dynamicColors: Boolean = true,
+    val dynamicColors: Boolean = false,
     val localeTag: String = "en",     // en, bn
     val privacyMode: Boolean = false,
     val biometricLock: Boolean = false,
@@ -86,7 +86,7 @@ class PreferencesRepository(private val context: Context) {
             defaultQuantityUnit = p[Keys.defaultQuantityUnit] ?: "L",
             defaultTimezone = p[Keys.defaultTimezone] ?: "Asia/Dhaka",
             themeMode = p[Keys.themeMode] ?: "SYSTEM",
-            dynamicColors = p[Keys.dynamicColors] ?: true,
+            dynamicColors = p[Keys.dynamicColors] ?: false,
             localeTag = p[Keys.localeTag] ?: "en",
             privacyMode = p[Keys.privacyMode] ?: false,
             biometricLock = p[Keys.biometricLock] ?: false,
