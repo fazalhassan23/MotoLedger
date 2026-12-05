@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_add_fuel"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_input_add"
+        android:shortcutShortLabel="@string/shortcut_add_fuel"
+        android:shortcutLongLabel="@string/shortcut_add_fuel">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="pvl://add-fuel"
+            android:targetPackage="com.personal.vehicleledger"
+            android:targetClass="com.personal.vehicleledger.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_trips"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_mylocation"
+        android:shortcutShortLabel="@string/shortcut_trips"
+        android:shortcutLongLabel="@string/shortcut_trips">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="pvl://trips"
+            android:targetPackage="com.personal.vehicleledger"
+            android:targetClass="com.personal.vehicleledger.MainActivity" />
+    </shortcut>
+</shortcuts>

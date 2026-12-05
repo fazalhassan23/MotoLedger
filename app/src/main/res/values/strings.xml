@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Personal Vehicle Ledger</string>
+    <string name="shortcut_add_fuel">Add Fuel</string>
+    <string name="shortcut_trips">Trip Log</string>
+    <string name="widget_dashboard_name">Vehicle Dashboard</string>
+    <string name="widget_trip_name">Quick Trip Control</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_logs">Logs</string>
+    <string name="nav_trips">Trips</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_more">More</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="status_unavailable">Unavailable</string>
+    <string name="status_offline">Offline</string>
+</resources>

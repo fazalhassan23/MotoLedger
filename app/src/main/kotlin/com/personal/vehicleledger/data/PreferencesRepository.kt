@@ -1,0 +1,159 @@
+package com.personal.vehicleledger.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+private val Context.pvlDataStore: DataStore<Preferences> by preferencesDataStore(name = "pvl_settings")
+
+@Serializable
+data class AppPreferences(
+    val activeVehicleId: String? = null,
+    val defaultCurrency: String = "BDT",
+    val defaultDistanceUnit: String = "KM",
+    val defaultQuantityUnit: String = "L",
+    val defaultTimezone: String = "Asia/Dhaka",
+    val themeMode: String = "SYSTEM", // SYSTEM, LIGHT, DARK
+    val dynamicColors: Boolean = true,
+    val localeTag: String = "en",     // en, bn
+    val privacyMode: Boolean = false,
+    val biometricLock: Boolean = false,
+    val reminderHour: Int = 9,
+    val reminderMinute: Int = 0,
+    val mutedVehicleIds: Set<String> = emptySet(),
+    val weatherOptIn: Boolean = false,
+    val stationOverpassOptIn: Boolean = false,
+    val customPriceFeedUrl: String = "",
+    val stationRadiusKm: Int = 15,
+    val priceTtlHours: Int = 24,
+    val cloudProvider: String = "NONE", // NONE, DRIVE, DROPBOX
+    val cloudAutoBackup: Boolean = false,
+    val cloudRetentionCount: Int = 5,
+    val onboardingCompleted: Boolean = false,
+    val pinnedWidgetVehicleId: String? = null,
+    val autoOdoOnTrip: Boolean = false,
+)
+
+class PreferencesRepository(private val context: Context) {
+    private object Keys {
+        val activeVehicleId = stringPreferencesKey("active_vehicle_id")
+        val defaultCurrency = stringPreferencesKey("default_currency")
+        val defaultDistanceUnit = stringPreferencesKey("default_distance_unit")
+        val defaultQuantityUnit = stringPreferencesKey("default_quantity_unit")
+        val defaultTimezone = stringPreferencesKey("default_timezone")
+        val themeMode = stringPreferencesKey("theme_mode")
+        val dynamicColors = booleanPreferencesKey("dynamic_colors")
+        val localeTag = stringPreferencesKey("locale_tag")
+        val privacyMode = booleanPreferencesKey("privacy_mode")
+        val biometricLock = booleanPreferencesKey("biometric_lock")
+        val reminderHour = intPreferencesKey("reminder_hour")
+        val reminderMinute = intPreferencesKey("reminder_minute")
+        val mutedVehicles = stringPreferencesKey("muted_vehicles_json")
+        val weatherOptIn = booleanPreferencesKey("weather_opt_in")
+        val stationOverpassOptIn = booleanPreferencesKey("station_overpass_opt_in")
+        val customPriceFeedUrl = stringPreferencesKey("custom_price_feed_url")
+        val stationRadiusKm = intPreferencesKey("station_radius_km")
+        val priceTtlHours = intPreferencesKey("price_ttl_hours")
+        val cloudProvider = stringPreferencesKey("cloud_provider")
+        val cloudAutoBackup = booleanPreferencesKey("cloud_auto_backup")
+        val cloudRetentionCount = intPreferencesKey("cloud_retention_count")
+        val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
+        val pinnedWidgetVehicleId = stringPreferencesKey("pinned_widget_vehicle_id")
+        val autoOdoOnTrip = booleanPreferencesKey("auto_odo_on_trip")
+    }
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    val preferences: Flow<AppPreferences> = context.pvlDataStore.data.map { p ->
+        val muted = p[Keys.mutedVehicles]?.let {
+            runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
+        } ?: emptySet()
+        AppPreferences(
+            activeVehicleId = p[Keys.activeVehicleId],
+            defaultCurrency = p[Keys.defaultCurrency] ?: "BDT",
+            defaultDistanceUnit = p[Keys.defaultDistanceUnit] ?: "KM",
+            defaultQuantityUnit = p[Keys.defaultQuantityUnit] ?: "L",
+            defaultTimezone = p[Keys.defaultTimezone] ?: "Asia/Dhaka",
+            themeMode = p[Keys.themeMode] ?: "SYSTEM",
+            dynamicColors = p[Keys.dynamicColors] ?: true,
+            localeTag = p[Keys.localeTag] ?: "en",
+            privacyMode = p[Keys.privacyMode] ?: false,
+            biometricLock = p[Keys.biometricLock] ?: false,
+            reminderHour = p[Keys.reminderHour] ?: 9,
+            reminderMinute = p[Keys.reminderMinute] ?: 0,
+            mutedVehicleIds = muted,
+            weatherOptIn = p[Keys.weatherOptIn] ?: false,
+            stationOverpassOptIn = p[Keys.stationOverpassOptIn] ?: false,
+            customPriceFeedUrl = p[Keys.customPriceFeedUrl] ?: "",
+            stationRadiusKm = p[Keys.stationRadiusKm] ?: 15,
+            priceTtlHours = p[Keys.priceTtlHours] ?: 24,
+            cloudProvider = p[Keys.cloudProvider] ?: "NONE",
+            cloudAutoBackup = p[Keys.cloudAutoBackup] ?: false,
+            cloudRetentionCount = p[Keys.cloudRetentionCount] ?: 5,
+            onboardingCompleted = p[Keys.onboardingCompleted] ?: false,
+            pinnedWidgetVehicleId = p[Keys.pinnedWidgetVehicleId],
+            autoOdoOnTrip = p[Keys.autoOdoOnTrip] ?: false,
+        )
+    }
+
+    suspend fun current(): AppPreferences = preferences.first()
+
+    suspend fun update(transform: (AppPreferences) -> AppPreferences) {
+        val next = transform(current())
+        writeAll(next)
+    }
+
+    suspend fun setActiveVehicle(id: String?) = update { it.copy(activeVehicleId = id) }
+
+    suspend fun resetToDefaults() {
+        val currentActive = current().activeVehicleId
+        writeAll(AppPreferences(activeVehicleId = currentActive, onboardingCompleted = true))
+    }
+
+    suspend fun exportJson(): String = json.encodeToString(current())
+
+    suspend fun restoreFromJson(raw: String) {
+        val decoded = runCatching { json.decodeFromString<AppPreferences>(raw) }.getOrNull() ?: return
+        writeAll(decoded)
+    }
+
+    private suspend fun writeAll(s: AppPreferences) {
+        context.pvlDataStore.edit { p ->
+            if (s.activeVehicleId != null) p[Keys.activeVehicleId] = s.activeVehicleId else p.remove(Keys.activeVehicleId)
+            p[Keys.defaultCurrency] = s.defaultCurrency
+            p[Keys.defaultDistanceUnit] = s.defaultDistanceUnit
+            p[Keys.defaultQuantityUnit] = s.defaultQuantityUnit
+            p[Keys.defaultTimezone] = s.defaultTimezone
+            p[Keys.themeMode] = s.themeMode
+            p[Keys.dynamicColors] = s.dynamicColors
+            p[Keys.localeTag] = s.localeTag
+            p[Keys.privacyMode] = s.privacyMode
+            p[Keys.biometricLock] = s.biometricLock
+            p[Keys.reminderHour] = s.reminderHour
+            p[Keys.reminderMinute] = s.reminderMinute
+            p[Keys.mutedVehicles] = json.encodeToString(s.mutedVehicleIds)
+            p[Keys.weatherOptIn] = s.weatherOptIn
+            p[Keys.stationOverpassOptIn] = s.stationOverpassOptIn
+            p[Keys.customPriceFeedUrl] = s.customPriceFeedUrl
+            p[Keys.stationRadiusKm] = s.stationRadiusKm
+            p[Keys.priceTtlHours] = s.priceTtlHours
+            p[Keys.cloudProvider] = s.cloudProvider
+            p[Keys.cloudAutoBackup] = s.cloudAutoBackup
+            p[Keys.cloudRetentionCount] = s.cloudRetentionCount
+            p[Keys.onboardingCompleted] = s.onboardingCompleted
+            if (s.pinnedWidgetVehicleId != null) p[Keys.pinnedWidgetVehicleId] = s.pinnedWidgetVehicleId else p.remove(Keys.pinnedWidgetVehicleId)
+            p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
+        }
+    }
+}

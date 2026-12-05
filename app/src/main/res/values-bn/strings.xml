@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ব্যক্তিগত যানবাহন খাতা</string>
+    <string name="shortcut_add_fuel">জ্বালানি যোগ করুন</string>
+    <string name="shortcut_trips">ট্রিপ লগ</string>
+    <string name="widget_dashboard_name">যানবাহন ড্যাশবোর্ড</string>
+    <string name="widget_trip_name">দ্রুত ট্রিপ নিয়ন্ত্রণ</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_logs">লগ</string>
+    <string name="nav_trips">ট্রিপ</string>
+    <string name="nav_explore">অন্বেষণ</string>
+    <string name="nav_more">আরও</string>
+    <string name="action_save">সংরক্ষণ</string>
+    <string name="action_cancel">বাতিল</string>
+    <string name="action_delete">মুছুন</string>
+    <string name="status_unavailable">পাওয়া যায়নি</string>
+    <string name="status_offline">অফলাইন</string>
+</resources>
