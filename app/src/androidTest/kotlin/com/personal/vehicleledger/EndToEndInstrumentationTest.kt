@@ -1,0 +1,324 @@
+package com.personal.vehicleledger
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.personal.vehicleledger.importexport.ApprovedImportPlan
+import com.personal.vehicleledger.importexport.PdfReportRenderer
+import com.pvl.domain.*
+import com.pvl.domain.fuelio.MappingOptions
+import com.pvl.domain.report.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.YearMonth
+
+@RunWith(AndroidJUnit4::class)
+class EndToEndInstrumentationTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private lateinit var app: VehicleLedgerApp
+
+    @Before
+    fun cleanSlate() {
+        app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as VehicleLedgerApp
+        runBlocking {
+            app.container.repo.wipeAllData()
+            app.container.creds.clearAll()
+            app.container.prefs.resetToDefaults()
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun clickNode(text: String) {
+        composeRule.runOnUiThread {
+            val imm = app.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(composeRule.activity.window.decorView.windowToken, 0)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(text, substring = false).performScrollTo().performClick()
+    }
+
+    @Test
+    fun e2e_01_garageFuelLedgerEconomyAndOdometerResetGuard() {
+        // Onboarding empty state -> Add First Vehicle
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Add First Vehicle").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Add First Vehicle").performClick()
+        composeRule.onNodeWithContentDescription("Add vehicle").performClick()
+
+        composeRule.onNodeWithText("Vehicle Name").performTextInput("Dhaka Sedan")
+        composeRule.onNodeWithText("Create").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Dhaka Sedan").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Back to Home
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Fill 1: Full 1000 km, 40 L, 100 BDT/L -> 4000 BDT
+        composeRule.onNodeWithText("+ Fuel").performClick()
+        composeRule.onNodeWithText("Odometer (km)").performTextInput("1000")
+        composeRule.onNodeWithText("Quantity (L)").performTextInput("40")
+        composeRule.onNodeWithText("Unit Price (BDT)").performTextInput("100")
+        clickNode("Save Fuel Entry")
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Fill 2: Partial 1200 km, 10 L, 110 BDT/L -> 1100 BDT
+        composeRule.onNodeWithText("+ Fuel").performClick()
+        composeRule.onNodeWithText("Odometer (km)").performTextInput("1200")
+        composeRule.onNodeWithText("Quantity (L)").performTextInput("10")
+        composeRule.onNodeWithText("Unit Price (BDT)").performTextInput("110")
+        composeRule.onNodeWithText("PARTIAL").performClick()
+        clickNode("Save Fuel Entry")
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Fill 3: Full 1500 km, 30 L, 120 BDT/L -> 3600 BDT
+        composeRule.onNodeWithText("+ Fuel").performClick()
+        composeRule.onNodeWithText("Odometer (km)").performTextInput("1500")
+        composeRule.onNodeWithText("Quantity (L)").performTextInput("30")
+        composeRule.onNodeWithText("Unit Price (BDT)").performTextInput("120")
+        clickNode("Save Fuel Entry")
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Verify Dashboard displays computed 12.5 km/L and 8700 BDT fuel spend
+        composeRule.onAllNodesWithText("12.5").assertCountEquals(2) // Latest + Weighted
+        composeRule.onNodeWithText("Fuel: 8700 BDT").assertIsDisplayed()
+
+        // Attempt lower odometer (1100 km) -> blocked with Confirm Odometer Reset? dialog
+        composeRule.onNodeWithText("+ Fuel").performClick()
+        composeRule.onNodeWithText("Odometer (km)").performTextInput("1100")
+        composeRule.onNodeWithText("Quantity (L)").performTextInput("15")
+        clickNode("Save Fuel Entry")
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Confirm Odometer Reset?").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Confirm Odometer Reset?").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+    }
+
+    @Test
+    fun e2e_02_costsAnalyticsCalculatorReportsAndNativeAndroidPdf() {
+        val vId = runBlocking {
+            (app.container.repo.createVehicleWithDefaultTank("Metro Hatch") as DomainResult.Ok).value.also {
+                app.container.prefs.setActiveVehicle(it)
+            }
+        }
+        assertNotNull(vId)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Metro Hatch").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Add Expense: Engine Oil 1500 BDT
+        composeRule.onNodeWithText("+ Cost").performClick()
+        composeRule.onNodeWithText("Title").performTextInput("Engine Oil")
+        composeRule.onNodeWithText("Amount (BDT, blank = unknown)").performTextInput("1500")
+        clickNode("Save")
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Add Income: Rebate 200 BDT
+        composeRule.onNodeWithText("+ Cost").performClick()
+        composeRule.onNodeWithText("Income").performClick()
+        composeRule.onNodeWithText("Title").performTextInput("Rebate")
+        composeRule.onNodeWithText("Amount (BDT, blank = unknown)").performTextInput("200")
+        clickNode("Save")
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Verify Home spending summary: Other 1500, Income 200, Net 1300
+        composeRule.onNodeWithText("Other: 1500 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Income: 200 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Net: 1300 BDT").assertIsDisplayed()
+
+        // Open More -> Analytics
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.onNodeWithText("Analytics & Charts").performClick()
+        composeRule.onNodeWithText("Net spend: 1300 BDT").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        // Open Calculator
+        composeRule.onNodeWithText("Fuel & Range Calculator").performClick()
+        composeRule.onNodeWithText("Required Fuel: 24").assertIsDisplayed()
+        composeRule.onNodeWithText("Estimated Cost: 3000 BDT").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        // Open Reports & verify Seller redaction
+        composeRule.onNodeWithText("Reports (PDF / CSV / Text)").performClick()
+        composeRule.onNodeWithText("=== Seller Vehicle Summary ===", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Seller report redacts VIN", substring = true).performScrollTo().assertIsDisplayed()
+
+        // Verify real Android PdfDocument JNI renders valid %PDF- for all 9 report types
+        val ds = ReportDataset(
+            vehicleName = "Metro Hatch",
+            makeModelYear = "Honda Fit 2021",
+            vin = "VIN-REDACT-99",
+            plate = "DHA-9988",
+            insuranceRef = null,
+            currency = "BDT",
+            distanceUnit = DistanceUnit.KM,
+            economyUnit = EconomyUnit.KM_PER_L,
+            dateRangeLabel = "2026",
+            generatedOn = LocalDate.of(2026, 12, 5),
+            fuels = listOf(ReportFuelItem("2026-01-01", "1000 km", BigDecimal("40"), QuantityUnit.L, BigDecimal("4000"), "BDT", "FULL", "Padma", null)),
+            segments = emptyList(),
+            costs = listOf(ReportCostItem("2026-01-05", "Engine Oil", "Service", BigDecimal("1500"), "BDT", Direction.EXPENSE, "1200 km", null)),
+            trips = listOf(ReportTripItem("2026-01-06", "2026-W01", "Work", 40_000L, 2_400_000L, "Home", "Office", BigDecimal("400"), "BDT", null)),
+            fuelRecordsForAnalytics = listOf(FuelRecord(YearMonth.of(2026, 1), "BDT", BigDecimal("4000"), BigDecimal("40"), QuantityUnit.L, BigDecimal("100"))),
+            costRecordsForAnalytics = listOf(CostRecord(YearMonth.of(2026, 1), "BDT", BigDecimal("1500"), Direction.EXPENSE, "Service")),
+        )
+        for (rt in ReportType.entries) {
+            val doc = ReportBuilder.build(rt, ds)
+            val baos = ByteArrayOutputStream()
+            PdfReportRenderer.render(doc, baos)
+            val bytes = baos.toByteArray()
+            assertEquals("%PDF-", bytes.decodeToString(0, 5))
+            assertTrue("Android PdfDocument bytes for $rt must be > 800", bytes.size > 800)
+        }
+    }
+
+    @Test
+    fun e2e_03_fuelioFullZipMigrationEncryptedBackupAndAndroidKeystore() = runBlocking {
+        // 1. Real Android Keystore credential storage check
+        app.container.creds.put("ors_api_key", "test-ors-secret-token")
+        assertEquals("test-ors-secret-token", app.container.creds.get("ors_api_key"))
+
+        // 2. Import synthetic-full.fuelio.zip asset via FuelioImportEngine
+        val zipBytes = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("synthetic-full.fuelio.zip").use { it.readBytes() }
+        val inspect = app.container.importEngine.inspectBytes(
+            "synthetic-full.fuelio.zip", zipBytes, "e2e-ns", MappingOptions(currency = "BDT", zone = "Asia/Dhaka")
+        )
+        assertTrue(inspect is DomainResult.Ok)
+        val preview = (inspect as DomainResult.Ok).value
+        val commit = app.container.importEngine.commit(
+            ApprovedImportPlan(preview, allowUnresolved = true), app.container.backupEngine
+        )
+        assertTrue(commit is DomainResult.Ok)
+        val rep = (commit as DomainResult.Ok).value
+        assertEquals(1, rep.vehicleCount)
+        assertEquals(3, rep.fuelCount)
+        assertEquals(2, rep.actualCostCount)
+        assertEquals(1, rep.templateCount)
+        assertEquals(2, rep.attachmentCount)
+        assertEquals(1, rep.gpxTripCount)
+        assertEquals(1, rep.unknownMemberCount)
+        assertEquals("8700", rep.targetFuelPaid)
+
+        // Verify imported PNG media decodes cleanly on Android BitmapFactory
+        val mediaList = app.container.db.mediaDao().getAllMedia().filter { it.mimeType == "image/png" }
+        assertEquals(2, mediaList.size)
+        for (m in mediaList) {
+            val bmp: Bitmap? = app.container.mediaStore.loadBoundedThumbnail(m.relativePath)
+            assertNotNull("Expected decoded thumbnail for ${m.relativePath}", bmp)
+        }
+
+        // Verify idempotent re-import adds 0 duplicates
+        val preview2 = (app.container.importEngine.inspectBytes(
+            "synthetic-full.fuelio.zip", zipBytes, "e2e-ns", MappingOptions(currency = "BDT", zone = "Asia/Dhaka")
+        ) as DomainResult.Ok).value
+        val rep2 = (app.container.importEngine.commit(ApprovedImportPlan(preview2, allowUnresolved = true)) as DomainResult.Ok).value
+        assertEquals(0, rep2.fuelCount)
+        assertEquals(0, rep2.actualCostCount)
+
+        // 3. Export encrypted .pvl.zip backup, wipe DB, verify wrong password fails, restore with right password
+        val out = ByteArrayOutputStream()
+        val exp = app.container.backupEngine.exportToStream(out, password = "StrongE2EPassword!")
+        assertTrue(exp is DomainResult.Ok)
+        val backupBytes = out.toByteArray()
+        // Verify credential secret is NOT present inside backup bytes
+        assertFalse(backupBytes.decodeToString().contains("test-ors-secret-token"))
+
+        app.container.repo.wipeAllData()
+        assertEquals(0, app.container.db.vehicleDao().getAll().size)
+
+        val badRestore = app.container.backupEngine.restoreFromStream(ByteArrayInputStream(backupBytes), "wrong-pw")
+        assertTrue(badRestore is DomainResult.Err)
+        assertEquals(0, app.container.db.vehicleDao().getAll().size)
+
+        val goodRestore = app.container.backupEngine.restoreFromStream(ByteArrayInputStream(backupBytes), "StrongE2EPassword!")
+        assertTrue(goodRestore is DomainResult.Ok)
+        assertEquals(1, app.container.db.vehicleDao().getAll().size)
+        assertEquals(3, app.container.db.fuelDao().getAll().size)
+        assertEquals(2, app.container.db.costDao().getAll().size)
+        assertEquals(1, app.container.db.tripDao().getAll().size)
+    }
+
+    @Test
+    fun e2e_04_manualTripOdometerProposalExploreStationsAndBengaliLocale() {
+        runBlocking {
+            val vId = (app.container.repo.createVehicleWithDefaultTank("Tripper") as DomainResult.Ok).value
+            app.container.prefs.setActiveVehicle(vId)
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Tripper").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Trips tab -> Manual Trip
+        composeRule.onNodeWithText("Trips").performClick()
+        composeRule.onNodeWithText("Manual Trip").performClick()
+        composeRule.onNodeWithText("Distance (km)").performTextInput("42")
+        composeRule.onNodeWithText("Origin label").performTextInput("Gulshan")
+        composeRule.onNodeWithText("Destination label").performTextInput("Uttara")
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Gulshan → Uttara").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Gulshan → Uttara").performClick()
+        composeRule.onNodeWithText("Propose & Apply Odometer Update (+42 km)").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Odometer observation recorded from this trip.").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        // Explore -> Add Local Station
+        composeRule.onNodeWithText("Explore").performClick()
+        composeRule.onAllNodesWithText("+ Local Station").onFirst().performClick()
+        composeRule.onNodeWithText("Station name").performTextInput("Meghna Pump")
+        composeRule.onNodeWithText("Petrol price (BDT/L)").performTextInput("125")
+        composeRule.onNodeWithText("Save").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Meghna Pump").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // More -> Settings -> Capability Matrix + Bengali Locale
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.onNodeWithText("Settings, Providers & Help").performClick()
+        composeRule.onNodeWithText("Provider Capability Matrix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("বাংলা").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        // Verify bottom navigation updates to Bengali strings (হোম, লগ, ট্রিপ)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("হোম").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("লগ").assertIsDisplayed()
+        composeRule.onNodeWithText("ট্রিপ").assertIsDisplayed()
+    }
+}
