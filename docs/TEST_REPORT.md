@@ -38,13 +38,14 @@
 
 | Artifact | Path | Size (bytes) | SHA-256 |
 |---|---|---|---|
-| Debug APK | `app/build/outputs/apk/debug/app-debug.apk` | `71667897` | `965a40f263f09ac1ce616cdf5220bb34f5e3a70410bcbc74185a5464711194e8` |
-| Signed Release APK | `app/build/outputs/apk/release/app-release.apk` | `63147108` | `517accc8ae9a44e863491dd53f717aab945585f6be20fe83dee23d450c277f98` |
+| Debug APK | `app/build/outputs/apk/debug/app-debug.apk` | `71680360` | `2fc77623a2355750e1303720d096f3abf67e41f461875602bd5dc6685c4119f6` |
+| Signed Release APK | `app/build/outputs/apk/release/app-release.apk` | `63179876` | `87528ce698a2bacaa60791f9891016dd493b11d8010793c47830017063b96771` |
 
 ## 6. Real-World Multi-Vehicle Fuelio Archive Verification (Foreground Release Build)
 - Verified real multi-vehicle `.fuelio.zip` migration via Android SAF DocumentsUI picker on the signed release APK running in foreground `pvl_api34`:
   - `## TripLog` summary rows, `routes.data` nested ZIP tracks (`.gpx`, telemetry CSV `.data`, and Google Encoded Polyline `.route`), nested `pictures.data` JPEG receipt thumbnails, Fuelio `RemindDate=2011-01-01` unset sentinel filtering, standard Fuelio `FuelType` code resolution, and 100% source-to-target financial reconciliation (`Status: PASS`, `0` invalid/conflict/archived unknown rows).
   - Verified live Home economy & spend KPIs, Fuel/Cost logs + downsampled receipt thumbnails, Trips list & linked route detail view, Explore favorite stations, Reminders & Analytics charts, and native Android `PdfDocument` export (`seller.pdf` share sheet).
+- Verified the redesigned Warm Alabaster, Forest-Pine & Tangerine UI across `:core:domain:test` (`51/51`), `:app:testDebugUnitTest` (`8/8`), `:app:lintDebug`, `:app:connectedDebugAndroidTest` (`4/4` on `pvl_api34`), and signed release APK verification.
 
 ## 7. Remaining Physical Hardware & Optional Provider Gates
 1. Physical device verification for 60-minute screen-off GPS battery (`NFR-05`), paired car Bluetooth `ACL_CONNECTED`/`DISCONNECTED` (`FR-13`), CameraX receipt capture (`FR-07`), launcher widget pins (`FR-20`), TalkBack + 200% font scale (`NFR-08`), and Android Auto DHU / car head unit (`FR-21`).
