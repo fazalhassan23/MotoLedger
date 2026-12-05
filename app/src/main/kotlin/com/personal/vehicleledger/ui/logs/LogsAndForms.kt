@@ -35,7 +35,9 @@ import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
 import com.pvl.domain.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
@@ -313,7 +315,7 @@ fun FuelFormScreen(
         }
     ) { pad ->
         Column(
-            modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier.padding(pad).imePadding().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (errorMsg != null) {
@@ -459,7 +461,7 @@ fun FuelFormScreen(
                         return@Button
                     }
                     val exclM = excludedKmText.toDecimalOrNull()?.let { distUnit.toMetres(it) } ?: 0L
-                    scope.launch {
+                    scope.launch(Dispatchers.Main) {
                         val cmd = SaveFuelCommand(
                             id = existing?.id,
                             vehicleId = active.id,
@@ -486,7 +488,8 @@ fun FuelFormScreen(
                             weatherId = weatherId,
                             notes = notesText,
                         )
-                        when (val res = vm.saveFuel(cmd, attachUri)) {
+                        val res = withContext(Dispatchers.IO) { vm.saveFuel(cmd, attachUri) }
+                        when (res) {
                             is DomainResult.Ok -> { vm.notify("Fuel entry saved"); onDone() }
                             is DomainResult.Err -> {
                                 val err = res.error
@@ -501,6 +504,7 @@ fun FuelFormScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save Fuel Entry") }
+            Spacer(Modifier.height(80.dp))
         }
     }
 
@@ -513,29 +517,31 @@ fun FuelFormScreen(
                 val odoV = odoText.toDecimalOrNull() ?: return@ConfirmDialog
                 val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull() ?: return@ConfirmDialog
                 needResetConfirm = null
-                scope.launch {
-                    val res = vm.saveFuel(
-                        SaveFuelCommand(
-                            id = existing?.id,
-                            vehicleId = active.id,
-                            tankId = tank?.id.orEmpty(),
-                            localDateTime = LocalDateTime.now(ZoneId.of(active.timezone)),
-                            zone = active.timezone,
-                            odoRaw = odoV,
-                            odoUnit = distUnit,
-                            fuelType = fuelFamily,
-                            quantity = qV,
-                            quantityUnit = qtyUnit,
-                            unitPrice = priceResolution.unitPrice,
-                            paid = priceResolution.paid,
-                            currency = active.currency,
-                            fillKind = fillKind,
-                            missedPrevious = missedPrevious,
-                            approveOdometerReset = true,
-                            resetReason = "OWNER_CONFIRMED_RESET",
-                        ),
-                        attachUri,
-                    )
+                scope.launch(Dispatchers.Main) {
+                    val res = withContext(Dispatchers.IO) {
+                        vm.saveFuel(
+                            SaveFuelCommand(
+                                id = existing?.id,
+                                vehicleId = active.id,
+                                tankId = tank?.id.orEmpty(),
+                                localDateTime = LocalDateTime.now(ZoneId.of(active.timezone)),
+                                zone = active.timezone,
+                                odoRaw = odoV,
+                                odoUnit = distUnit,
+                                fuelType = fuelFamily,
+                                quantity = qV,
+                                quantityUnit = qtyUnit,
+                                unitPrice = priceResolution.unitPrice,
+                                paid = priceResolution.paid,
+                                currency = active.currency,
+                                fillKind = fillKind,
+                                missedPrevious = missedPrevious,
+                                approveOdometerReset = true,
+                                resetReason = "OWNER_CONFIRMED_RESET",
+                            ),
+                            attachUri,
+                        )
+                    }
                     if (res is DomainResult.Ok) onDone() else errorMsg = (res as DomainResult.Err).error.describe()
                 }
             },
@@ -619,7 +625,7 @@ fun CostFormScreen(
             )
         }
     ) { pad ->
-        Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(pad).imePadding().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -659,30 +665,33 @@ fun CostFormScreen(
                 onClick = {
                     val amt = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
                     if (amountText.isNotBlank() && amt == null) { errorMsg = "Invalid amount"; return@Button }
-                    scope.launch {
-                        val res = vm.saveCost(
-                            SaveCostCommand(
-                                id = existing?.id,
-                                vehicleId = active.id,
-                                categoryId = categoryId,
-                                title = title,
-                                localDateTime = existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() } ?: LocalDateTime.now(ZoneId.of(active.timezone)),
-                                zone = active.timezone,
-                                odoRaw = odoText.toDecimalOrNull(),
-                                odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
-                                amount = amt,
-                                currency = active.currency,
-                                direction = direction,
-                                vendor = vendorText,
-                                notes = notesText,
-                            ),
-                            attachUri,
-                        )
+                    scope.launch(Dispatchers.Main) {
+                        val res = withContext(Dispatchers.IO) {
+                            vm.saveCost(
+                                SaveCostCommand(
+                                    id = existing?.id,
+                                    vehicleId = active.id,
+                                    categoryId = categoryId,
+                                    title = title,
+                                    localDateTime = existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() } ?: LocalDateTime.now(ZoneId.of(active.timezone)),
+                                    zone = active.timezone,
+                                    odoRaw = odoText.toDecimalOrNull(),
+                                    odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
+                                    amount = amt,
+                                    currency = active.currency,
+                                    direction = direction,
+                                    vendor = vendorText,
+                                    notes = notesText,
+                                ),
+                                attachUri,
+                            )
+                        }
                         if (res is DomainResult.Ok) { vm.notify("Cost saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Save") }
+            Spacer(Modifier.height(80.dp))
         }
     }
 }

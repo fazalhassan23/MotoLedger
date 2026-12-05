@@ -1,5 +1,6 @@
 package com.personal.vehicleledger
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -14,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -24,10 +27,11 @@ import java.util.Locale
 
 class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
+    private var deepLinkUri by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val deepLink = intent?.data?.toString()
+        deepLinkUri = intent?.data?.toString()
 
         setContent {
             val prefs by vm.prefsFlow.collectAsState()
@@ -37,32 +41,42 @@ class MainActivity : FragmentActivity() {
                 if (!prefs.biometricLock) unlocked = true
             }
 
-            // Apply chosen locale (en / bn)
-            val locale = Locale(prefs.localeTag)
-            val cfg = Configuration(resources.configuration).apply { setLocale(locale) }
+            // Apply chosen locale (en / bn) and update LocalConfiguration so Compose stringResource recomposes live
+            val locale = remember(prefs.localeTag) { Locale(prefs.localeTag) }
+            val cfg = remember(prefs.localeTag) {
+                Configuration(resources.configuration).apply { setLocale(locale) }
+            }
             @Suppress("DEPRECATION")
             resources.updateConfiguration(cfg, resources.displayMetrics)
 
-            VehicleLedgerTheme(themeMode = prefs.themeMode, dynamicColor = prefs.dynamicColors) {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    if (prefs.biometricLock && !unlocked) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().padding(24.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text("Personal Vehicle Ledger Locked", style = MaterialTheme.typography.headlineSmall)
-                            Spacer(Modifier.height(12.dp))
-                            Button(onClick = { promptBiometric { unlocked = true } }) {
-                                Text("Unlock")
+            CompositionLocalProvider(LocalConfiguration provides cfg) {
+                VehicleLedgerTheme(themeMode = prefs.themeMode, dynamicColor = prefs.dynamicColors) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        if (prefs.biometricLock && !unlocked) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(24.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("Personal Vehicle Ledger Locked", style = MaterialTheme.typography.headlineSmall)
+                                Spacer(Modifier.height(12.dp))
+                                Button(onClick = { promptBiometric { unlocked = true } }) {
+                                    Text("Unlock")
+                                }
                             }
+                        } else {
+                            AppNavHost(vm, deepLinkUri) { deepLinkUri = null }
                         }
-                    } else {
-                        AppNavHost(vm, deepLink)
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deepLinkUri = intent.data?.toString()
     }
 
     private fun promptBiometric(onSuccess: () -> Unit) {

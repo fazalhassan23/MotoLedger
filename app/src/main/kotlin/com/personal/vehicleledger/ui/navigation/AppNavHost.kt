@@ -49,7 +49,7 @@ object Routes {
 }
 
 @Composable
-fun AppNavHost(vm: MainViewModel, initialDeepLink: String?) {
+fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: () -> Unit = {}) {
     val navController = rememberNavController()
     val state by vm.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -60,11 +60,16 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?) {
         vm.messages.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
+    LaunchedEffect(currentRoute) {
+        snackbarHostState.currentSnackbarData?.dismiss()
+    }
+
     LaunchedEffect(initialDeepLink) {
-        when (initialDeepLink) {
-            "pvl://add-fuel" -> navController.navigate("fuel_form")
-            "pvl://trips" -> navController.navigate(Routes.TRIPS)
-            "pvl://reminders" -> navController.navigate(Routes.REMINDERS)
+        val host = initialDeepLink?.let { android.net.Uri.parse(it).host }
+        when (host) {
+            "add-fuel" -> { navController.navigate("fuel_form"); onDeepLinkHandled() }
+            "trips" -> { navController.navigate(Routes.TRIPS); onDeepLinkHandled() }
+            "reminders" -> { navController.navigate(Routes.REMINDERS); onDeepLinkHandled() }
         }
     }
 
