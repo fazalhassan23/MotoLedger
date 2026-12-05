@@ -39,10 +39,13 @@ import com.personal.vehicleledger.providers.OcrScanResult
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.components.CameraScannerDialog
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
+import com.personal.vehicleledger.ui.components.MediaLightboxDialog
+import com.personal.vehicleledger.ui.components.ScanMode
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.formatDistance
@@ -384,6 +387,7 @@ fun FuelFormScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var needResetConfirm by remember { mutableStateOf<String?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
+    var cameraScanMode by remember { mutableStateOf<ScanMode?>(null) }
 
     val hasEdits = if (existing == null) {
         odoText.isNotEmpty() || qtyText.isNotEmpty() || paidText.isNotEmpty() || unitPriceText.isNotEmpty() || notesText.isNotEmpty() || attachUri != null
@@ -426,6 +430,9 @@ fun FuelFormScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { cameraScanMode = ScanMode.RECEIPT_PUMP }) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan")
+                    }
                     IconButton(onClick = { receiptPicker.launch("image/*") }) {
                         Icon(Icons.Default.DocumentScanner, contentDescription = "Scan receipt")
                     }
@@ -458,6 +465,11 @@ fun FuelFormScreen(
                 onValueChange = { odoText = it },
                 label = { Text("Odometer (${distUnit.label})") },
                 supportingText = state.latestOdoM?.let { { Text("Latest: ${formatDistance(it, distUnit)}") } },
+                trailingIcon = {
+                    IconButton(onClick = { cameraScanMode = ScanMode.ODOMETER }) {
+                        Icon(Icons.Default.Speed, contentDescription = "Scan odometer")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -684,6 +696,7 @@ fun FuelFormScreen(
                     Text("Quantity: ${ocr.candidates.quantity?.plain() ?: "Unconfirmed"}")
                     Text("Unit price: ${ocr.candidates.unitPrice?.plain() ?: "Unconfirmed"}")
                     Text("Total: ${ocr.candidates.total?.plain() ?: "Unconfirmed"}")
+                    ocr.candidates.odometer?.let { Text("Odometer: ${it.plain()}") }
                 }
             },
             confirmButton = {
@@ -692,6 +705,7 @@ fun FuelFormScreen(
                     ocr.candidates.unitPrice?.let { unitPriceText = it.plain() }
                     ocr.candidates.total?.let { paidText = it.plain() }
                     ocr.candidates.stationLine?.let { if (stationText.isBlank()) stationText = it }
+                    ocr.candidates.odometer?.let { if (odoText.isBlank()) odoText = it.plain() }
                     ocrResult = null
                 }) { Text("Apply to Form") }
             },
@@ -707,6 +721,31 @@ fun FuelFormScreen(
             destructive = true,
             onConfirm = { showDiscardDialog = false; onDone() },
             onDismiss = { showDiscardDialog = false },
+        )
+    }
+
+    cameraScanMode?.let { mode ->
+        CameraScannerDialog(
+            mode = mode,
+            stagingDir = vm.container.mediaStore.stagingDir,
+            onCaptured = { uri ->
+                cameraScanMode = null
+                scope.launch {
+                    if (mode == ScanMode.ODOMETER) {
+                        val (_, reading) = vm.scanOdometer(uri)
+                        if (reading != null) {
+                            odoText = reading.plain()
+                            vm.notify("Odometer scanned: ${reading.plain()}")
+                        } else {
+                            vm.notify("Could not read odometer digits cleanly; enter manually.")
+                        }
+                    } else {
+                        attachUri = uri
+                        ocrResult = vm.scanReceipt(uri)
+                    }
+                }
+            },
+            onDismiss = { cameraScanMode = null },
         )
     }
 }
@@ -739,9 +778,21 @@ fun CostFormScreen(
     }
     var newCategoryName by remember { mutableStateOf("") }
     var attachUri by remember { mutableStateOf<Uri?>(null) }
+    var showCameraScanner by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachUri = it }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            attachUri = uri
+            scope.launch {
+                val res = vm.scanReceipt(uri)
+                if (res != null) {
+                    if (amountText.isBlank()) res.candidates.total?.let { amountText = it.plain() }
+                    if (vendorText.isBlank()) res.candidates.stationLine?.let { vendorText = it }
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -751,6 +802,7 @@ fun CostFormScreen(
                     IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
+                    IconButton(onClick = { showCameraScanner = true }) { Icon(Icons.Default.PhotoCamera, contentDescription = "Camera receipt") }
                     IconButton(onClick = { picker.launch("image/*") }) { Icon(Icons.Default.AttachFile, contentDescription = "Attach receipt") }
                 },
             )
@@ -838,6 +890,25 @@ fun CostFormScreen(
             Spacer(Modifier.height(80.dp))
         }
     }
+
+    if (showCameraScanner) {
+        CameraScannerDialog(
+            mode = ScanMode.RECEIPT_PUMP,
+            stagingDir = vm.container.mediaStore.stagingDir,
+            onCaptured = { uri ->
+                showCameraScanner = false
+                attachUri = uri
+                scope.launch {
+                    val res = vm.scanReceipt(uri)
+                    if (res != null) {
+                        if (amountText.isBlank()) res.candidates.total?.let { amountText = it.plain() }
+                        if (vendorText.isBlank()) res.candidates.stationLine?.let { vendorText = it }
+                    }
+                }
+            },
+            onDismiss = { showCameraScanner = false },
+        )
+    }
 }
 
 @Composable
@@ -846,7 +917,8 @@ private fun AttachedReceiptsStrip(
     attachmentsFlow: Flow<List<AttachmentEntity>>,
 ) {
     val attachments by attachmentsFlow.collectAsState(initial = emptyList())
-    var loaded by remember { mutableStateOf<List<Pair<MediaEntity, Bitmap?>>>(emptyList()) }
+    var loaded by remember { mutableStateOf<List<Triple<AttachmentEntity, MediaEntity, Bitmap?>>>(emptyList()) }
+    var activePreview by remember { mutableStateOf<Pair<AttachmentEntity, MediaEntity>?>(null) }
     LaunchedEffect(attachments) {
         if (attachments.isEmpty()) {
             loaded = emptyList()
@@ -857,18 +929,21 @@ private fun AttachedReceiptsStrip(
             attachments.mapNotNull { att ->
                 val m = mediaMap[att.mediaId] ?: return@mapNotNull null
                 val bmp = vm.container.mediaStore.loadBoundedThumbnail(m.relativePath, maxDimPx = 512)
-                m to bmp
+                Triple(att, m, bmp)
             }
         }
     }
     if (loaded.isNotEmpty()) {
-        Text("Attached Receipts (${loaded.size})", style = MaterialTheme.typography.labelMedium)
+        Text("Attached Receipts (${loaded.size}) • Tap to zoom/delete", style = MaterialTheme.typography.labelMedium)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            loaded.forEach { (media, bmp) ->
-                OutlinedCard(shape = RoundedCornerShape(14.dp)) {
+            loaded.forEach { (att, media, bmp) ->
+                OutlinedCard(
+                    onClick = { activePreview = att to media },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
                     Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (bmp != null) {
                             Image(
@@ -882,13 +957,22 @@ private fun AttachedReceiptsStrip(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            (media.originalFilename ?: media.relativePath).take(22),
+                            (att.caption ?: media.originalFilename ?: media.relativePath).take(22),
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
                 }
             }
         }
+    }
+
+    activePreview?.let { (att, media) ->
+        MediaLightboxDialog(
+            vm = vm,
+            attachment = att,
+            media = media,
+            onDismiss = { activePreview = null },
+        )
     }
 }
 

@@ -6,6 +6,7 @@ import com.pvl.domain.fuelio.MappingOptions
 import com.pvl.domain.fuelio.RowStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -250,6 +251,35 @@ class ReceiptParserTest {
     @Test fun `TC-FR-07-AC2 inconsistent text does not guess quantity`() {
         val c = ReceiptParser.parse("blurry ### 77\nthanks")
         assertFalse(c.consistent); assertNull(c.quantity); assertNull(c.unitPrice)
+    }
+
+    @Test fun `bilingual Bengali numerals, CNG m3 receipt, and odometer OCR parsing`() {
+        val bnReceipt = """
+            পদ্মা ফিলিং স্টেশন
+            ৪০.০০ লিটার
+            দর ১২৫.০০ টাকা
+            মোট ৫০০০.০০ টাকা
+        """.trimIndent()
+        val cBn = ReceiptParser.parse(bnReceipt)
+        assertTrue(cBn.consistent)
+        assertEquals(0, BigDecimal("40").compareTo(cBn.quantity))
+        assertEquals(0, BigDecimal("125").compareTo(cBn.unitPrice))
+        assertEquals(0, BigDecimal("5000").compareTo(cBn.total))
+
+        val cngReceipt = """
+            NAVANA CNG
+            12.5 m3
+            Rate 43.00
+            Total 537.50 BDT
+        """.trimIndent()
+        val cCng = ReceiptParser.parse(cngReceipt)
+        assertTrue(cCng.consistent)
+        assertEquals(0, BigDecimal("12.5").compareTo(cCng.quantity))
+        assertEquals(0, BigDecimal("43").compareTo(cCng.unitPrice))
+
+        val odoReading = ReceiptParser.parseOdometer("ODO ৪৫৮২১ কিমি\nTrip 124.5")
+        assertNotNull(odoReading)
+        assertEquals(0, BigDecimal("45821").compareTo(odoReading))
     }
 }
 

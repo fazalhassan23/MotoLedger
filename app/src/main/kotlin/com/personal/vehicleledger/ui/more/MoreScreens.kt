@@ -1,7 +1,13 @@
 package com.personal.vehicleledger.ui.more
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,25 +24,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.data.DeletePreview
+import com.personal.vehicleledger.data.db.AttachmentEntity
+import com.personal.vehicleledger.data.db.MediaEntity
 import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.importexport.PdfReportRenderer
 import com.personal.vehicleledger.importexport.SelectiveExporter
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.components.CameraScannerDialog
 import com.personal.vehicleledger.ui.components.ChartPoint
 import com.personal.vehicleledger.ui.components.ChartWithTableToggle
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
+import com.personal.vehicleledger.ui.components.MediaLightboxDialog
 import com.personal.vehicleledger.ui.components.PremiumCard
+import com.personal.vehicleledger.ui.components.ScanMode
 import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
@@ -44,11 +57,15 @@ import com.personal.vehicleledger.ui.components.vehicleIconForKind
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.*
 import com.pvl.domain.report.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 import java.time.temporal.WeekFields
 import java.util.Locale
 
@@ -131,6 +148,7 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var editTank by remember { mutableStateOf<TankEntity?>(null) }
     var deleteCandidate by remember { mutableStateOf<Pair<VehicleEntity, DeletePreview>?>(null) }
     var addTankForVehicle by remember { mutableStateOf<VehicleEntity?>(null) }
+    var gloveboxVehicle by remember { mutableStateOf<VehicleEntity?>(null) }
     val scope = rememberCoroutineScope()
     val allTanks by produceState<List<TankEntity>>(emptyList(), state.vehicles, state.tanks, vm) {
         value = state.vehicles.flatMap { vm.container.db.vehicleDao().getTanks(it.id) }
@@ -189,12 +207,16 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 if (!isActive && v.archived == 0) {
                                     FilledTonalButton(onClick = { vm.selectVehicle(v.id) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Select") }
                                 }
                                 TextButton(onClick = { editVehicle = v }) { Text("Edit") }
                                 TextButton(onClick = { addTankForVehicle = v }) { Text("+ Tank") }
+                                TextButton(onClick = { gloveboxVehicle = v }) { Text("Glovebox") }
                                 TextButton(onClick = { vm.archiveVehicle(v, v.archived == 0) }) { Text(if (v.archived == 0) "Archive" else "Restore") }
                                 TextButton(
                                     onClick = {
@@ -376,6 +398,174 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             onConfirm = { vm.deleteVehicle(v.id); deleteCandidate = null },
             onDismiss = { deleteCandidate = null },
         )
+    }
+
+    gloveboxVehicle?.let { v ->
+        VehicleGloveboxDialog(vm = vm, vehicle = v, onDismiss = { gloveboxVehicle = null })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VehicleGloveboxDialog(
+    vm: MainViewModel,
+    vehicle: VehicleEntity,
+    onDismiss: () -> Unit,
+) {
+    val attachments by remember(vehicle.id) {
+        vm.container.db.mediaDao().observeForVehicle(vehicle.id)
+    }.collectAsState(initial = emptyList())
+
+    var loadedDocs by remember { mutableStateOf<List<Triple<AttachmentEntity, MediaEntity, Bitmap?>>>(emptyList()) }
+    LaunchedEffect(attachments) {
+        if (attachments.isEmpty()) {
+            loadedDocs = emptyList()
+            return@LaunchedEffect
+        }
+        loadedDocs = withContext(Dispatchers.IO) {
+            val mediaMap = vm.container.db.mediaDao().getMediaByIds(attachments.map { it.mediaId }.distinct()).associateBy { it.id }
+            attachments.mapNotNull { att ->
+                val m = mediaMap[att.mediaId] ?: return@mapNotNull null
+                val bmp = vm.container.mediaStore.loadBoundedThumbnail(m.relativePath, maxDimPx = 512)
+                Triple(att, m, bmp)
+            }
+        }
+    }
+
+    val roles = remember { listOf("REGISTRATION", "TAX_TOKEN", "FITNESS", "INSURANCE", "PERMIT", "WARRANTY", "OTHER") }
+    var selectedRole by remember { mutableStateOf("REGISTRATION") }
+    var caption by remember { mutableStateOf("") }
+    var trackExpiry by remember { mutableStateOf(false) }
+    var expiryDate by remember { mutableStateOf(LocalDate.now().plusYears(1)) }
+    var showExpiryPicker by remember { mutableStateOf(false) }
+    var stagedUri by remember { mutableStateOf<Uri?>(null) }
+    var showScanner by remember { mutableStateOf(false) }
+    var activeLightbox by remember { mutableStateOf<Pair<AttachmentEntity, MediaEntity>?>(null) }
+
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) stagedUri = uri
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${vehicle.name} Glovebox") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("Store vehicle papers offline (Registration, Tax Token, Fitness, Insurance) with optional renewal reminders.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    roles.forEach { role ->
+                        FilterChip(
+                            selected = selectedRole == role,
+                            onClick = { selectedRole = role },
+                            label = { Text(role.replace('_', ' '), style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = { caption = it },
+                    label = { Text("Document Ref / Note (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = trackExpiry, onCheckedChange = { trackExpiry = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Set expiry reminder", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    if (trackExpiry) {
+                        TextButton(onClick = { showExpiryPicker = true }) {
+                            Text(expiryDate.toString())
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showScanner = true }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Camera")
+                    }
+                    OutlinedButton(onClick = { galleryPicker.launch("image/*") }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Gallery")
+                    }
+                }
+                if (stagedUri != null) {
+                    Button(
+                        onClick = {
+                            val uri = stagedUri ?: return@Button
+                            vm.addVehicleDocument(vehicle.id, uri, selectedRole, caption, if (trackExpiry) expiryDate else null)
+                            stagedUri = null
+                            caption = ""
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Save Document to Glovebox") }
+                }
+
+                if (loadedDocs.isEmpty()) {
+                    Text("No documents saved yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    HorizontalDivider()
+                    Text("Saved Papers (${loadedDocs.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    loadedDocs.forEach { (att, media, bmp) ->
+                        OutlinedCard(
+                            onClick = { activeLightbox = att to media },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = att.caption ?: att.role,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                                    )
+                                } else {
+                                    IconSquircle(Icons.Default.Description, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg)
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(att.caption ?: att.role.replace('_', ' '), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text("${att.role.replace('_', ' ')} • ${(media.byteLength / 1024).coerceAtLeast(1)} KB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Icon(Icons.Default.ZoomIn, contentDescription = "Open document")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+
+    if (showScanner) {
+        CameraScannerDialog(
+            mode = ScanMode.RECEIPT_PUMP,
+            stagingDir = vm.container.mediaStore.stagingDir,
+            onCaptured = { uri -> stagedUri = uri; showScanner = false },
+            onDismiss = { showScanner = false },
+        )
+    }
+
+    if (showExpiryPicker) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = expiryDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showExpiryPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { millis ->
+                        expiryDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                    }
+                    showExpiryPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showExpiryPicker = false }) { Text("Cancel") } },
+        ) { DatePicker(state = state) }
+    }
+
+    activeLightbox?.let { (att, media) ->
+        MediaLightboxDialog(vm = vm, attachment = att, media = media, onDismiss = { activeLightbox = null })
     }
 }
 

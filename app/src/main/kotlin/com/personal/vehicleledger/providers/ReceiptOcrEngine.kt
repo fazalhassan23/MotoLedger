@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.math.BigDecimal
 import kotlin.coroutines.resume
 
 data class OcrScanResult(
@@ -38,6 +39,14 @@ class ReceiptOcrEngine(private val context: Context) {
             "Could not verify consistent quantity × price = total (handwritten, blurry, or Bengali script requires manual entry)."
         }
         OcrScanResult(rawText, candidates, note)
+    }
+
+    /** Captures and parses an instrument-cluster photo into a plausible odometer reading. */
+    suspend fun scanOdometerUri(uri: Uri): Pair<String, BigDecimal?> = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext ("" to null)
+        val bmp = decodeRotatedBounded(bytes) ?: return@withContext ("" to null)
+        val rawText = recognizeText(bmp)
+        rawText to ReceiptParser.parseOdometer(rawText)
     }
 
     private fun decodeRotatedBounded(bytes: ByteArray, maxDim: Int = 2048): Bitmap? {

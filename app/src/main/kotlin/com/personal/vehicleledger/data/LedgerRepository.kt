@@ -1,8 +1,11 @@
 package com.personal.vehicleledger.data
 
+import android.content.Context
+import android.net.Uri
 import androidx.room.withTransaction
 import com.personal.vehicleledger.data.db.*
 import com.pvl.domain.*
+import com.pvl.domain.archive.SafeZip
 import kotlinx.coroutines.flow.Flow
 import java.math.BigDecimal
 import java.time.Instant
@@ -723,6 +726,57 @@ class LedgerRepository(
             tripDao.upsert(trip.copy(odoId = odoId, updatedMs = clockMillis()))
             DomainResult.Ok(newLogical)
         }
+    }
+
+    suspend fun attachMediaBytesToVehicle(
+        vehicleId: String,
+        bytes: ByteArray,
+        mimeType: String,
+        originalFilename: String?,
+        role: String,
+        caption: String?,
+    ): AttachmentEntity = db.withTransaction {
+        val sha = SafeZip.sha256(bytes)
+        val existing = mediaDao.findBySha256(sha)?.takeIf { mediaStore.resolveFile(it.relativePath).exists() }
+        val media = existing ?: mediaStore.writeMediaBytes(
+            bytes = bytes,
+            mimeType = mimeType,
+            originalFilename = originalFilename,
+            note = caption ?: role,
+            nowMs = clockMillis(),
+        ).also { mediaDao.upsertMedia(it) }
+        val att = AttachmentEntity(
+            id = UUID.randomUUID().toString(),
+            mediaId = media.id,
+            vehicleId = vehicleId,
+            role = role,
+            caption = caption?.trim()?.ifEmpty { null },
+        )
+        mediaDao.upsertAttachment(att)
+        att
+    }
+
+    suspend fun attachMediaToVehicle(
+        context: Context,
+        vehicleId: String,
+        uri: Uri,
+        role: String,
+        caption: String?,
+    ): AttachmentEntity? {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+        val name = uri.lastPathSegment?.substringAfterLast('/')
+        return attachMediaBytesToVehicle(vehicleId, bytes, mime, name, role, caption)
+    }
+
+    suspend fun deleteAttachmentAndCleanupMedia(attachmentId: String) {
+        val orphans = db.withTransaction {
+            mediaDao.deleteAttachment(attachmentId)
+            val dead = mediaDao.findUnreferencedMedia()
+            dead.forEach { mediaDao.deleteMediaById(it.id) }
+            dead
+        }
+        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
     }
 
     suspend fun wipeAllData() {

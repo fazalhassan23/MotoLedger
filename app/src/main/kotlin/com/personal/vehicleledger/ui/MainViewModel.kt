@@ -786,6 +786,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun scanReceipt(uri: Uri): OcrScanResult? = container.ocrEngine.scanUri(uri)
 
+    suspend fun scanOdometer(uri: Uri): Pair<String, BigDecimal?> = container.ocrEngine.scanOdometerUri(uri)
+
+    fun deleteAttachment(attachmentId: String) = viewModelScope.launch(Dispatchers.IO) {
+        repo.deleteAttachmentAndCleanupMedia(attachmentId)
+        notify("Attachment removed")
+    }
+
+    fun addVehicleDocument(
+        vehicleId: String,
+        uri: Uri,
+        role: String,
+        caption: String?,
+        expiryDate: LocalDate?,
+    ) = viewModelScope.launch(Dispatchers.IO) {
+        val att = repo.attachMediaToVehicle(getApplication(), vehicleId, uri, role, caption)
+        if (att == null) {
+            notify("Could not read document image")
+            return@launch
+        }
+        if (expiryDate != null) {
+            val now = System.currentTimeMillis()
+            val cleanRole = role.replace('_', ' ')
+            val detail = caption?.trim()?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""
+            db.reminderDao().upsert(
+                ReminderEntity(
+                    id = UUID.randomUUID().toString(),
+                    vehicleId = vehicleId,
+                    title = "$cleanRole Renewal$detail",
+                    note = "Linked to Glovebox document ${att.caption ?: att.role}",
+                    anchorDate = LocalDate.now().toString(),
+                    anchorOdoM = uiState.value.latestOdoM,
+                    dueDate = expiryDate.toString(),
+                    warningDays = 30,
+                    warningDistanceM = 1_000_000L,
+                    repeatMonths = 12,
+                    status = "ACTIVE",
+                    createdMs = now,
+                    updatedMs = now,
+                )
+            )
+        }
+        notify(if (expiryDate != null) "Saved to Glovebox with expiry reminder" else "Saved to Glovebox")
+    }
+
     suspend fun computeRoute(points: List<GeoPoint>, options: RouteOptions): ProviderResult<List<RouteAlternative>> =
         container.routingProvider.computeRoute(points, options)
 

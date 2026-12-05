@@ -323,4 +323,29 @@ class DatabaseAndLedgerTest {
         assertEquals(EconomyUnit.L_PER_100KM.name, db.vehicleDao().getTanks(v1).single().economyUnit)
         assertEquals(250_000L, db.fuelDao().getSegments(v1).single().distanceM)
     }
+
+    @Test
+    fun `glovebox vehicle document sha256 deduplication and orphan media cleanup`() = runBlocking {
+        val v1 = (repo.createVehicleWithDefaultTank("Cruiser") as DomainResult.Ok).value
+        val sampleBytes = "fake-brta-registration-card-bytes".toByteArray()
+
+        val att1 = repo.attachMediaBytesToVehicle(v1, sampleBytes, "image/jpeg", "reg.jpg", "REGISTRATION", "BRTA Card")
+        val att2 = repo.attachMediaBytesToVehicle(v1, sampleBytes, "image/jpeg", "reg_copy.jpg", "INSURANCE", "Duplicate Copy")
+
+        val allMedia = db.mediaDao().getAllMedia()
+        assertEquals(1, allMedia.size)
+        val relPath = allMedia.single().relativePath
+        assertTrue(mediaStore.resolveFile(relPath).exists())
+        assertEquals(2, db.mediaDao().observeForVehicle(v1).first().size)
+
+        // Deleting first attachment preserves underlying file because att2 still references it
+        repo.deleteAttachmentAndCleanupMedia(att1.id)
+        assertEquals(1, db.mediaDao().getAllMedia().size)
+        assertTrue(mediaStore.resolveFile(relPath).exists())
+
+        // Deleting second attachment removes MediaEntity and file from storage
+        repo.deleteAttachmentAndCleanupMedia(att2.id)
+        assertTrue(db.mediaDao().getAllMedia().isEmpty())
+        assertTrue(!mediaStore.resolveFile(relPath).exists())
+    }
 }
