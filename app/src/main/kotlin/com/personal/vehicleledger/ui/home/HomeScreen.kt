@@ -334,6 +334,29 @@ fun HomeScreen(
             }
         }
 
+        // Consumption Anomaly Alert Banner (>= 4 measured fills with >= 15% drop)
+        val anomaly = Analytics.detectConsumptionAnomaly(domainSegs, econUnit)
+        if (anomaly != null) {
+            item {
+                val dropPct = anomaly.dropFraction.multiply(BigDecimal(100), MC).setScale(1, RoundingMode.HALF_EVEN).plain()
+                PremiumCard(
+                    containerColor = PvlBrandColors.DangerRedBg.copy(alpha = 0.45f),
+                    borderColor = PvlBrandColors.DangerRedFg.copy(alpha = 0.5f),
+                ) {
+                    Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                        IconSquircle(Icons.Default.WarningAmber, PvlBrandColors.DangerRedBg, PvlBrandColors.DangerRedFg)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Efficiency Drop Detected (-$dropPct%)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PvlBrandColors.DangerRedFg)
+                            Text(
+                                "Latest ${anomaly.latestEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} vs baseline ${anomaly.baselineEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}. Check tyre pressure, air filter, or fuel station.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Inline Fuel Economy Trend Chart (right below KPI grid!)
         if (domainSegs.size >= 2) {
             item {
