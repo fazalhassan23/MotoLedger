@@ -51,6 +51,8 @@ data class ReconciliationReport(
     val targetIncome: String,
     val unresolvedReasons: List<String>,
     val passed: Boolean,
+    val tripLogCount: Int = 0,
+    val linkedRouteCount: Int = 0,
 )
 
 data class ClassifiedOutcome(
@@ -124,6 +126,7 @@ class FuelioImportEngine(
         scanned.csvFiles.forEach { file ->
             file.fuels.forEach { contentHashByKey[it.sourceKey] = it.contentHash }
             file.costs.forEach { contentHashByKey[it.sourceKey] = it.contentHash }
+            file.trips.forEach { contentHashByKey[it.sourceKey] = it.contentHash }
         }
 
         val classified = mutableListOf<ClassifiedOutcome>()
@@ -231,10 +234,20 @@ class FuelioImportEngine(
             var stationsImported = 0
             var attachmentsCreated = 0
             var gpxImported = 0
+            var tripLogsImported = 0
+            var linkedRoutesCount = 0
             var targetFuelPaid = BigDecimal.ZERO
             var targetExpense = BigDecimal.ZERO
             var targetIncome = BigDecimal.ZERO
             val touchedVehicles = LinkedHashSet<String>()
+            val consumedGpxPaths = HashSet<String>()
+            val seenAttachments = HashSet<Triple<String, String?, String?>>()
+
+            val gpxByStem = preview.scanned.gpxCandidates.associateBy { g ->
+                g.archivePath.substringAfterLast('/').substringAfterLast("::").removePrefix("route-").removeSuffix(".gpx")
+            }
+            val telemetryByStem = preview.scanned.routeTracks.filter { it.format == "TELEMETRY_CSV" }.associateBy { it.routeId }
+            val polylineByStem = preview.scanned.routeTracks.filter { it.format == "POLYLINE" }.associateBy { it.routeId }
 
             db.withTransaction {
                 if (plan.mode == ImportMode.REPLACE) {
@@ -277,7 +290,7 @@ class FuelioImportEngine(
                         val v = VehicleEntity(
                             id = vid,
                             name = sv?.name ?: file.member.substringBeforeLast('.').ifBlank { "Imported Vehicle" },
-                            kind = "CAR",
+                            kind = inferVehicleKind(sv),
                             make = sv?.make,
                             model = sv?.model,
                             modelYear = sv?.year,
@@ -309,7 +322,7 @@ class FuelioImportEngine(
                                     dimension = st.family.dimension.name,
                                     canonicalUnit = st.unit.canonicalCode,
                                     displayUnit = st.unit.name,
-                                    economyUnit = EconomyUnit.defaultFor(st.family.dimension).name,
+                                    economyUnit = mapFuelioConsumptionUnit(sv?.consumptionRaw, st.family.dimension).name,
                                     capacityDecimal = st.capacity?.plain(),
                                     active = 1,
                                 )
@@ -360,12 +373,15 @@ class FuelioImportEngine(
                     }
 
                     // Trip categories
+                    val tripCatIdBySourceId = HashMap<String, String>()
                     for (tc in file.tripCategories) {
-                        if (!existingTripCats.containsKey(tc.name.lowercase())) {
-                            val newTc = TripCategoryEntity(UUID.randomUUID().toString(), tc.name, null, 0)
+                        val existingTc = existingTripCats[tc.name.lowercase()]
+                        val tcId = existingTc?.id ?: UUID.randomUUID().toString().also { newId ->
+                            val newTc = TripCategoryEntity(newId, tc.name, null, 0)
                             db.tripDao().upsertCategory(newTc)
                             existingTripCats[tc.name.lowercase()] = newTc
                         }
+                        tripCatIdBySourceId[tc.sourceId] = tcId
                     }
 
                     // Stations (FavStations)
@@ -539,7 +555,7 @@ class FuelioImportEngine(
                             templatesImported++
                         } else {
                             var odoId: String? = null
-                            sc.odoRaw?.takeIf { it.signum() >= 0 }?.let { odoRawVal ->
+                            sc.odoRaw?.takeIf { it.signum() > 0 }?.let { odoRawVal ->
                                 val du = runCatching { DistanceUnit.valueOf(vehicle.distanceUnit) }.getOrDefault(DistanceUnit.KM)
                                 val rawM = du.toMetres(odoRawVal)
                                 odoId = UUID.randomUUID().toString()
@@ -630,18 +646,123 @@ class FuelioImportEngine(
                         val targetUuid = sp.targetSourceKey?.let { createdEntityBySourceKey[it] }
                         if (candidates.size == 1 && targetUuid != null) {
                             val m = candidates.single()
-                            db.mediaDao().upsertAttachment(
-                                AttachmentEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    mediaId = m.id,
-                                    fuelId = if (sp.targetKind == "FUEL") targetUuid else null,
-                                    costId = if (sp.targetKind == "COST") targetUuid else null,
-                                    role = "IMPORTED_RECEIPT",
-                                    caption = sp.note,
+                            val fuelTarget = if (sp.targetKind == "FUEL") targetUuid else null
+                            val costTarget = if (sp.targetKind == "COST") targetUuid else null
+                            if (seenAttachments.add(Triple(m.id, fuelTarget, costTarget))) {
+                                db.mediaDao().upsertAttachment(
+                                    AttachmentEntity(
+                                        id = UUID.randomUUID().toString(),
+                                        mediaId = m.id,
+                                        fuelId = fuelTarget,
+                                        costId = costTarget,
+                                        role = "IMPORTED_RECEIPT",
+                                        caption = sp.note,
+                                    )
                                 )
-                            )
-                            attachmentsCreated++
+                                attachmentsCreated++
+                            }
                         }
+                    }
+
+                    // Imported TripLog rows (with optional routes.data linkage)
+                    val tripsBatch = mutableListOf<TripEntity>()
+                    val tripPointsBatch = mutableListOf<TripPointEntity>()
+                    for (st in file.trips) {
+                        val cls = outcomeLookup[Triple(file.member, "TripLog", st.recordNo)]
+                        val resolution = plan.conflictResolutions[st.sourceKey]
+                        val shouldWrite = when (cls?.effectiveStatus) {
+                            RowStatus.READY -> true
+                            RowStatus.DUPLICATE -> false
+                            RowStatus.CONFLICT -> resolution == ConflictChoice.USE_SOURCE || resolution == ConflictChoice.CREATE_NEW
+                            else -> false
+                        }
+                        if (!shouldWrite) {
+                            cls?.existingTargetId?.let { createdEntityBySourceKey[st.sourceKey] = it }
+                            continue
+                        }
+                        val targetId = if (resolution == ConflictChoice.USE_SOURCE && cls?.existingTargetId != null) {
+                            db.tripDao().deletePoints(cls.existingTargetId)
+                            cls.existingTargetId
+                        } else UUID.randomUUID().toString()
+
+                        val gpxMatch = st.routeFileId?.let { gpxByStem[it] }
+                        val telMatch = st.routeFileId?.let { telemetryByStem[it] }
+                        val polyMatch = st.routeFileId?.let { polylineByStem[it] }
+                        if (gpxMatch != null) consumedGpxPaths += gpxMatch.archivePath
+                        val matchedTrack = gpxMatch?.track ?: telMatch?.track ?: polyMatch?.track
+                        val routeQuality = when {
+                            gpxMatch != null -> if (gpxMatch.track.hasMissingTimestamps) "MISSING_TIMESTAMPS" else "VALID"
+                            telMatch != null -> if (telMatch.track.hasMissingTimestamps) "MISSING_TIMESTAMPS" else "VALID"
+                            polyMatch != null -> "POLYLINE_ONLY"
+                            else -> "SUMMARY_ONLY"
+                        }
+
+                        val startIso = st.startDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                        val endIso = st.endDateTime?.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                        val startMs = runCatching { st.startDateTime.atZone(ZoneId.of(preview.options.zone)).toInstant().toEpochMilli() }.getOrNull()
+                        val endMs = st.endDateTime?.let { runCatching { it.atZone(ZoneId.of(preview.options.zone)).toInstant().toEpochMilli() }.getOrNull() }
+                        val combinedNotes = listOfNotNull(st.title, st.notes).distinct().joinToString(" — ").ifBlank { null }
+
+                        tripsBatch += TripEntity(
+                            id = targetId,
+                            vehicleId = vehicle.id,
+                            categoryId = st.categorySourceId?.let { tripCatIdBySourceId[it] },
+                            source = "IMPORT",
+                            status = "SAVED",
+                            startMs = startMs,
+                            endMs = endMs,
+                            startLocal = startIso,
+                            endLocal = endIso,
+                            zone = preview.options.zone,
+                            distanceM = st.distanceM ?: matchedTrack?.let { kotlin.math.round(it.distanceM).toLong() },
+                            activeDurationMs = st.durationMs ?: matchedTrack?.durationMs,
+                            maxSpeedMps = st.topSpeedMps,
+                            startLabel = st.startLabel,
+                            endLabel = st.endLabel,
+                            notes = combinedNotes,
+                            rateDecimal = st.tripCostPerKm?.plain(),
+                            rateUnit = st.tripCostPerKm?.let { "PER_KM" },
+                            rateMethod = if (st.tripCost != null || st.tripCostPerKm != null) "IMPORT" else null,
+                            estimateDecimal = st.tripCost?.plain(),
+                            currency = st.tripCost?.let { preview.options.currency },
+                            sourceRouteQuality = routeQuality,
+                            createdMs = now,
+                            updatedMs = now,
+                        )
+
+                        if (matchedTrack != null && matchedTrack.points.isNotEmpty()) {
+                            matchedTrack.points.forEachIndexed { idx, pt ->
+                                tripPointsBatch += TripPointEntity(
+                                    tripId = targetId,
+                                    seq = idx,
+                                    segmentNo = pt.segmentNo,
+                                    capturedMs = pt.time?.toEpochMilli() ?: startMs ?: now,
+                                    latitude = pt.latitude,
+                                    longitude = pt.longitude,
+                                    altitudeM = pt.elevationM,
+                                    accepted = 1,
+                                )
+                            }
+                            linkedRoutesCount++
+                        }
+
+                        tripLogsImported++
+                        createdEntityBySourceKey[st.sourceKey] = targetId
+                        identitiesToSave += ImportIdentityEntity(
+                            id = UUID.randomUUID().toString(),
+                            sourceSystem = "Fuelio",
+                            sourceNamespace = preview.sourceNamespace,
+                            entityKind = "TRIP",
+                            sourceKey = if (resolution == ConflictChoice.CREATE_NEW) "${st.sourceKey}:dup:$now" else st.sourceKey,
+                            targetId = targetId,
+                            sourceHash = st.contentHash,
+                            sessionId = preview.sessionId,
+                            deletedLocal = 0,
+                        )
+                    }
+                    if (tripsBatch.isNotEmpty()) db.tripDao().upsertAll(tripsBatch)
+                    if (tripPointsBatch.isNotEmpty()) {
+                        tripPointsBatch.chunked(500).forEach { chunk -> db.tripDao().insertPoints(chunk) }
                     }
 
                     // Record all import rows for auditability
@@ -673,10 +794,11 @@ class FuelioImportEngine(
                     }
                 }
 
-                // Candidate GPX trips
+                // Candidate orphan GPX trips (skip any GPX already linked to an imported TripLog row)
                 val defaultTripVehicle = resolvedVehiclesByMember.values.firstOrNull() ?: db.vehicleDao().getAll().firstOrNull()
                 if (defaultTripVehicle != null) {
                     for (gpx in preview.scanned.gpxCandidates) {
+                        if (gpx.archivePath in consumedGpxPaths) continue
                         val gpxKey = "gpx:${gpx.archivePath}:${gpx.sha256}"
                         if (importDao.findIdentity("Fuelio", preview.sourceNamespace, "TRIP", gpxKey) != null) continue
                         val tripId = UUID.randomUUID().toString()
@@ -769,6 +891,8 @@ class FuelioImportEngine(
                     targetIncome = targetIncome.plain(),
                     unresolvedReasons = unresolvedList,
                     passed = unresolvedList.isEmpty() || plan.allowUnresolved,
+                    tripLogCount = tripLogsImported,
+                    linkedRouteCount = linkedRoutesCount,
                 )
 
                 importDao.upsertSession(
@@ -798,13 +922,33 @@ class FuelioImportEngine(
         }
     }
 
+    private fun inferVehicleKind(sv: StagedVehicle?): String {
+        val blob = listOfNotNull(sv?.name, sv?.description, sv?.make, sv?.model).joinToString(" ").lowercase()
+        return when {
+            listOf("scooter", "ntorq", "activa", "vespa", "moped").any { it in blob } -> "SCOOTER"
+            listOf("motorcycle", "motorbike").any { it in blob } -> "MOTORCYCLE"
+            else -> "CAR"
+        }
+    }
+
+    private fun mapFuelioConsumptionUnit(raw: String?, dimension: Dimension): EconomyUnit {
+        val candidate = when (raw?.trim()) {
+            "0" -> EconomyUnit.L_PER_100KM
+            "1" -> EconomyUnit.MPG_US
+            "2" -> EconomyUnit.MPG_UK
+            "3" -> EconomyUnit.KM_PER_L
+            else -> null
+        }
+        return if (candidate != null && candidate.dimension == dimension) candidate else EconomyUnit.defaultFor(dimension)
+    }
+
     fun formatReconciliationText(r: ReconciliationReport): String = buildString {
         appendLine("Fuelio Import Reconciliation Report")
         appendLine("Session: ${r.sessionId}")
         appendLine("Source: ${r.sourceName} (SHA-256: ${r.sourceHash})")
         appendLine("Adapter: ${r.adapterVersion} | Mode: ${r.mode}")
         appendLine("Outcomes: ${r.outcomeCounts}")
-        appendLine("Imported: vehicles=${r.vehicleCount}, tanks=${r.tankCount}, fuels=${r.fuelCount}, costs=${r.actualCostCount}, templates=${r.templateCount}, reminders=${r.reminderCandidateCount}, stations=${r.stationCount}, attachments=${r.attachmentCount}, gpxTrips=${r.gpxTripCount}, unknownArchived=${r.unknownMemberCount}")
+        appendLine("Imported: vehicles=${r.vehicleCount}, tanks=${r.tankCount}, fuels=${r.fuelCount}, costs=${r.actualCostCount}, templates=${r.templateCount}, reminders=${r.reminderCandidateCount}, stations=${r.stationCount}, attachments=${r.attachmentCount}, tripLogs=${r.tripLogCount}, linkedRoutes=${r.linkedRouteCount}, orphanGpxTrips=${r.gpxTripCount}, unknownArchived=${r.unknownMemberCount}")
         appendLine("Fuel Paid (source vs target): ${r.sourceFuelPaid} vs ${r.targetFuelPaid}")
         appendLine("Expense (source vs target): ${r.sourceExpense} vs ${r.targetExpense}")
         appendLine("Income (source vs target): ${r.sourceIncome} vs ${r.targetIncome}")
