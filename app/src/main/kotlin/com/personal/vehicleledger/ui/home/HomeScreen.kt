@@ -1,8 +1,10 @@
 package com.personal.vehicleledger.ui.home
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
@@ -10,7 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +39,7 @@ fun HomeScreen(
     onOpenImport: () -> Unit,
 ) {
     val active = state.activeVehicle
+    var selectedTankId by remember(active?.id, state.tanks) { mutableStateOf(state.tanks.firstOrNull()?.id) }
     val curMonth = YearMonth.now()
     val prevMonth = curMonth.minusMonths(1)
 
@@ -142,15 +145,32 @@ fun HomeScreen(
             }
         }
 
-        // Forest-Pine Blueprint Hero Card
-        val tank = state.tanks.firstOrNull()
+        // Forest-Pine Blueprint Hero Card & Multi-Tank Selector
+        val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
         item {
             ActiveVehicleHeroCard(
                 vehicle = active,
                 tank = tank,
-                fillCount = state.fuels.size,
+                fillCount = state.fuels.count { tank == null || it.tankId == tank.id },
                 onClick = onOpenGarage,
             )
+        }
+
+        if (state.tanks.size > 1) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.tanks.forEach { t ->
+                        FilterChip(
+                            selected = t.id == tank?.id,
+                            onClick = { selectedTankId = t.id },
+                            label = { Text("${t.name} (${t.fuelFamily})") },
+                        )
+                    }
+                }
+            }
         }
 
         // Secondary Quick Actions ("+ Cost" and "Trip")
@@ -191,7 +211,7 @@ fun HomeScreen(
 
         // Economy & Odometer Calculations
         val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
-        val validSegs = state.segments.filter { it.quality == SegmentQuality.MEASURED.name }
+        val validSegs = state.segments.filter { (tank == null || it.tankId == tank.id) && it.quality == SegmentQuality.MEASURED.name }
         val domainSegs = validSegs.map {
             ConsumptionSegment(it.startFuelId, it.endFuelId, 0, it.distanceM, it.distanceM, it.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED)
         }
@@ -199,7 +219,7 @@ fun HomeScreen(
         val prevEcon = if (domainSegs.size >= 2) domainSegs[domainSegs.size - 2].economy(econUnit) else null
         val weightedEcon = ConsumptionEngine.weightedEconomy(domainSegs, econUnit, includeEstimated = false)
         val improved = if (latestEcon != null && prevEcon != null) Economy.improved(prevEcon, latestEcon, econUnit) else null
-        val lastFuel = state.fuels.firstOrNull()
+        val lastFuel = state.fuels.firstOrNull { tank == null || it.tankId == tank.id }
         val lastOdo = state.latestOdoM?.let { formatDistance(it, DistanceUnit.valueOf(active.distanceUnit)) } ?: "Unknown"
 
         // 2x2 KPI Bento Grid — Row 1: Latest Economy + Weighted Average
@@ -322,6 +342,36 @@ fun HomeScreen(
                 }
                 if (recentSegPts.size >= 2) {
                     ChartWithTableToggle("Fuel Economy (${econUnit.label})", econUnit.label, recentSegPts)
+                }
+            }
+        }
+
+        // Bi-Fuel Running Cost Comparison Card (multi-tank vehicles only)
+        if (state.tanks.size > 1) {
+            item {
+                PremiumCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Bi-Fuel Running Cost Comparison", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        state.tanks.forEachIndexed { idx, t ->
+                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            val tSegs = state.segments.filter { it.tankId == t.id && it.quality == SegmentQuality.MEASURED.name && it.distanceM > 0 }
+                            val totalDistM = tSegs.sumOf { it.distanceM }
+                            val totalCost = tSegs.mapNotNull { it.costEstimateDecimal?.toDecimalOrNull() }.fold(BigDecimal.ZERO, BigDecimal::add)
+                            val costPerKm = if (totalDistM > 0 && totalCost.signum() > 0) Analytics.perKm(totalCost, totalDistM) else null
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column {
+                                    Text("${t.name} (${t.fuelFamily})", fontWeight = FontWeight.SemiBold)
+                                    Text("${tSegs.size} measured segs • ${formatDistance(totalDistM, DistanceUnit.valueOf(active.distanceUnit))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    if (state.prefs.privacyMode) "•••" else costPerKm?.let { "${it.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/${DistanceUnit.valueOf(active.distanceUnit).label}" } ?: "Unavailable",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PvlBrandColors.EconGreenFg,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1,6 +1,9 @@
 package com.personal.vehicleledger.ui.trips
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -9,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,14 +39,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.personal.vehicleledger.data.db.TripPointEntity
+import com.personal.vehicleledger.data.db.TripStopEntity
 import com.personal.vehicleledger.importexport.SelectiveExporter
 import com.personal.vehicleledger.tracking.TripTrackingService
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChartPoint
 import com.personal.vehicleledger.ui.components.ChartWithTableToggle
+import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.PremiumCard
@@ -50,14 +57,18 @@ import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.DistanceUnit
+import com.pvl.domain.WorkRule
 import com.pvl.domain.gpx.GpxPoint
 import com.pvl.domain.plain
 import com.pvl.domain.toDecimalOrNull
 import kotlinx.coroutines.launch
 import java.math.RoundingMode
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
 
 @Composable
 fun TripsScreen(
@@ -68,6 +79,7 @@ fun TripsScreen(
     val active = state.activeVehicle
     val context = LocalContext.current
     var showManualDialog by remember { mutableStateOf(false) }
+    var showAutomationDialog by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -97,10 +109,11 @@ fun TripsScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     IconSquircle(Icons.Default.GpsFixed, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, size = 34.dp, iconSize = 18.dp)
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("Trip Recorder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("Background-safe GPS tracking with Bluetooth auto-start.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    TextButton(onClick = { showAutomationDialog = true }) { Text("Auto-Trip Rules") }
                 }
                 val sess = state.activeSession
                 if (sess == null) {
@@ -215,13 +228,181 @@ fun TripsScreen(
             distUnit = distUnit,
             currency = active.currency,
             categories = state.tripCategories,
-            onSave = { distM, durMs, startL, endL, catId, rate, notes ->
-                vm.saveManualTrip(active.id, LocalDateTime.now(ZoneId.of(active.timezone)), distM, durMs, startL, endL, catId, rate, notes)
+            initialDateTime = LocalDateTime.now(ZoneId.of(active.timezone)),
+            onSave = { startDt, distM, durMs, startL, endL, catId, rate, notes ->
+                vm.saveManualTrip(active.id, startDt, distM, durMs, startL, endL, catId, rate, notes)
                 showManualDialog = false
             },
             onDismiss = { showManualDialog = false },
         )
     }
+
+    if (showAutomationDialog) {
+        TripAutomationDialog(vm = vm, state = state, vehicleId = active.id, onDismiss = { showAutomationDialog = false })
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun loadPairedBtDevices(context: Context): List<Pair<String, String>> {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        ActivityCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+    ) {
+        return emptyList()
+    }
+    return runCatching {
+        val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        mgr?.adapter?.bondedDevices?.map { d -> (d.name ?: "Bluetooth Device") to d.address }.orEmpty()
+    }.getOrDefault(emptyList())
+}
+
+@Composable
+private fun TripAutomationDialog(
+    vm: MainViewModel,
+    state: MainUiState,
+    vehicleId: String,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val schedules by vm.workSchedulesFlow.collectAsState()
+    var tab by remember { mutableIntStateOf(0) }
+
+    var btGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ActivityCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val btPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        btGranted = granted
+    }
+    val pairedDevices = remember(btGranted) {
+        if (!btGranted) emptyList() else loadPairedBtDevices(context)
+    }
+
+    var btAddress by remember { mutableStateOf("") }
+    var btLabel by remember { mutableStateOf("") }
+    var disconnectPolicy by remember { mutableStateOf("STOP") }
+
+    var selectedDays by remember {
+        mutableStateOf(setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY))
+    }
+    var startHourText by remember { mutableStateOf("9") }
+    var startMinText by remember { mutableStateOf("0") }
+    var endHourText by remember { mutableStateOf("18") }
+    var endMinText by remember { mutableStateOf("0") }
+    var workCatId by remember(state.tripCategories) {
+        mutableStateOf(
+            state.tripCategories.firstOrNull { it.name.contains("work", true) || it.name.contains("business", true) }?.id
+                ?: state.tripCategories.firstOrNull()?.id.orEmpty()
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Auto-Trip Automation") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                TabRow(selectedTabIndex = tab) {
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Bluetooth (${state.bluetoothBindings.size})") })
+                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Work Hours (${schedules.size})") })
+                }
+                if (tab == 0) {
+                    Text("Bind a vehicle Bluetooth device to auto-start & stop GPS trip tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!btGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        OutlinedButton(onClick = { btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Grant Bluetooth Access to Pick Paired Device")
+                        }
+                    } else if (pairedDevices.isNotEmpty()) {
+                        Text("Paired Devices", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pairedDevices.forEach { (name, addr) ->
+                                FilterChip(
+                                    selected = btAddress == addr,
+                                    onClick = { btAddress = addr; btLabel = name },
+                                    label = { Text(name) },
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = btAddress, onValueChange = { btAddress = it }, label = { Text("Device MAC Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = btLabel, onValueChange = { btLabel = it }, label = { Text("Label (e.g. Car Audio)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = disconnectPolicy == "STOP", onClick = { disconnectPolicy = "STOP" }, label = { Text("On Disconnect: Stop") })
+                        FilterChip(selected = disconnectPolicy == "PAUSE", onClick = { disconnectPolicy = "PAUSE" }, label = { Text("Pause") })
+                    }
+                    Button(
+                        onClick = {
+                            vm.saveBluetoothBinding(vehicleId, btAddress, btLabel, disconnectPolicy)
+                            btAddress = ""; btLabel = ""
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Add Bluetooth Trigger") }
+                    state.bluetoothBindings.forEach { b ->
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(b.label ?: b.associationKey, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text("${b.associationKey} • ${b.disconnectPolicy}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(checked = b.enabled == 1, onCheckedChange = { vm.toggleBluetoothBinding(b, it) })
+                                IconButton(onClick = { vm.deleteBluetoothBinding(b.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+                            }
+                        }
+                    }
+                } else {
+                    Text("Trips started within work windows automatically classify with the selected category.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DayOfWeek.entries.forEach { day ->
+                            FilterChip(
+                                selected = day in selectedDays,
+                                onClick = { selectedDays = if (day in selectedDays) selectedDays - day else selectedDays + day },
+                                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.US)) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(value = startHourText, onValueChange = { startHourText = it }, label = { Text("Start Hr") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = startMinText, onValueChange = { startMinText = it }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = endHourText, onValueChange = { endHourText = it }, label = { Text("End Hr") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = endMinText, onValueChange = { endMinText = it }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.tripCategories.forEach { c ->
+                            FilterChip(selected = workCatId == c.id, onClick = { workCatId = c.id }, label = { Text(c.name) })
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val sh = (startHourText.toIntOrNull() ?: 9).coerceIn(0, 23)
+                            val sm = (startMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
+                            val eh = (endHourText.toIntOrNull() ?: 18).coerceIn(0, 23)
+                            val em = (endMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
+                            if (workCatId.isNotBlank()) {
+                                vm.saveWorkSchedule(vehicleId, workCatId, WorkRule.maskOf(selectedDays), sh * 60 + sm, eh * 60 + em)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Add Work Schedule") }
+                    val catMap = state.tripCategories.associateBy { it.id }
+                    schedules.forEach { ws ->
+                        val days = WorkRule.daysOf(ws.dayMask).joinToString(",") { it.getDisplayName(TextStyle.SHORT, Locale.US) }
+                        val win = "%02d:%02d–%02d:%02d".format(ws.startMinute / 60, ws.startMinute % 60, ws.endMinute / 60, ws.endMinute % 60)
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(catMap[ws.categoryId]?.name ?: ws.categoryId, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text("$days • $win", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(checked = ws.active == 1, onCheckedChange = { vm.toggleWorkSchedule(ws, it) })
+                                IconButton(onClick = { vm.deleteWorkSchedule(ws.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }
 
 @Composable
@@ -229,9 +410,11 @@ private fun ManualTripDialog(
     distUnit: DistanceUnit,
     currency: String,
     categories: List<com.personal.vehicleledger.data.db.TripCategoryEntity>,
-    onSave: (Long, Long?, String?, String?, String?, java.math.BigDecimal?, String?) -> Unit,
+    initialDateTime: LocalDateTime,
+    onSave: (LocalDateTime, Long, Long?, String?, String?, String?, java.math.BigDecimal?, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var startDateTime by remember(initialDateTime) { mutableStateOf(initialDateTime) }
     var distText by remember { mutableStateOf("") }
     var minsText by remember { mutableStateOf("") }
     var startLabel by remember { mutableStateOf("") }
@@ -245,6 +428,7 @@ private fun ManualTripDialog(
         title = { Text("Add Manual Trip") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                DateTimeSelectorRow(dateTime = startDateTime, onDateTimeChange = { startDateTime = it })
                 OutlinedTextField(value = distText, onValueChange = { distText = it }, label = { Text("Distance (${distUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 OutlinedTextField(value = minsText, onValueChange = { minsText = it }, label = { Text("Duration (minutes, optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 OutlinedTextField(value = startLabel, onValueChange = { startLabel = it }, label = { Text("Origin label") })
@@ -264,7 +448,7 @@ private fun ManualTripDialog(
                 if (d.signum() <= 0) return@Button
                 val m = distUnit.toMetres(d)
                 val dur = minsText.toLongOrNull()?.let { it * 60_000L }
-                onSave(m, dur, startLabel, endLabel, catId, rateText.toDecimalOrNull(), notes)
+                onSave(startDateTime, m, dur, startLabel, endLabel, catId, rateText.toDecimalOrNull(), notes)
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -283,7 +467,9 @@ fun TripDetailScreen(
     val active = state.activeVehicle
     val context = LocalContext.current
     val points by vm.container.db.tripDao().observePoints(tripId).collectAsState(initial = emptyList())
+    val stops by vm.container.db.tripDao().observeStops(tripId).collectAsState(initial = emptyList())
     var scrubberPos by remember { mutableFloatStateOf(0f) }
+    var showEditTrip by remember { mutableStateOf(false) }
 
     if (trip == null || active == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Trip not found") }
@@ -300,6 +486,7 @@ fun TripDetailScreen(
                 title = { Text("Trip Detail") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = {
+                    IconButton(onClick = { showEditTrip = true }) { Icon(Icons.Default.Edit, contentDescription = "Edit trip") }
                     IconButton(onClick = {
                         val gpxPts = acceptedPts.map {
                             GpxPoint(it.segmentNo, it.latitude, it.longitude, it.altitudeM, Instant.ofEpochMilli(it.capturedMs))
@@ -331,7 +518,7 @@ fun TripDetailScreen(
             // Route polyline canvas & scrubber
             if (acceptedPts.size >= 2) {
                 Text("Route & Scrubber", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                RouteCanvas(points = acceptedPts, highlightIndex = selectedIdx)
+                RouteCanvas(points = acceptedPts, stops = stops, highlightIndex = selectedIdx)
                 Slider(value = scrubberPos, onValueChange = { scrubberPos = it })
                 selectedPt?.let { pt ->
                     Text(
@@ -340,6 +527,19 @@ fun TripDetailScreen(
                             (pt.altitudeM?.let { " • ${"%.0f".format(it)} m" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
+                }
+
+                if (stops.isNotEmpty()) {
+                    Text("Detected Stops (${stops.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    stops.forEachIndexed { idx, s ->
+                        val durMin = ((s.endMs - s.startMs) / 60_000L).coerceAtLeast(0L)
+                        Text(
+                            "Stop #${idx + 1}: ${durMin}m • ${s.method}" +
+                                (if (s.latitude != null && s.longitude != null) " (${"%.4f".format(s.latitude)}, ${"%.4f".format(s.longitude)})" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 val speedPts = acceptedPts.mapIndexedNotNull { i, p -> p.speedMps?.let { ChartPoint("#$i", it * 3.6) } }
@@ -364,10 +564,54 @@ fun TripDetailScreen(
             ) { Text("Delete Trip") }
         }
     }
+
+    if (showEditTrip) {
+        var editDateTime by remember(trip) {
+            mutableStateOf(runCatching { LocalDateTime.parse(trip.startLocal) }.getOrDefault(LocalDateTime.now()))
+        }
+        var distText by remember(trip) {
+            mutableStateOf(trip.distanceM?.let { distUnit.fromMetres(it).setScale(2, RoundingMode.HALF_EVEN).plain() } ?: "")
+        }
+        var minsText by remember(trip) { mutableStateOf(trip.activeDurationMs?.let { (it / 60_000L).toString() } ?: "") }
+        var startLabel by remember(trip) { mutableStateOf(trip.startLabel ?: "") }
+        var endLabel by remember(trip) { mutableStateOf(trip.endLabel ?: "") }
+        var catId by remember(trip) { mutableStateOf(trip.categoryId) }
+        var rateText by remember(trip) { mutableStateOf(trip.rateDecimal ?: "") }
+        var notes by remember(trip) { mutableStateOf(trip.notes ?: "") }
+        AlertDialog(
+            onDismissRequest = { showEditTrip = false },
+            title = { Text("Edit Trip") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    DateTimeSelectorRow(dateTime = editDateTime, onDateTimeChange = { editDateTime = it })
+                    OutlinedTextField(value = distText, onValueChange = { distText = it }, label = { Text("Distance (${distUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(value = minsText, onValueChange = { minsText = it }, label = { Text("Duration (minutes)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(value = startLabel, onValueChange = { startLabel = it }, label = { Text("Origin label") })
+                    OutlinedTextField(value = endLabel, onValueChange = { endLabel = it }, label = { Text("Destination label") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.tripCategories.forEach { c ->
+                            FilterChip(selected = catId == c.id, onClick = { catId = c.id }, label = { Text(c.name) })
+                        }
+                    }
+                    OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("Cost rate (${active.currency}/${distUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val m = distText.toDecimalOrNull()?.takeIf { it.signum() >= 0 }?.let { distUnit.toMetres(it) } ?: trip.distanceM
+                    val dur = minsText.toLongOrNull()?.let { it * 60_000L }
+                    vm.updateTrip(trip, editDateTime, m, dur, startLabel, endLabel, catId, rateText.toDecimalOrNull(), notes)
+                    showEditTrip = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showEditTrip = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable
-private fun RouteCanvas(points: List<TripPointEntity>, highlightIndex: Int) {
+private fun RouteCanvas(points: List<TripPointEntity>, stops: List<TripStopEntity>, highlightIndex: Int) {
     val minLat = points.minOf { it.latitude }
     val maxLat = points.maxOf { it.latitude }
     val minLon = points.minOf { it.longitude }
@@ -427,6 +671,13 @@ private fun RouteCanvas(points: List<TripPointEntity>, highlightIndex: Int) {
             }
             points.lastOrNull()?.let { endPt ->
                 drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 8f, center = toOffset(endPt))
+            }
+            stops.forEach { stop ->
+                if (stop.latitude != null && stop.longitude != null) {
+                    val sx = ((stop.longitude - minLon) / dLon * w).toFloat()
+                    val sy = (h - (stop.latitude - minLat) / dLat * h).toFloat()
+                    drawCircle(color = Color(0xFFF59E0B), radius = 9f, center = Offset(sx, sy))
+                }
             }
             points.getOrNull(highlightIndex)?.let { hp ->
                 val center = toOffset(hp)

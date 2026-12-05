@@ -344,6 +344,9 @@ interface TripDao {
     suspend fun deletePoints(tripId: String)
 
     @Query("SELECT * FROM trip_stop WHERE trip_id = :tripId ORDER BY start_ms ASC")
+    fun observeStops(tripId: String): Flow<List<TripStopEntity>>
+
+    @Query("SELECT * FROM trip_stop WHERE trip_id = :tripId ORDER BY start_ms ASC")
     suspend fun getStops(tripId: String): List<TripStopEntity>
 
     @Query("SELECT * FROM trip_stop")
@@ -474,6 +477,9 @@ interface RouteDao {
 
     @Upsert
     suspend fun upsertStops(stops: List<RouteStopEntity>)
+
+    @Query("DELETE FROM route_plan WHERE id = :id")
+    suspend fun deletePlan(id: String)
 }
 
 @Dao

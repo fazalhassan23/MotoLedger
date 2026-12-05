@@ -11,8 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -47,6 +49,10 @@ import com.pvl.domain.DistanceUnit
 import com.pvl.domain.plain
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun PremiumCard(
@@ -614,4 +620,74 @@ fun formatMoney(amount: String?, currency: String, privacyMode: Boolean = false)
     privacyMode -> "••• $currency"
     amount == null -> "Unknown"
     else -> "${BigDecimal(amount).setScale(2, RoundingMode.HALF_EVEN).plain()} $currency"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateTimeSelectorRow(
+    dateTime: LocalDateTime,
+    onDateTimeChange: (LocalDateTime) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    val dateFmt = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
+    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
+
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = { showDatePicker = true },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Default.CalendarToday, contentDescription = "Pick date", modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(dateTime.format(dateFmt))
+        }
+        OutlinedButton(
+            onClick = { showTimePicker = true },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Default.Schedule, contentDescription = "Pick time", modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(dateTime.format(timeFmt))
+        }
+    }
+
+    if (showDatePicker) {
+        val initMillis = dateTime.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val sel = state.selectedDateMillis?.let {
+                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                    }
+                    if (sel != null) onDateTimeChange(dateTime.with(sel))
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+
+    if (showTimePicker) {
+        val state = rememberTimePickerState(initialHour = dateTime.hour, initialMinute = dateTime.minute, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Select Time") },
+            text = { Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimePicker(state = state) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDateTimeChange(dateTime.withHour(state.hour).withMinute(state.minute).withSecond(0))
+                    showTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
+        )
+    }
 }

@@ -1,10 +1,16 @@
 package com.personal.vehicleledger.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Application
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
+import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.android.gms.location.LocationServices
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.personal.vehicleledger.data.AppPreferences
 import com.personal.vehicleledger.data.SaveCostCommand
@@ -19,13 +25,20 @@ import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
+import com.personal.vehicleledger.widgets.DashboardWidget
+import com.personal.vehicleledger.widgets.QuickTripWidget
 import com.pvl.domain.*
 import com.pvl.domain.fuelio.MappingOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.coroutines.resume
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -67,6 +80,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val prefsFlow: StateFlow<AppPreferences> = container.prefs.preferences
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+
+    val workSchedulesFlow: StateFlow<List<WorkScheduleEntity>> = db.tripDao().observeWorkSchedules()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val vehiclesFlow: StateFlow<List<VehicleEntity>> = repo.observeVehicles()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -157,6 +173,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectVehicle(id: String) = viewModelScope.launch {
         container.prefs.setActiveVehicle(id)
+        refreshWidgets()
+    }
+
+    fun refreshWidgets() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<Application>()
+                DashboardWidget().updateAll(app)
+                QuickTripWidget().updateAll(app)
+            }
+        }
+    }
+
+    fun updateVehicle(
+        existing: VehicleEntity,
+        name: String,
+        kind: String,
+        make: String?,
+        model: String?,
+        year: Int?,
+        vin: String?,
+        plate: String?,
+        insuranceRef: String?,
+    ) = viewModelScope.launch {
+        if (name.isBlank()) {
+            notify("Vehicle name is required")
+            return@launch
+        }
+        db.vehicleDao().upsert(
+            existing.copy(
+                name = name.trim(),
+                kind = kind,
+                make = make?.trim()?.ifEmpty { null },
+                model = model?.trim()?.ifEmpty { null },
+                modelYear = year,
+                vin = vin?.trim()?.ifEmpty { null },
+                plate = plate?.trim()?.ifEmpty { null },
+                insuranceRef = insuranceRef?.trim()?.ifEmpty { null },
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
+        refreshWidgets()
+        notify("Vehicle updated")
+    }
+
+    fun updateTank(
+        existing: TankEntity,
+        name: String,
+        displayUnit: QuantityUnit,
+        economyUnit: EconomyUnit,
+        capacity: BigDecimal?,
+        reserve: BigDecimal?,
+    ) = viewModelScope.launch {
+        if (name.isBlank()) {
+            notify("Tank name is required")
+            return@launch
+        }
+        if (displayUnit.dimension.name != existing.dimension || economyUnit.dimension.name != existing.dimension) {
+            notify("Incompatible unit dimension for this tank")
+            return@launch
+        }
+        db.vehicleDao().upsertTank(
+            existing.copy(
+                name = name.trim(),
+                displayUnit = displayUnit.name,
+                economyUnit = economyUnit.name,
+                capacityDecimal = capacity?.plain(),
+                reserveDecimal = reserve?.plain(),
+            )
+        )
+        repo.rebuildConsumptionSegments(existing.vehicleId)
+        refreshWidgets()
+        notify("Tank updated")
     }
 
     fun addVehicle(
@@ -182,6 +271,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )) {
             is DomainResult.Ok -> {
                 container.prefs.setActiveVehicle(res.value)
+                refreshWidgets()
                 notify("Vehicle added")
             }
             is DomainResult.Err -> notify(res.error.describe())
@@ -239,11 +329,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        if (res is DomainResult.Ok) refreshWidgets()
         return res
     }
 
     fun deleteFuel(fuelId: String) = viewModelScope.launch {
         repo.deleteFuelEntry(fuelId)
+        refreshWidgets()
         notify("Fuel record deleted")
     }
 
@@ -405,7 +497,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 updatedMs = now,
             )
         )
+        refreshWidgets()
         notify("Manual trip saved")
+    }
+
+    fun updateTrip(
+        existing: TripEntity,
+        startLocal: LocalDateTime,
+        distanceM: Long?,
+        durationMs: Long?,
+        startLabel: String?,
+        endLabel: String?,
+        categoryId: String?,
+        ratePerKm: BigDecimal?,
+        notes: String?,
+    ) = viewModelScope.launch {
+        val est = if (ratePerKm != null && distanceM != null) {
+            ratePerKm.multiply(BigDecimal(distanceM).divide(BigDecimal(1000), MC), MC)
+        } else null
+        db.tripDao().upsert(
+            existing.copy(
+                startLocal = startLocal.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                distanceM = distanceM,
+                activeDurationMs = durationMs,
+                startLabel = startLabel?.trim()?.ifEmpty { null },
+                endLabel = endLabel?.trim()?.ifEmpty { null },
+                categoryId = categoryId,
+                rateDecimal = ratePerKm?.plain(),
+                rateUnit = if (ratePerKm != null) "PER_KM" else existing.rateUnit,
+                rateMethod = if (ratePerKm != null) "MANUAL" else existing.rateMethod,
+                estimateDecimal = est?.plain(),
+                notes = notes?.trim()?.ifEmpty { null },
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
+        notify("Trip updated")
     }
 
     fun approveTripOdo(tripId: String) = viewModelScope.launch {
@@ -418,6 +544,174 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteTrip(tripId: String) = viewModelScope.launch {
         db.tripDao().deleteById(tripId)
         notify("Trip deleted")
+    }
+
+    fun observeRoutePlans(vehicleId: String): Flow<List<RoutePlanEntity>> =
+        db.routeDao().observeByVehicle(vehicleId)
+
+    @SuppressLint("MissingPermission")
+    suspend fun resolveReferenceLocation(): GeoPoint {
+        val ctx = getApplication<Application>()
+        val hasFine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            val live = withTimeoutOrNull(1500L) {
+                suspendCancellableCoroutine<GeoPoint?> { cont ->
+                    runCatching {
+                        LocationServices.getFusedLocationProviderClient(ctx).lastLocation
+                            .addOnSuccessListener { loc ->
+                                if (cont.isActive) cont.resume(loc?.let { GeoPoint(it.latitude, it.longitude) })
+                            }
+                            .addOnFailureListener {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            }
+            if (live != null) return live
+        }
+        val stationPt = withContext(Dispatchers.IO) {
+            db.stationDao().getAll().firstOrNull { it.latitude != null && it.longitude != null }
+                ?.let { GeoPoint(it.latitude!!, it.longitude!!) }
+        }
+        return stationPt ?: GeoPoint(23.8103, 90.4125)
+    }
+
+    fun saveBluetoothBinding(
+        vehicleId: String,
+        associationKey: String,
+        label: String?,
+        disconnectPolicy: String,
+        graceSeconds: Int = 120,
+    ) = viewModelScope.launch {
+        val key = associationKey.trim()
+        if (key.isEmpty()) {
+            notify("Device address is required")
+            return@launch
+        }
+        val prev = db.vehicleDao().getAllBluetoothBindings()
+            .firstOrNull { it.associationKey.equals(key, ignoreCase = true) }
+        db.vehicleDao().upsertBluetoothBinding(
+            BluetoothBindingEntity(
+                id = prev?.id ?: UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                associationKey = prev?.associationKey ?: key,
+                label = label?.trim()?.ifEmpty { null } ?: key,
+                enabled = 1,
+                disconnectPolicy = if (disconnectPolicy == "PAUSE") "PAUSE" else "STOP",
+                graceSeconds = graceSeconds.coerceIn(0, 600),
+            )
+        )
+        notify("Bluetooth trigger saved")
+    }
+
+    fun toggleBluetoothBinding(binding: BluetoothBindingEntity, enabled: Boolean) = viewModelScope.launch {
+        db.vehicleDao().upsertBluetoothBinding(binding.copy(enabled = if (enabled) 1 else 0))
+    }
+
+    fun deleteBluetoothBinding(id: String) = viewModelScope.launch {
+        db.vehicleDao().deleteBluetoothBinding(id)
+        notify("Bluetooth trigger removed")
+    }
+
+    fun saveWorkSchedule(
+        vehicleId: String?,
+        categoryId: String,
+        dayMask: Int,
+        startMinute: Int,
+        endMinute: Int,
+    ) = viewModelScope.launch {
+        if (dayMask == 0 || endMinute <= startMinute) {
+            notify("Select at least one day and valid time window")
+            return@launch
+        }
+        val zone = activeVehicleFlow.value?.timezone ?: prefsFlow.value.defaultTimezone
+        db.tripDao().upsertWorkSchedule(
+            WorkScheduleEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                categoryId = categoryId,
+                dayMask = dayMask,
+                startMinute = startMinute,
+                endMinute = endMinute,
+                zone = zone,
+                active = 1,
+            )
+        )
+        notify("Work schedule saved")
+    }
+
+    fun toggleWorkSchedule(schedule: WorkScheduleEntity, active: Boolean) = viewModelScope.launch {
+        db.tripDao().upsertWorkSchedule(schedule.copy(active = if (active) 1 else 0))
+    }
+
+    fun deleteWorkSchedule(id: String) = viewModelScope.launch {
+        db.tripDao().deleteWorkSchedule(id)
+        notify("Work schedule removed")
+    }
+
+    fun saveRoutePlan(
+        vehicleId: String,
+        tankId: String,
+        title: String,
+        oLat: Double,
+        oLon: Double,
+        dLat: Double,
+        dLon: Double,
+        km: Double,
+        fuelNeeded: BigDecimal,
+        estCost: BigDecimal?,
+        stops: List<StopPlanner.PlannedStop>,
+        provider: String?,
+        etaSeconds: Long?,
+    ) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        val planId = UUID.randomUUID().toString()
+        val plan = RoutePlanEntity(
+            id = planId,
+            vehicleId = vehicleId,
+            tankId = tankId,
+            title = title.trim().ifEmpty { "Planned Route (${"%.1f".format(km)} km)" },
+            originJson = Json.encodeToString(mapOf("lat" to oLat, "lon" to oLon)),
+            destinationJson = Json.encodeToString(mapOf("lat" to dLat, "lon" to dLon)),
+            optionsJson = Json.encodeToString(mapOf("km" to km.toString())),
+            provider = provider ?: "OFFLINE",
+            distanceM = (km * 1000.0).toLong(),
+            etaSeconds = etaSeconds,
+            estimatesJson = Json.encodeToString(
+                mapOf(
+                    "fuelNeeded" to fuelNeeded.plain(),
+                    "estimatedCost" to (estCost?.plain() ?: ""),
+                )
+            ),
+            sourceMs = now,
+            createdMs = now,
+        )
+        db.routeDao().upsertPlan(plan)
+        if (stops.isNotEmpty()) {
+            db.routeDao().upsertStops(
+                stops.mapIndexed { idx, s ->
+                    RouteStopEntity(
+                        id = UUID.randomUUID().toString(),
+                        planId = planId,
+                        seq = idx,
+                        stationId = s.candidate.stationId.takeIf { id -> stationsExist(id) },
+                        projectedDistanceM = s.candidate.alongM.toLong(),
+                        assumptionsJson = Json.encodeToString(mapOf("name" to s.candidate.name)),
+                    )
+                }
+            )
+        }
+        notify("Route plan saved")
+    }
+
+    private suspend fun stationsExist(id: String): Boolean = db.stationDao().getById(id) != null
+
+    fun deleteRoutePlan(id: String) = viewModelScope.launch {
+        db.routeDao().deletePlan(id)
+        notify("Route plan deleted")
     }
 
     fun addLocalStation(
@@ -509,13 +803,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun commitFuelio(plan: ApprovedImportPlan): DomainResult<ReconciliationReport> = withContext(Dispatchers.IO) {
-        container.importEngine.commit(plan, container.backupEngine)
+        container.importEngine.commit(plan, container.backupEngine).also {
+            if (it is DomainResult.Ok) refreshWidgets()
+        }
     }
 
     fun wipeAllData() = viewModelScope.launch {
         repo.wipeAllData()
         container.creds.clearAll()
         container.prefs.resetToDefaults()
+        refreshWidgets()
         notify("All vehicle ledger data wiped")
     }
 

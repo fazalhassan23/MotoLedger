@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.data.DeletePreview
+import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.importexport.PdfReportRenderer
 import com.personal.vehicleledger.importexport.SelectiveExporter
@@ -126,9 +127,15 @@ private data class MoreMenuRow(
 @Composable
 fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
+    var editVehicle by remember { mutableStateOf<VehicleEntity?>(null) }
+    var editTank by remember { mutableStateOf<TankEntity?>(null) }
     var deleteCandidate by remember { mutableStateOf<Pair<VehicleEntity, DeletePreview>?>(null) }
     var addTankForVehicle by remember { mutableStateOf<VehicleEntity?>(null) }
     val scope = rememberCoroutineScope()
+    val allTanks by produceState<List<TankEntity>>(emptyList(), state.vehicles, state.tanks, vm) {
+        value = state.vehicles.flatMap { vm.container.db.vehicleDao().getTanks(it.id) }
+    }
+    val tanksByVehicle = remember(allTanks) { allTanks.groupBy { it.vehicleId } }
 
     Scaffold(
         topBar = {
@@ -161,16 +168,32 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(v.name + if (v.archived == 1) " (Archived)" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text("${v.kind} • ${v.currency} • ${v.distanceUnit} • ${v.timezone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    listOfNotNull(v.make, v.model, v.modelYear?.toString(), v.plate).takeIf { it.isNotEmpty() }?.let {
+                                        Text(it.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                                 if (isActive) {
                                     StatusPill("Active", PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
                                 }
                             }
+                            val vTanks = tanksByVehicle[v.id].orEmpty()
+                            if (vTanks.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    vTanks.forEach { t ->
+                                        val econLbl = runCatching { EconomyUnit.valueOf(t.economyUnit).label }.getOrDefault(t.economyUnit)
+                                        AssistChip(
+                                            onClick = { editTank = t },
+                                            label = { Text("${t.name}: ${t.fuelFamily} • $econLbl", style = MaterialTheme.typography.labelSmall) },
+                                        )
+                                    }
+                                }
+                            }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (!isActive && v.archived == 0) {
                                     FilledTonalButton(onClick = { vm.selectVehicle(v.id) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Select") }
                                 }
+                                TextButton(onClick = { editVehicle = v }) { Text("Edit") }
                                 TextButton(onClick = { addTankForVehicle = v }) { Text("+ Tank") }
                                 TextButton(onClick = { vm.archiveVehicle(v, v.archived == 0) }) { Text(if (v.archived == 0) "Archive" else "Restore") }
                                 TextButton(
@@ -256,6 +279,91 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 Button(onClick = { vm.addSecondTank(v.id, tName, ff, cap.toDecimalOrNull(), null); addTankForVehicle = null }) { Text("Add Tank") }
             },
             dismissButton = { TextButton(onClick = { addTankForVehicle = null }) { Text("Cancel") } },
+        )
+    }
+
+    editVehicle?.let { v ->
+        var name by remember(v) { mutableStateOf(v.name) }
+        var kind by remember(v) { mutableStateOf(v.kind) }
+        var make by remember(v) { mutableStateOf(v.make ?: "") }
+        var model by remember(v) { mutableStateOf(v.model ?: "") }
+        var yearText by remember(v) { mutableStateOf(v.modelYear?.toString() ?: "") }
+        var plate by remember(v) { mutableStateOf(v.plate ?: "") }
+        var vin by remember(v) { mutableStateOf(v.vin ?: "") }
+        var insurance by remember(v) { mutableStateOf(v.insuranceRef ?: "") }
+        AlertDialog(
+            onDismissRequest = { editVehicle = null },
+            title = { Text("Edit Vehicle") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vehicle Name") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("CAR", "SCOOTER", "MOTORCYCLE").forEach { k ->
+                            FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = make, onValueChange = { make = it }, label = { Text("Make") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model") }, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = yearText, onValueChange = { yearText = it }, label = { Text("Year") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = plate, onValueChange = { plate = it }, label = { Text("Plate") }, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = vin, onValueChange = { vin = it }, label = { Text("VIN (optional)") })
+                    OutlinedTextField(value = insurance, onValueChange = { insurance = it }, label = { Text("Insurance Ref (optional)") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.updateVehicle(v, name, kind, make, model, yearText.toIntOrNull(), vin, plate, insurance)
+                    editVehicle = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editVehicle = null }) { Text("Cancel") } },
+        )
+    }
+
+    editTank?.let { t ->
+        val dim = runCatching { Dimension.valueOf(t.dimension) }.getOrDefault(Dimension.VOLUME)
+        val allowedQty = QuantityUnit.forDimension(dim)
+        val allowedEcon = EconomyUnit.forDimension(dim)
+        var tName by remember(t) { mutableStateOf(t.name) }
+        var dispUnit by remember(t) { mutableStateOf(runCatching { QuantityUnit.valueOf(t.displayUnit) }.getOrDefault(allowedQty.first())) }
+        var econUnit by remember(t) { mutableStateOf(runCatching { EconomyUnit.valueOf(t.economyUnit) }.getOrDefault(EconomyUnit.defaultFor(dim))) }
+        var cap by remember(t) { mutableStateOf(t.capacityDecimal ?: "") }
+        var res by remember(t) { mutableStateOf(t.reserveDecimal ?: "") }
+        AlertDialog(
+            onDismissRequest = { editTank = null },
+            title = { Text("Edit Tank (${t.fuelFamily})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(value = tName, onValueChange = { tName = it }, label = { Text("Tank Name") })
+                    Text("Quantity Unit", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        allowedQty.forEach { u ->
+                            FilterChip(selected = dispUnit == u, onClick = { dispUnit = u }, label = { Text(u.label) })
+                        }
+                    }
+                    Text("Economy Unit", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        allowedEcon.forEach { eu ->
+                            FilterChip(selected = econUnit == eu, onClick = { econUnit = eu }, label = { Text(eu.label) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = cap, onValueChange = { cap = it }, label = { Text("Capacity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = res, onValueChange = { res = it }, label = { Text("Reserve") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.updateTank(t, tName, dispUnit, econUnit, cap.toDecimalOrNull(), res.toDecimalOrNull())
+                    editTank = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editTank = null }) { Text("Cancel") } },
         )
     }
 
@@ -460,7 +568,8 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
             Box(Modifier.padding(pad).fillMaxSize().padding(16.dp)) { EmptyStateCard("No Active Vehicle", "Select a vehicle to view analytics.") }
             return@Scaffold
         }
-        val tank = state.tanks.firstOrNull()
+        var selectedTankId by remember(active.id, state.tanks) { mutableStateOf(state.tanks.firstOrNull()?.id) }
+        val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
         val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
         val fuelRecs = state.fuels.mapNotNull { f ->
             val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
@@ -472,15 +581,26 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
         }
         val byMonth = Analytics.byCurrencyMonth(fuelRecs, costRecs)[active.currency].orEmpty()
         val totals = Analytics.totals(byMonth)
-        val econPts = state.segments.filter { it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.mapIndexedNotNull { i, s ->
+        val econPts = state.segments.filter { (tank == null || it.tankId == tank.id) && it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.mapIndexedNotNull { i, s ->
             Economy.compute(s.distanceM, BigDecimal(s.consumedDecimal), econUnit)?.let { ChartPoint("#${i + 1}", it.toDouble()) }
         }
         val spendPts = byMonth.entries.map { (m, b) -> ChartPoint(m.toString(), b.gross.toDouble()) }
-        val pricePts = state.fuels.reversed().mapNotNull { f ->
+        val pricePts = state.fuels.filter { tank == null || it.tankId == tank.id }.reversed().mapNotNull { f ->
             f.unitPriceDecimal?.toDecimalOrNull()?.let { ChartPoint(f.localDatetime.take(10), it.toDouble()) }
         }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.tanks.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.tanks.forEach { t ->
+                        FilterChip(
+                            selected = t.id == tank?.id,
+                            onClick = { selectedTankId = t.id },
+                            label = { Text("${t.name} (${t.fuelFamily})") },
+                        )
+                    }
+                }
+            }
             PremiumCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
