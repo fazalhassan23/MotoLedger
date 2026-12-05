@@ -4,12 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.pvl.domain.csv.CsvParser
 import com.pvl.domain.gpx.GpxCodec
 import com.pvl.domain.gpx.GpxPoint
+import com.pvl.domain.report.ReportChartSeries
 import com.pvl.domain.report.ReportDocument
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -43,9 +46,13 @@ object PdfReportRenderer {
 
     private fun renderWithAndroidPdfDocument(doc: ReportDocument, output: OutputStream) {
         val pdf = PdfDocument()
-        val titlePaint = Paint().apply {
-            color = Color.BLACK; textSize = 16f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
+        val bannerPaint = Paint().apply { color = Color.rgb(15, 76, 92); style = Paint.Style.FILL; isAntiAlias = true }
+        val bannerTitlePaint = Paint().apply {
+            color = Color.WHITE; textSize = 15.5f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
         }
+        val bannerSubPaint = Paint().apply { color = Color.rgb(214, 232, 238); textSize = 9f; isAntiAlias = true }
+        val cardFillPaint = Paint().apply { color = Color.rgb(246, 249, 251); style = Paint.Style.FILL; isAntiAlias = true }
+        val zebraPaint = Paint().apply { color = Color.rgb(244, 247, 250); style = Paint.Style.FILL }
         val headingPaint = Paint().apply {
             color = Color.rgb(15, 76, 92); textSize = 12f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
         }
@@ -53,15 +60,26 @@ object PdfReportRenderer {
             color = Color.BLACK; textSize = 9.5f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
         }
         val bodyPaint = Paint().apply { color = Color.DKGRAY; textSize = 9f; isAntiAlias = true }
-        val linePaint = Paint().apply { color = Color.LTGRAY; strokeWidth = 0.75f }
+        val smallLabelPaint = Paint().apply { color = Color.rgb(90, 102, 114); textSize = 7.5f; isAntiAlias = true }
+        val linePaint = Paint().apply { color = Color.rgb(212, 220, 228); strokeWidth = 0.75f }
+        val barPaint = Paint().apply { color = Color.rgb(15, 76, 92); style = Paint.Style.FILL; isAntiAlias = true }
+        val chartLinePaint = Paint().apply {
+            color = Color.rgb(16, 124, 92); strokeWidth = 2f; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; isAntiAlias = true
+        }
+        val dotPaint = Paint().apply { color = Color.rgb(16, 124, 92); style = Paint.Style.FILL; isAntiAlias = true }
 
         var pageNum = 1
         var page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
         var canvas = page.canvas
-        var y = MARGIN + 16f
+        var y = MARGIN
+
+        fun drawFooter() {
+            canvas.drawText("Personal Vehicle Ledger • Verified Offline Dossier", MARGIN, PAGE_HEIGHT - 18f, smallLabelPaint)
+            canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 42f, PAGE_HEIGHT - 18f, smallLabelPaint)
+        }
 
         fun newPage() {
-            canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 45f, PAGE_HEIGHT - 18f, bodyPaint)
+            drawFooter()
             pdf.finishPage(page)
             pageNum++
             page = pdf.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNum).create())
@@ -70,14 +88,17 @@ object PdfReportRenderer {
         }
 
         fun ensureSpace(need: Float, onNewPage: (() -> Unit)? = null) {
-            if (y + need > PAGE_HEIGHT - MARGIN - 24f) {
+            if (y + need > PAGE_HEIGHT - MARGIN - 26f) {
                 newPage()
                 onNewPage?.invoke()
             }
         }
 
-        fun drawRow(cells: List<String>, paint: Paint) {
+        fun drawRow(cells: List<String>, paint: Paint, shaded: Boolean = false) {
             if (cells.isEmpty()) return
+            if (shaded) {
+                canvas.drawRect(MARGIN, y - 10f, PAGE_WIDTH - MARGIN, y + 3.5f, zebraPaint)
+            }
             val colW = CONTENT_WIDTH / cells.size
             cells.forEachIndexed { i, text ->
                 val maxChars = ((colW - 6f) / 5.2f).toInt().coerceAtLeast(4)
@@ -87,8 +108,70 @@ object PdfReportRenderer {
             y += 14f
         }
 
-        canvas.drawText(doc.title, MARGIN, y, titlePaint)
-        y += 20f
+        fun drawChartCard(chart: ReportChartSeries) {
+            if (chart.points.isEmpty()) return
+            ensureSpace(158f)
+            val cardRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 142f)
+            canvas.drawRoundRect(cardRect, 8f, 8f, cardFillPaint)
+            canvas.drawText("${chart.title} (${chart.unit})", MARGIN + 10f, y + 16f, headerRowPaint)
+
+            val vals = chart.points.map { it.second }
+            val minV = vals.minOrNull() ?: 0.0
+            val maxV = vals.maxOrNull() ?: 1.0
+            val span = (maxV - minV).let { if (it < 1e-6) 1.0 else it }
+            val stats = "Min ${"%.1f".format(minV)} • Max ${"%.1f".format(maxV)} • Latest ${"%.1f".format(vals.last())}"
+            canvas.drawText(stats, MARGIN + 10f, y + 28f, smallLabelPaint)
+
+            val plotLeft = MARGIN + 38f
+            val plotRight = PAGE_WIDTH - MARGIN - 14f
+            val plotTop = y + 38f
+            val plotBottom = y + 122f
+            val plotW = (plotRight - plotLeft).coerceAtLeast(40f)
+            val plotH = (plotBottom - plotTop).coerceAtLeast(30f)
+
+            for (step in 0..2) {
+                val frac = step / 2f
+                val gy = plotBottom - frac * plotH
+                canvas.drawLine(plotLeft, gy, plotRight, gy, linePaint)
+                val labelV = if (chart.isBar) (maxV.coerceAtLeast(1.0) * frac) else (minV + span * frac)
+                canvas.drawText("%.0f".format(labelV), MARGIN + 8f, gy + 3f, smallLabelPaint)
+            }
+
+            if (chart.isBar) {
+                val ceiling = maxV.coerceAtLeast(1.0)
+                val slotW = plotW / chart.points.size.coerceAtLeast(1)
+                val barW = (slotW * 0.6f).coerceIn(4f, 24f)
+                chart.points.forEachIndexed { idx, (_, v) ->
+                    val bh = ((v.coerceAtLeast(0.0) / ceiling) * plotH).toFloat()
+                    val bx = plotLeft + idx * slotW + (slotW - barW) / 2f
+                    canvas.drawRect(bx, plotBottom - bh, bx + barW, plotBottom, barPaint)
+                }
+            } else {
+                val path = Path()
+                chart.points.forEachIndexed { idx, (_, v) ->
+                    val px = if (chart.points.size <= 1) plotLeft + plotW / 2f
+                    else plotLeft + (idx.toFloat() / (chart.points.size - 1)) * plotW
+                    val py = plotBottom - (((v - minV) / span) * plotH).toFloat()
+                    if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                    canvas.drawCircle(px, py, 2.2f, dotPaint)
+                }
+                canvas.drawPath(path, chartLinePaint)
+            }
+            canvas.drawText(chart.points.first().first, plotLeft, y + 135f, smallLabelPaint)
+            if (chart.points.size > 1) {
+                val lastLbl = chart.points.last().first
+                canvas.drawText(lastLbl, (plotRight - lastLbl.length * 4.2f).coerceAtLeast(plotLeft + 40f), y + 135f, smallLabelPaint)
+            }
+            y += 152f
+        }
+
+        // Page 1 Branded Header Banner
+        val bannerRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 52f)
+        canvas.drawRoundRect(bannerRect, 10f, 10f, bannerPaint)
+        canvas.drawText(doc.title, MARGIN + 14f, y + 24f, bannerTitlePaint)
+        canvas.drawText("Personal Vehicle Ledger • Verified Offline Dossier", MARGIN + 14f, y + 40f, bannerSubPaint)
+        y += 64f
+
         doc.metadata.forEach { (k, v) ->
             ensureSpace(14f)
             canvas.drawText("$k: $v", MARGIN, y, bodyPaint)
@@ -96,12 +179,13 @@ object PdfReportRenderer {
         }
         y += 6f
         canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, linePaint)
-        y += 16f
+        y += 14f
 
         if (doc.isEmpty) {
             canvas.drawText("No records available for the selected filters.", MARGIN, y, bodyPaint)
             y += 16f
         } else {
+            doc.charts.forEach { ch -> drawChartCard(ch) }
             for (sec in doc.sections) {
                 ensureSpace(34f)
                 canvas.drawText(sec.title, MARGIN, y, headingPaint)
@@ -113,18 +197,18 @@ object PdfReportRenderer {
                 }
                 if (sec.headers.isNotEmpty()) {
                     fun drawTableHeader() {
-                        drawRow(sec.headers, headerRowPaint)
+                        drawRow(sec.headers, headerRowPaint, shaded = false)
                         canvas.drawLine(MARGIN, y - 10f, PAGE_WIDTH - MARGIN, y - 10f, linePaint)
                     }
                     ensureSpace(28f)
                     drawTableHeader()
-                    for (row in sec.rows) {
+                    sec.rows.forEachIndexed { idx, row ->
                         ensureSpace(16f) {
                             canvas.drawText("${sec.title} (cont.)", MARGIN, y, headingPaint)
                             y += 15f
                             drawTableHeader()
                         }
-                        drawRow(row, bodyPaint)
+                        drawRow(row, bodyPaint, shaded = idx % 2 == 1)
                     }
                 }
                 y += 10f
@@ -137,7 +221,7 @@ object PdfReportRenderer {
             y += 14f
         }
 
-        canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 45f, PAGE_HEIGHT - 18f, bodyPaint)
+        drawFooter()
         pdf.finishPage(page)
         pdf.writeTo(output)
         pdf.close()
@@ -151,6 +235,10 @@ object PdfReportRenderer {
         if (doc.isEmpty) {
             lines += false to "No records available for the selected filters."
         } else {
+            doc.charts.forEach { ch ->
+                val summary = ch.points.joinToString(", ") { "${it.first}:${"%.1f".format(it.second)}" }.take(70)
+                lines += true to "[Chart] ${ch.title} (${ch.unit}): $summary"
+            }
             for (sec in doc.sections) {
                 lines += true to sec.title
                 sec.summaryPairs.forEach { (k, v) -> lines += false to "  $k: $v" }
