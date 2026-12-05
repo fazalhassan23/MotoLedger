@@ -7,6 +7,7 @@ import com.pvl.domain.MC
 import com.pvl.domain.QuantityUnit
 import java.io.Reader
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -75,6 +76,50 @@ data class StagedCost(
 data class StagedStation(val sourceKey: String, val name: String, val latitude: Double?, val longitude: Double?, val stationId: String?, val description: String?, val countryCode: String?)
 data class StagedPicture(val sourceKey: String, val filename: String, val note: String?, val typeCode: String?, val targetKind: String?, val targetSourceKey: String?, val unresolvedReason: String?)
 data class StagedTripCategory(val sourceKey: String, val sourceId: String, val name: String)
+data class StagedTrip(
+    val sourceKey: String,
+    val recordNo: Int,
+    val title: String?,
+    val startLabel: String?,
+    val endLabel: String?,
+    val startLat: Double?,
+    val startLon: Double?,
+    val endLat: Double?,
+    val endLon: Double?,
+    val startDateTime: LocalDateTime,
+    val startPrecision: TimePrecision,
+    val endDateTime: LocalDateTime?,
+    val endPrecision: TimePrecision?,
+    val startOdoRaw: BigDecimal?,
+    val endOdoRaw: BigDecimal?,
+    val distanceM: Long?,
+    val durationMs: Long?,
+    val avgSpeedMps: Double?,
+    val topSpeedMps: Double?,
+    val tripCost: BigDecimal?,
+    val tripCostPerKm: BigDecimal?,
+    val categorySourceId: String?,
+    val notes: String?,
+    val routeFileId: String?,
+    val contentHash: String,
+)
+
+/** Standard Fuelio FuelType integer code fallback without hardcoding brand strings. */
+object FuelioFuelCodes {
+    fun familyForCode(code: String?): FuelFamily? {
+        val n = code?.trim()?.toIntOrNull() ?: return null
+        return when (n) {
+            in 100..199 -> FuelFamily.PETROL
+            in 200..299 -> FuelFamily.DIESEL
+            in 300..399 -> FuelFamily.LPG
+            in 400..499 -> FuelFamily.CNG
+            in 500..599 -> FuelFamily.ELECTRIC
+            in 600..699 -> FuelFamily.ETHANOL
+            in 700..799 -> FuelFamily.HYDROGEN
+            else -> null
+        }
+    }
+}
 
 data class SourceTotals(
     val fuelRows: Int,
@@ -106,6 +151,7 @@ data class FuelioFile(
     val distinctFuelCodes: Set<String>,
     val distinctFullCodes: Set<String>,
     val totals: SourceTotals,
+    val trips: List<StagedTrip> = emptyList(),
 )
 
 /** Parsing helpers that never silently coerce. */
@@ -172,7 +218,7 @@ object SourceValues {
  * one [RowOutcome]. Nothing is written anywhere; commit happens in the data layer after preview.
  */
 class FuelioMapper(private val options: MappingOptions) {
-    private val knownSections = setOf("vehicle", "log", "costcategories", "costs", "favstations", "pictures", "category")
+    private val knownSections = setOf("vehicle", "log", "costcategories", "costs", "favstations", "pictures", "category", "triplog")
     private val knownLog = setOf("data", "date", "odo", "fuel", "full", "price", "volumeprice", "notes", "missed", "tanknumber", "fueltype",
         "uniqueid", "guid", "lastupdated", "latitude", "longitude", "city", "stationid", "excludedistance", "tankcalc", "weather",
         "km/l", "l/100km", "mpg", "mpg (us)", "mpg (uk)", "km/kg", "kg/100km", "km/kwh", "kwh/100km", "km/m3", "m3/100km", "mi/l")
@@ -240,7 +286,9 @@ class FuelioMapper(private val options: MappingOptions) {
                 if (kind == FillKind.UNKNOWN) warnings += "FULL_CODE_UNMAPPED:${fullRaw ?: "blank"}"
                 val fuelCode = r.get("fueltype")?.trim()?.ifEmpty { null }
                 fuelCode?.let { fuelCodes += it }
-                val family = fuelCode?.let { options.fuelCodeMap[it] } ?: vehicle?.tanks?.firstOrNull { it.slot == tankSlot }?.family ?: options.defaultFuelFamily
+                val family = fuelCode?.let { options.fuelCodeMap[it] ?: FuelioFuelCodes.familyForCode(it) }
+                    ?: vehicle?.tanks?.firstOrNull { it.slot == tankSlot }?.family
+                    ?: options.defaultFuelFamily
                 if (fuelCode != null && fuelCode !in options.fuelCodeMap) warnings += "FUEL_CODE_UNCONFIRMED:$fuelCode"
                 val paidV = (paid as? SourceValues.Parsed.Value)?.v
                 val vpV = (vp as? SourceValues.Parsed.Value)?.v
@@ -306,7 +354,9 @@ class FuelioMapper(private val options: MappingOptions) {
                 if (amount != null && amount.signum() == 0) warnings += "ZERO_AMOUNT"
                 if (amount == null) warnings += "AMOUNT_UNKNOWN"
                 val isTemplate = r.get("istemplate")?.trim() == "1"
-                val remindDate = (SourceValues.dateTime(r.get("reminddate"), dateFormat) as? SourceValues.Parsed.Value)?.v?.first?.toLocalDate()
+                val rawRemindDate = (SourceValues.dateTime(r.get("reminddate"), dateFormat) as? SourceValues.Parsed.Value)?.v?.first?.toLocalDate()
+                // Fuelio stores 2011-01-01 as an unset reminder date sentinel on regular cost rows.
+                val remindDate = rawRemindDate?.takeUnless { it == LocalDate.of(2011, 1, 1) }
                 listOf("flag", "idr", "read").forEach { f -> r.get(f)?.trim()?.ifEmpty { null }?.let { warnings += "LEGACY_FIELD_PRESERVED:$f=$it" } }
                 val guid = r.get("guid")?.trim().orEmpty()
                 val uid = r.get("uniqueid")?.trim().orEmpty().ifEmpty { null }
@@ -365,6 +415,96 @@ class FuelioMapper(private val options: MappingOptions) {
             }
         }
 
+        val trips = mutableListOf<StagedTrip>()
+        byName["triplog"].orEmpty().forEach { s ->
+            val tripDistUnit = options.distanceUnitOverride ?: vehicle?.distanceUnit ?: DistanceUnit.KM
+            s.rows.forEach { r ->
+                val warnings = mutableListOf<String>()
+                val startDt = SourceValues.dateTime(r.get("startdate"), dateFormat)
+                val endDt = SourceValues.dateTime(r.get("enddate"), dateFormat)
+                val errors = listOfNotNull(
+                    (startDt as? SourceValues.Parsed.Bad)?.let { "startdate:${it.reason}" } ?: if (startDt is SourceValues.Parsed.Blank) "startdate:MISSING" else null,
+                )
+                if (errors.isNotEmpty()) { outcome(s, r, RowStatus.INVALID, errors.joinToString(";"), "TRIP", null); return@forEach }
+                if (endDt is SourceValues.Parsed.Bad) warnings += "END_DATE_BAD:${endDt.reason}"
+
+                val (startLdt, startPrec) = (startDt as SourceValues.Parsed.Value).v
+                val endPair = (endDt as? SourceValues.Parsed.Value)?.v
+
+                val startOdoRaw = (SourceValues.decimal(r.get("startodo"), options.decimalComma) as? SourceValues.Parsed.Value)?.v?.takeIf { it.signum() > 0 }
+                val endOdoRaw = (SourceValues.decimal(r.get("endodo"), options.decimalComma) as? SourceValues.Parsed.Value)?.v?.takeIf { it.signum() > 0 }
+
+                val distRaw = SourceValues.decimal(r.get("tripdist"), options.decimalComma)
+                val distanceM: Long? = when {
+                    distRaw is SourceValues.Parsed.Value && distRaw.v.signum() >= 0 ->
+                        distRaw.v.setScale(0, RoundingMode.HALF_EVEN).longValueExact()
+                    startOdoRaw != null && endOdoRaw != null && endOdoRaw >= startOdoRaw ->
+                        tripDistUnit.toMetres(endOdoRaw.subtract(startOdoRaw))
+                    else -> null
+                }
+
+                val durRaw = SourceValues.decimal(r.get("tripduration"), options.decimalComma)
+                val durationMs = (durRaw as? SourceValues.Parsed.Value)?.v?.takeIf { it.signum() >= 0 }
+                    ?.multiply(BigDecimal(1000))?.setScale(0, RoundingMode.HALF_EVEN)?.longValueExact()
+
+                val startGeo = geoPair(
+                    (SourceValues.decimal(r.get("startlat"), options.decimalComma) as? SourceValues.Parsed.Value)?.v,
+                    (SourceValues.decimal(r.get("startlong"), options.decimalComma) as? SourceValues.Parsed.Value)?.v,
+                    warnings,
+                )
+                val endGeo = geoPair(
+                    (SourceValues.decimal(r.get("endlat"), options.decimalComma) as? SourceValues.Parsed.Value)?.v,
+                    (SourceValues.decimal(r.get("endlong"), options.decimalComma) as? SourceValues.Parsed.Value)?.v,
+                    warnings,
+                )
+
+                val avgSpeed = (SourceValues.decimal(r.get("tripavgspeed"), options.decimalComma) as? SourceValues.Parsed.Value)?.v?.toDouble()
+                val topSpeed = (SourceValues.decimal(r.get("triptopspeed"), options.decimalComma) as? SourceValues.Parsed.Value)?.v?.toDouble()
+                val tripCost = (SourceValues.decimal(r.get("tripcost"), options.decimalComma) as? SourceValues.Parsed.Value)?.v?.takeIf { it.signum() >= 0 }
+                val tripCostKm = (SourceValues.decimal(r.get("tripcostkm"), options.decimalComma) as? SourceValues.Parsed.Value)?.v?.takeIf { it.signum() >= 0 }
+                val routeFileId = r.get("triplogfile")?.trim()?.ifEmpty { null }?.takeIf { it != "0" }
+                val catSourceId = r.get("tripcategory")?.trim()?.ifEmpty { null }?.takeIf { it != "0" }
+                val title = r.get("title")?.trim()?.ifEmpty { null }
+                val notes = r.get("tripnote")?.trim()?.ifEmpty { null }
+                val guid = r.get("guid")?.trim().orEmpty()
+
+                val hash = SourceValues.sha256(
+                    listOf(startLdt, endPair?.first, distanceM, durationMs, r.get("startname"), r.get("endname"), title, routeFileId, tripCost).joinToString("|")
+                )
+                val key = if (guid.isNotEmpty()) "trip:guid:$guid" else "trip:$vKey:fp:$hash"
+                if (!seenKeys.add(key)) { outcome(s, r, RowStatus.CONFLICT, "DUPLICATE_SOURCE_ID_IN_FILE", "TRIP", key); return@forEach }
+
+                trips += StagedTrip(
+                    sourceKey = key,
+                    recordNo = r.recordNo,
+                    title = title,
+                    startLabel = r.get("startname")?.trim()?.ifEmpty { null },
+                    endLabel = r.get("endname")?.trim()?.ifEmpty { null },
+                    startLat = startGeo?.first,
+                    startLon = startGeo?.second,
+                    endLat = endGeo?.first,
+                    endLon = endGeo?.second,
+                    startDateTime = startLdt,
+                    startPrecision = startPrec,
+                    endDateTime = endPair?.first,
+                    endPrecision = endPair?.second,
+                    startOdoRaw = startOdoRaw,
+                    endOdoRaw = endOdoRaw,
+                    distanceM = distanceM,
+                    durationMs = durationMs,
+                    avgSpeedMps = avgSpeed,
+                    topSpeedMps = topSpeed,
+                    tripCost = tripCost,
+                    tripCostPerKm = tripCostKm,
+                    categorySourceId = catSourceId,
+                    notes = notes,
+                    routeFileId = routeFileId,
+                    contentHash = hash,
+                )
+                outcome(s, r, RowStatus.READY, null, "TRIP", key, warnings)
+            }
+        }
+
         val qtyByUnit = fuels.groupBy { it.quantityUnit }.mapValues { (_, l) -> l.fold(BigDecimal.ZERO) { a, f -> a.add(f.quantity) } }
         val actualCosts = costs.filter { !it.isTemplate }
         val totals = SourceTotals(
@@ -376,7 +516,7 @@ class FuelioMapper(private val options: MappingOptions) {
             templateAmount = costs.filter { it.isTemplate }.mapNotNull { it.amount }.fold(BigDecimal.ZERO, BigDecimal::add),
             odoMin = fuels.minOfOrNull { it.odoRaw }, odoMax = fuels.maxOfOrNull { it.odoRaw },
         )
-        return FuelioFile(member, vehicle, fuels, categories, costs, stations, pictures, tripCats, outcomes, sections.map { it.name }, fuelCodes, fullCodes, totals)
+        return FuelioFile(member, vehicle, fuels, categories, costs, stations, pictures, tripCats, outcomes, sections.map { it.name }, fuelCodes, fullCodes, totals, trips)
     }
 
     private fun geoPair(lat: BigDecimal?, lon: BigDecimal?, warnings: MutableList<String>): Pair<Double, Double>? {
@@ -416,7 +556,7 @@ class FuelioMapper(private val options: MappingOptions) {
                     val capRaw = r.get("tank${slot}capacity")?.trim()?.ifEmpty { null }
                     val cap = (SourceValues.decimal(capRaw, options.decimalComma) as? SourceValues.Parsed.Value)?.v?.takeIf { it.signum() > 0 }
                     val unit = if (slot == 2) SourceValues.quantityUnitFromText(r.get("fuelunittank2")) ?: when (r.get("fuelunittank2")?.trim()) { "0" -> QuantityUnit.L; "1" -> QuantityUnit.US_GAL; null, "" -> qty; else -> { warnings += "TANK2_UNIT_UNMAPPED"; qty } } else qty
-                    val fam = code?.let { options.fuelCodeMap[it] } ?: options.defaultFuelFamily
+                    val fam = code?.let { options.fuelCodeMap[it] ?: FuelioFuelCodes.familyForCode(it) } ?: options.defaultFuelFamily
                     StagedTank(slot, code, fam, cap, unit, capRaw)
                 }
                 val guid = r.get("guid")?.trim().orEmpty()
