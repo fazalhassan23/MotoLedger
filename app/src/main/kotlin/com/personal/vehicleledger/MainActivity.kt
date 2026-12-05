@@ -1,0 +1,90 @@
+package com.personal.vehicleledger
+
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.navigation.AppNavHost
+import com.personal.vehicleledger.ui.theme.VehicleLedgerTheme
+import java.util.Locale
+
+class MainActivity : FragmentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val deepLink = intent?.data?.toString()
+
+        setContent {
+            val prefs by vm.prefsFlow.collectAsState()
+            var unlocked by remember { mutableStateOf(!prefs.biometricLock) }
+
+            LaunchedEffect(prefs.biometricLock) {
+                if (!prefs.biometricLock) unlocked = true
+            }
+
+            // Apply chosen locale (en / bn)
+            val locale = Locale(prefs.localeTag)
+            val cfg = Configuration(resources.configuration).apply { setLocale(locale) }
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(cfg, resources.displayMetrics)
+
+            VehicleLedgerTheme(themeMode = prefs.themeMode, dynamicColor = prefs.dynamicColors) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    if (prefs.biometricLock && !unlocked) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text("Personal Vehicle Ledger Locked", style = MaterialTheme.typography.headlineSmall)
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = { promptBiometric { unlocked = true } }) {
+                                Text("Unlock")
+                            }
+                        }
+                    } else {
+                        AppNavHost(vm, deepLink)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun promptBiometric(onSuccess: () -> Unit) {
+        val manager = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            onSuccess()
+            return
+        }
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Personal Vehicle Ledger")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(info)
+    }
+}

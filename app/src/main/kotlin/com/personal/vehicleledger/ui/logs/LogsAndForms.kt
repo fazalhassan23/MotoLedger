@@ -1,0 +1,688 @@
+package com.personal.vehicleledger.ui.logs
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.data.SaveCostCommand
+import com.personal.vehicleledger.data.SaveFuelCommand
+import com.personal.vehicleledger.data.db.CostEntryEntity
+import com.personal.vehicleledger.data.db.FuelEntryEntity
+import com.personal.vehicleledger.data.db.WeatherObservationEntity
+import com.personal.vehicleledger.providers.OcrScanResult
+import com.personal.vehicleledger.providers.ProviderResult
+import com.personal.vehicleledger.ui.MainUiState
+import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.components.ConfirmDialog
+import com.personal.vehicleledger.ui.components.EmptyStateCard
+import com.personal.vehicleledger.ui.components.formatDistance
+import com.personal.vehicleledger.ui.components.formatMoney
+import com.pvl.domain.*
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.UUID
+
+@Composable
+fun LogsScreen(
+    state: MainUiState,
+    onAddFuel: () -> Unit,
+    onEditFuel: (String) -> Unit,
+    onDeleteFuel: (String) -> Unit,
+    onAddCost: () -> Unit,
+    onEditCost: (String) -> Unit,
+    onDeleteCost: (String) -> Unit,
+) {
+    var tab by remember { mutableIntStateOf(0) } // 0=Fuel, 1=Costs, 2=Timeline
+    var query by remember { mutableStateOf("") }
+    var deleteFuelId by remember { mutableStateOf<String?>(null) }
+    var deleteCostId by remember { mutableStateOf<String?>(null) }
+    val active = state.activeVehicle
+
+    if (active == null) {
+        Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+            EmptyStateCard("No Active Vehicle", "Select or create a vehicle in Garage to view logs.")
+        }
+        return
+    }
+
+    val odoById = remember(state.odoObservations) { state.odoObservations.associateBy { it.id } }
+    val segByEndId = remember(state.segments) { state.segments.associateBy { it.endFuelId } }
+    val tankById = remember(state.tanks) { state.tanks.associateBy { it.id } }
+    val catById = remember(state.costCategories) { state.costCategories.associateBy { it.id } }
+    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+
+    val filteredFuels = remember(state.fuels, query) {
+        if (query.isBlank()) state.fuels
+        else state.fuels.filter {
+            (it.notes ?: "").contains(query, ignoreCase = true) ||
+                (it.city ?: "").contains(query, ignoreCase = true) ||
+                (it.stationLabel ?: "").contains(query, ignoreCase = true) ||
+                it.fuelType.contains(query, ignoreCase = true)
+        }
+    }
+
+    val filteredCosts = remember(state.costs, query) {
+        if (query.isBlank()) state.costs
+        else state.costs.filter {
+            it.title.contains(query, ignoreCase = true) ||
+                (it.notes ?: "").contains(query, ignoreCase = true) ||
+                (it.vendor ?: "").contains(query, ignoreCase = true)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Fuel (${filteredFuels.size})") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Costs (${filteredCosts.size})") })
+            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Timeline") })
+        }
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search notes, station, title…") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+
+        Box(modifier = Modifier.weight(1f)) {
+            when (tab) {
+                0 -> {
+                    if (filteredFuels.isEmpty()) {
+                        Box(Modifier.fillMaxSize().padding(16.dp)) {
+                            EmptyStateCard("No Fuel Entries", "Log your first fill-up offline.", "+ Add Fuel", onAddFuel)
+                        }
+                    } else {
+                        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredFuels, key = { it.id }) { f ->
+                                val odo = odoById[f.odoId]
+                                val seg = segByEndId[f.id]
+                                val tank = tankById[f.tankId]
+                                val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+                                val econ = if (seg != null && seg.quality != SegmentQuality.INVALID.name && seg.consumedDecimal != null) {
+                                    Economy.compute(seg.distanceM, BigDecimal(seg.consumedDecimal), econUnit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain()
+                                } else null
+
+                                OutlinedCard(modifier = Modifier.fillMaxWidth().clickable { onEditFuel(f.id) }) {
+                                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                "${f.localDatetime.take(16).replace('T', ' ')} • ${f.fillKind}" + if (f.missedPrevious == 1) " (Missed)" else "",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text("${f.originalQuantity} ${f.originalUnit} ${f.fuelType}", fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                "Odo: ${odo?.let { formatDistance(it.logicalM, distUnit) } ?: "-"}" +
+                                                    (econ?.let { " • $it ${econUnit.label}" } ?: ""),
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                            if (!f.stationLabel.isNullOrBlank() || !f.notes.isNullOrBlank()) {
+                                                Text(listOfNotNull(f.stationLabel, f.notes).joinToString(" — "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                            }
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(formatMoney(f.paidDecimal, f.currency, state.prefs.privacyMode), fontWeight = FontWeight.Bold)
+                                            IconButton(onClick = { deleteFuelId = f.id }) {
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete fuel entry")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    if (filteredCosts.isEmpty()) {
+                        Box(Modifier.fillMaxSize().padding(16.dp)) {
+                            EmptyStateCard("No Cost Entries", "Track maintenance, insurance, tolls, or vehicle income.", "+ Add Cost", onAddCost)
+                        }
+                    } else {
+                        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredCosts, key = { it.id }) { c ->
+                                val catName = catById[c.categoryId]?.name ?: "Other"
+                                OutlinedCard(modifier = Modifier.fillMaxWidth().clickable { onEditCost(c.id) }) {
+                                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("${c.localDatetime.take(10)} • $catName • ${c.direction}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                                            Text(c.title, fontWeight = FontWeight.SemiBold)
+                                            c.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            val prefix = if (c.direction == "INCOME") "+" else ""
+                                            Text(prefix + formatMoney(c.amountDecimal, c.currency, state.prefs.privacyMode), fontWeight = FontWeight.Bold)
+                                            IconButton(onClick = { deleteCostId = c.id }) {
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete cost entry")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val timeline = (filteredFuels.map { Triple(it.localDatetime, "FUEL: ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode)) } +
+                        filteredCosts.map { Triple(it.localDatetime, "${it.direction}: ${it.title}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode)) } +
+                        state.trips.map { Triple(it.startLocal, "TRIP: ${it.startLabel ?: "Recorded"}", it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-") })
+                        .sortedByDescending { it.first }
+                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(timeline) { (dt, title, right) ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(dt.take(16).replace('T', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(title, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Text(right, fontWeight = FontWeight.SemiBold)
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+
+            FloatingActionButton(
+                onClick = { if (tab == 1) onAddCost() else onAddFuel() },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Add entry")
+            }
+        }
+    }
+
+    deleteFuelId?.let { id ->
+        ConfirmDialog(
+            title = "Delete Fuel Record?",
+            body = "Deleting this fill-up will recalculate adjacent fuel consumption intervals.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = { onDeleteFuel(id); deleteFuelId = null },
+            onDismiss = { deleteFuelId = null },
+        )
+    }
+    deleteCostId?.let { id ->
+        ConfirmDialog(
+            title = "Delete Cost Record?",
+            body = "This record will be removed from spending analytics.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = { onDeleteCost(id); deleteCostId = null },
+            onDismiss = { deleteCostId = null },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FuelFormScreen(
+    vm: MainViewModel,
+    state: MainUiState,
+    editFuelId: String?,
+    onDone: () -> Unit,
+) {
+    val active = state.activeVehicle ?: return
+    val existing = remember(editFuelId, state.fuels) { state.fuels.firstOrNull { it.id == editFuelId } }
+    val existingOdo = remember(existing, state.odoObservations) { existing?.let { f -> state.odoObservations.firstOrNull { it.id == f.odoId } } }
+    val scope = rememberCoroutineScope()
+
+    var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
+    var fuelFamily by remember(existing) { mutableStateOf(existing?.let { runCatching { FuelFamily.valueOf(it.fuelType) }.getOrNull() } ?: FuelFamily.PETROL) }
+    var odoText by remember(existingOdo) { mutableStateOf(existingOdo?.rawDecimal ?: "") }
+    var qtyText by remember(existing) { mutableStateOf(existing?.originalQuantity ?: "") }
+    var unitPriceText by remember(existing) { mutableStateOf(existing?.unitPriceDecimal ?: "") }
+    var paidText by remember(existing) { mutableStateOf(existing?.paidDecimal ?: "") }
+    var discountText by remember(existing) { mutableStateOf(existing?.discountInputDecimal ?: "") }
+    var fillKind by remember(existing) { mutableStateOf(existing?.let { runCatching { FillKind.valueOf(it.fillKind) }.getOrNull() } ?: FillKind.FULL) }
+    var missedPrevious by remember(existing) { mutableStateOf(existing?.missedPrevious == 1) }
+    var excludedKmText by remember(existing) { mutableStateOf(existing?.let { if (it.excludedDistanceM > 0) (it.excludedDistanceM / 1000.0).toString() else "" } ?: "") }
+    var beforePctText by remember { mutableStateOf("") }
+    var afterPctText by remember { mutableStateOf("") }
+    var stationText by remember(existing) { mutableStateOf(existing?.stationLabel ?: "") }
+    var cityText by remember(existing) { mutableStateOf(existing?.city ?: "") }
+    var notesText by remember(existing) { mutableStateOf(existing?.notes ?: "") }
+    var weatherText by remember { mutableStateOf("") }
+    var weatherId by remember(existing) { mutableStateOf(existing?.weatherId) }
+    var attachUri by remember { mutableStateOf<Uri?>(null) }
+    var ocrResult by remember { mutableStateOf<OcrScanResult?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var needResetConfirm by remember { mutableStateOf<String?>(null) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    val hasEdits = odoText.isNotEmpty() || qtyText.isNotEmpty() || paidText.isNotEmpty()
+    BackHandler(enabled = hasEdits) { showDiscardDialog = true }
+
+    val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            attachUri = uri
+            scope.launch { ocrResult = vm.scanReceipt(uri) }
+        }
+    }
+
+    val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
+    val qtyUnit = tank?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
+    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+
+    val priceResolution = remember(qtyText, unitPriceText, paidText, discountText) {
+        PriceMath.resolve(
+            quantity = qtyText.toDecimalOrNull(),
+            unitPrice = unitPriceText.toDecimalOrNull(),
+            paid = paidText.toDecimalOrNull(),
+            currency = active.currency,
+            discount = discountText.toDecimalOrNull(),
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (existing == null) "Add Fuel" else "Edit Fuel") },
+                navigationIcon = {
+                    IconButton(onClick = { if (hasEdits) showDiscardDialog = true else onDone() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { receiptPicker.launch("image/*") }) {
+                        Icon(Icons.Default.DocumentScanner, contentDescription = "Scan receipt")
+                    }
+                },
+            )
+        }
+    ) { pad ->
+        Column(
+            modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (errorMsg != null) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Text(errorMsg!!, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
+
+            if (state.tanks.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.tanks.forEach { t ->
+                        FilterChip(selected = t.id == selectedTankId, onClick = { selectedTankId = t.id }, label = { Text(t.name) })
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = odoText,
+                onValueChange = { odoText = it },
+                label = { Text("Odometer (${distUnit.label})") },
+                supportingText = state.latestOdoM?.let { { Text("Latest: ${formatDistance(it, distUnit)}") } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = qtyText,
+                    onValueChange = { qtyText = it },
+                    label = { Text("Quantity (${qtyUnit.label})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = unitPriceText,
+                    onValueChange = { unitPriceText = it },
+                    label = { Text("Unit Price (${active.currency})") },
+                    placeholder = priceResolution.unitPrice?.let { { Text(it.plain()) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = paidText,
+                    onValueChange = { paidText = it },
+                    label = { Text("Total Paid (${active.currency})") },
+                    placeholder = priceResolution.paid?.let { { Text(it.plain()) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = discountText,
+                    onValueChange = { discountText = it },
+                    label = { Text("Discount (${active.currency})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (priceResolution.conflict) {
+                Text(
+                    "Note: Quantity × Unit Price differs from Total Paid by ${priceResolution.conflictDelta?.abs()?.plain()}. Entered values will be preserved.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Text("Fill Type", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(FillKind.FULL, FillKind.PARTIAL, FillKind.VIRTUAL).forEach { k ->
+                    FilterChip(selected = fillKind == k, onClick = { fillKind = k }, label = { Text(k.name) })
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = missedPrevious, onCheckedChange = { missedPrevious = it })
+                Text("Missed previous fill-up (break interval)")
+            }
+
+            if (fillKind == FillKind.VIRTUAL) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = beforePctText, onValueChange = { beforePctText = it }, label = { Text("Before level (${qtyUnit.label})") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = afterPctText, onValueChange = { afterPctText = it }, label = { Text("After level (${qtyUnit.label})") }, modifier = Modifier.weight(1f))
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = stationText, onValueChange = { stationText = it }, label = { Text("Station (optional)") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = cityText, onValueChange = { cityText = it }, label = { Text("City (optional)") }, modifier = Modifier.weight(1f))
+            }
+
+            OutlinedTextField(
+                value = excludedKmText,
+                onValueChange = { excludedKmText = it },
+                label = { Text("Excluded distance (${distUnit.label}, optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = weatherText, onValueChange = { weatherText = it }, label = { Text("Weather (manual or opt-in)") }, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val st = state.stations.firstOrNull { it.latitude != null && it.longitude != null }
+                        if (st == null) {
+                            weatherText = "No coords for lookup"
+                        } else {
+                            when (val r = vm.container.weatherProvider.fetchAt(GeoPoint(st.latitude!!, st.longitude!!), Instant.now(), state.prefs.weatherOptIn)) {
+                                is ProviderResult.Ok -> {
+                                    weatherText = "${r.value.temperatureC}°C ${r.value.condition}"
+                                    val wid = UUID.randomUUID().toString()
+                                    vm.container.db.fuelDao().upsertWeather(
+                                        WeatherObservationEntity(wid, r.value.observedMs, r.value.temperatureC, r.value.condition, r.value.humidityPercent, r.value.source, "OK", r.value.rawJson)
+                                    )
+                                    weatherId = wid
+                                }
+                                is ProviderResult.Err -> weatherText = r.error.describe()
+                            }
+                        }
+                    }
+                }) { Text("Fetch") }
+            }
+
+            OutlinedTextField(value = notesText, onValueChange = { notesText = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+
+            if (attachUri != null) {
+                Text("Receipt image attached", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            Button(
+                onClick = {
+                    val odoV = odoText.toDecimalOrNull()
+                    val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull()
+                    if (odoV == null || qV == null) {
+                        errorMsg = "Odometer and fuel quantity are required."
+                        return@Button
+                    }
+                    val exclM = excludedKmText.toDecimalOrNull()?.let { distUnit.toMetres(it) } ?: 0L
+                    scope.launch {
+                        val cmd = SaveFuelCommand(
+                            id = existing?.id,
+                            vehicleId = active.id,
+                            tankId = tank?.id.orEmpty(),
+                            localDateTime = existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() } ?: LocalDateTime.now(ZoneId.of(active.timezone)),
+                            zone = active.timezone,
+                            odoRaw = odoV,
+                            odoUnit = distUnit,
+                            fuelType = fuelFamily,
+                            quantity = qV,
+                            quantityUnit = qtyUnit,
+                            unitPrice = priceResolution.unitPrice,
+                            paid = priceResolution.paid,
+                            discount = discountText.toDecimalOrNull(),
+                            discountInput = discountText.toDecimalOrNull(),
+                            currency = active.currency,
+                            fillKind = fillKind,
+                            missedPrevious = missedPrevious,
+                            excludedDistanceM = exclM,
+                            beforeLevel = beforePctText.toDecimalOrNull(),
+                            afterLevel = afterPctText.toDecimalOrNull(),
+                            stationLabel = stationText,
+                            city = cityText,
+                            weatherId = weatherId,
+                            notes = notesText,
+                        )
+                        when (val res = vm.saveFuel(cmd, attachUri)) {
+                            is DomainResult.Ok -> { vm.notify("Fuel entry saved"); onDone() }
+                            is DomainResult.Err -> {
+                                val err = res.error
+                                if (err is DomainError.Validation && err.code == "LOWER_THAN_PREVIOUS") {
+                                    needResetConfirm = err.detail
+                                } else {
+                                    errorMsg = err.describe()
+                                }
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save Fuel Entry") }
+        }
+    }
+
+    needResetConfirm?.let { detail ->
+        ConfirmDialog(
+            title = "Confirm Odometer Reset?",
+            body = detail,
+            confirmText = "Create Reset Segment",
+            onConfirm = {
+                val odoV = odoText.toDecimalOrNull() ?: return@ConfirmDialog
+                val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull() ?: return@ConfirmDialog
+                needResetConfirm = null
+                scope.launch {
+                    val res = vm.saveFuel(
+                        SaveFuelCommand(
+                            id = existing?.id,
+                            vehicleId = active.id,
+                            tankId = tank?.id.orEmpty(),
+                            localDateTime = LocalDateTime.now(ZoneId.of(active.timezone)),
+                            zone = active.timezone,
+                            odoRaw = odoV,
+                            odoUnit = distUnit,
+                            fuelType = fuelFamily,
+                            quantity = qV,
+                            quantityUnit = qtyUnit,
+                            unitPrice = priceResolution.unitPrice,
+                            paid = priceResolution.paid,
+                            currency = active.currency,
+                            fillKind = fillKind,
+                            missedPrevious = missedPrevious,
+                            approveOdometerReset = true,
+                            resetReason = "OWNER_CONFIRMED_RESET",
+                        ),
+                        attachUri,
+                    )
+                    if (res is DomainResult.Ok) onDone() else errorMsg = (res as DomainResult.Err).error.describe()
+                }
+            },
+            onDismiss = { needResetConfirm = null },
+        )
+    }
+
+    ocrResult?.let { ocr ->
+        AlertDialog(
+            onDismissRequest = { ocrResult = null },
+            title = { Text("Receipt OCR Candidates") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(ocr.note, style = MaterialTheme.typography.bodySmall)
+                    Text("Station: ${ocr.candidates.stationLine ?: "-"}")
+                    Text("Quantity: ${ocr.candidates.quantity?.plain() ?: "Unconfirmed"}")
+                    Text("Unit price: ${ocr.candidates.unitPrice?.plain() ?: "Unconfirmed"}")
+                    Text("Total: ${ocr.candidates.total?.plain() ?: "Unconfirmed"}")
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    ocr.candidates.quantity?.let { qtyText = it.plain() }
+                    ocr.candidates.unitPrice?.let { unitPriceText = it.plain() }
+                    ocr.candidates.total?.let { paidText = it.plain() }
+                    ocr.candidates.stationLine?.let { if (stationText.isBlank()) stationText = it }
+                    ocrResult = null
+                }) { Text("Apply to Form") }
+            },
+            dismissButton = { TextButton(onClick = { ocrResult = null }) { Text("Dismiss") } },
+        )
+    }
+
+    if (showDiscardDialog) {
+        ConfirmDialog(
+            title = "Discard unsaved changes?",
+            body = "Your edits on this fuel form have not been saved.",
+            confirmText = "Discard",
+            destructive = true,
+            onConfirm = { showDiscardDialog = false; onDone() },
+            onDismiss = { showDiscardDialog = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CostFormScreen(
+    vm: MainViewModel,
+    state: MainUiState,
+    editCostId: String?,
+    onDone: () -> Unit,
+) {
+    val active = state.activeVehicle ?: return
+    val existing = remember(editCostId, state.costs) { state.costs.firstOrNull { it.id == editCostId } }
+    val scope = rememberCoroutineScope()
+
+    var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
+    var categoryId by remember(existing, state.costCategories) { mutableStateOf(existing?.categoryId ?: state.costCategories.firstOrNull()?.id ?: "cat_service") }
+    var direction by remember(existing) { mutableStateOf(existing?.let { Direction.valueOf(it.direction) } ?: Direction.EXPENSE) }
+    var amountText by remember(existing) { mutableStateOf(existing?.amountDecimal ?: "") }
+    var odoText by remember { mutableStateOf("") }
+    var vendorText by remember(existing) { mutableStateOf(existing?.vendor ?: "") }
+    var notesText by remember(existing) { mutableStateOf(existing?.notes ?: "") }
+    var newCategoryName by remember { mutableStateOf("") }
+    var attachUri by remember { mutableStateOf<Uri?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachUri = it }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (existing == null) "Add Expense / Income" else "Edit Cost") },
+                navigationIcon = {
+                    IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                },
+                actions = {
+                    IconButton(onClick = { picker.launch("image/*") }) { Icon(Icons.Default.AttachFile, contentDescription = "Attach receipt") }
+                },
+            )
+        }
+    ) { pad ->
+        Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = direction == Direction.EXPENSE, onClick = { direction = Direction.EXPENSE }, label = { Text("Expense") })
+                FilterChip(selected = direction == Direction.INCOME, onClick = { direction = Direction.INCOME }, label = { Text("Income") })
+            }
+
+            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = amountText, onValueChange = { amountText = it },
+                label = { Text("Amount (${active.currency}, blank = unknown)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = odoText, onValueChange = { odoText = it },
+                label = { Text("Odometer (${active.distanceUnit}, optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+
+            Text("Category", style = MaterialTheme.typography.labelMedium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.costCategories.filter { it.archived == 0 }.take(5).forEach { cat ->
+                    FilterChip(selected = cat.id == categoryId, onClick = { categoryId = cat.id }, label = { Text(cat.name) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = newCategoryName, onValueChange = { newCategoryName = it }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { vm.addCostCategory(newCategoryName); newCategoryName = "" }) { Text("Add") }
+            }
+
+            OutlinedTextField(value = vendorText, onValueChange = { vendorText = it }, label = { Text("Vendor / Place (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = notesText, onValueChange = { notesText = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+
+            Button(
+                onClick = {
+                    val amt = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
+                    if (amountText.isNotBlank() && amt == null) { errorMsg = "Invalid amount"; return@Button }
+                    scope.launch {
+                        val res = vm.saveCost(
+                            SaveCostCommand(
+                                id = existing?.id,
+                                vehicleId = active.id,
+                                categoryId = categoryId,
+                                title = title,
+                                localDateTime = existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() } ?: LocalDateTime.now(ZoneId.of(active.timezone)),
+                                zone = active.timezone,
+                                odoRaw = odoText.toDecimalOrNull(),
+                                odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
+                                amount = amt,
+                                currency = active.currency,
+                                direction = direction,
+                                vendor = vendorText,
+                                notes = notesText,
+                            ),
+                            attachUri,
+                        )
+                        if (res is DomainResult.Ok) { vm.notify("Cost saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save") }
+        }
+    }
+}

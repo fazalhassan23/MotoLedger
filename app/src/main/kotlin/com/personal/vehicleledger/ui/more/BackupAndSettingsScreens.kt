@@ -1,0 +1,394 @@
+package com.personal.vehicleledger.ui.more
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.BuildConfig
+import com.personal.vehicleledger.data.SecureCredentialStore
+import com.personal.vehicleledger.importexport.ApprovedImportPlan
+import com.personal.vehicleledger.importexport.ConflictChoice
+import com.personal.vehicleledger.importexport.ImportMode
+import com.personal.vehicleledger.importexport.ImportPreview
+import com.personal.vehicleledger.importexport.ReconciliationReport
+import com.personal.vehicleledger.importexport.SelectiveExporter
+import com.personal.vehicleledger.ui.MainUiState
+import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.components.ConfirmDialog
+import com.pvl.domain.DomainResult
+import com.pvl.domain.describe
+import com.pvl.domain.fuelio.MappingOptions
+import com.pvl.domain.fuelio.RowStatus
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BackupImportScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) } // 0=Fuelio Import, 1=Native Backup & Cloud
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Backup & Migration") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            )
+        }
+    ) { pad ->
+        Column(modifier = Modifier.padding(pad).fillMaxSize()) {
+            TabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Fuelio Import") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Native & Cloud") })
+            }
+            if (tab == 0) FuelioImportTab(vm, state) else NativeBackupTab(vm, state)
+        }
+    }
+}
+
+@Composable
+private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var currency by remember { mutableStateOf(state.prefs.defaultCurrency) }
+    var timezone by remember { mutableStateOf(state.prefs.defaultTimezone) }
+    var decimalComma by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(ImportMode.MERGE) }
+    var preview by remember { mutableStateOf<ImportPreview?>(null) }
+    var report by remember { mutableStateOf<ReconciliationReport?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var conflictChoices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
+    var showReplaceConfirm by remember { mutableStateOf(false) }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                errorMsg = null
+                report = null
+                when (val res = vm.inspectFuelioUri(uri, MappingOptions(currency = currency, zone = timezone, decimalComma = decimalComma))) {
+                    is DomainResult.Ok -> preview = res.value
+                    is DomainResult.Err -> errorMsg = res.error.describe()
+                }
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Local-Only Fuelio Migration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Select a Fuelio full ZIP backup (.fuelio.zip / .fuelio) or CSV via Android file picker. All processing stays offline on this device.", style = MaterialTheme.typography.bodySmall)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = currency, onValueChange = { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = timezone, onValueChange = { timezone = it }, label = { Text("Timezone") }, modifier = Modifier.weight(2f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = decimalComma, onCheckedChange = { decimalComma = it })
+            Text("Semicolon / Decimal Comma CSV")
+        }
+
+        Button(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.UploadFile, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Choose Fuelio ZIP / CSV")
+        }
+
+        errorMsg?.let {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Text(it, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+
+        preview?.let { pv ->
+            val counts = pv.classifiedOutcomes.groupingBy { it.effectiveStatus }.eachCount()
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Preview: ${pv.sourceName}", fontWeight = FontWeight.Bold)
+                    Text("SHA-256: ${pv.scanned.sourceHash.take(16)}…", style = MaterialTheme.typography.bodySmall)
+                    Text("Files: ${pv.scanned.csvFiles.size} CSV, ${pv.scanned.mediaAssets.size} media, ${pv.scanned.gpxCandidates.size} GPX, ${pv.scanned.unknownMembers.size} archived unknowns")
+                    Text("Rows: Ready=${counts[RowStatus.READY] ?: 0}, Dup=${counts[RowStatus.DUPLICATE] ?: 0}, Conflict=${counts[RowStatus.CONFLICT] ?: 0}, Invalid=${counts[RowStatus.INVALID] ?: 0}, Archived=${counts[RowStatus.ARCHIVED] ?: 0}")
+
+                    val conflicts = pv.classifiedOutcomes.filter { it.effectiveStatus == RowStatus.CONFLICT && it.outcome.sourceKey != null }
+                    if (conflicts.isNotEmpty()) {
+                        Text("Conflicts (${conflicts.size}):", fontWeight = FontWeight.SemiBold)
+                        conflicts.take(5).forEach { c ->
+                            val key = c.outcome.sourceKey!!
+                            val cur = conflictChoices[key] ?: ConflictChoice.KEEP_LOCAL
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${c.outcome.section} #${c.outcome.recordNo}: ${c.conflictReason}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                FilterChip(selected = cur == ConflictChoice.USE_SOURCE, onClick = { conflictChoices = conflictChoices + (key to ConflictChoice.USE_SOURCE) }, label = { Text("Source") })
+                                FilterChip(selected = cur == ConflictChoice.KEEP_LOCAL, onClick = { conflictChoices = conflictChoices + (key to ConflictChoice.KEEP_LOCAL) }, label = { Text("Local") })
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = mode == ImportMode.MERGE, onClick = { mode = ImportMode.MERGE }, label = { Text("Merge (Safe)") })
+                        FilterChip(selected = mode == ImportMode.REPLACE, onClick = { mode = ImportMode.REPLACE }, label = { Text("Replace Garage") })
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                if (mode == ImportMode.REPLACE) showReplaceConfirm = true
+                                else scope.launch {
+                                    when (val res = vm.commitFuelio(ApprovedImportPlan(pv, mode, conflictResolutions = conflictChoices, allowUnresolved = true))) {
+                                        is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Import committed") }
+                                        is DomainResult.Err -> errorMsg = res.error.describe()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Commit Import") }
+                        OutlinedButton(onClick = { preview = null; vm.notify("Import cancelled; ledger unchanged") }) { Text("Cancel") }
+                    }
+                }
+            }
+        }
+
+        report?.let { r ->
+            val repText = vm.container.importEngine.formatReconciliationText(r)
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(repText, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = {
+                        val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "fuelio_reconciliation.txt", "text/plain") { out ->
+                            out.write(repText.toByteArray(Charsets.UTF_8))
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share Reconciliation Report"))
+                    }) { Text("Export Reconciliation Report") }
+                }
+            }
+        }
+    }
+
+    if (showReplaceConfirm && preview != null) {
+        ConfirmDialog(
+            title = "Replace Existing Garage?",
+            body = "A pre-import snapshot will be created, then existing records will be replaced by this import.",
+            confirmText = "Replace & Import",
+            destructive = true,
+            onConfirm = {
+                val pv = preview!!
+                showReplaceConfirm = false
+                scope.launch {
+                    when (val res = vm.commitFuelio(ApprovedImportPlan(pv, ImportMode.REPLACE, conflictResolutions = conflictChoices, allowUnresolved = true))) {
+                        is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Replace import committed") }
+                        is DomainResult.Err -> errorMsg = res.error.describe()
+                    }
+                }
+            },
+            onDismiss = { showReplaceConfirm = false },
+        )
+    }
+}
+
+@Composable
+private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                when (val res = vm.container.backupEngine.exportToUri(uri, password.ifEmpty { null })) {
+                    is DomainResult.Ok -> statusMsg = "Backup saved (${res.value.byteSize} bytes, SHA-256 ${res.value.sha256.take(12)}…, encrypted=${password.isNotEmpty()})"
+                    is DomainResult.Err -> statusMsg = res.error.describe()
+                }
+            }
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val input = context.contentResolver.openInputStream(uri)
+                if (input == null) {
+                    statusMsg = "Could not open backup file"
+                } else {
+                    input.use { stream ->
+                        when (val res = vm.container.backupEngine.restoreFromStream(stream, password.ifEmpty { null })) {
+                            is DomainResult.Ok -> statusMsg = "Restored backup from ${res.value.exportedAt} (${res.value.counts})"
+                            is DomainResult.Err -> statusMsg = res.error.describe()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Native Backup (.pvl.zip)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Full lossless backup including all vehicles, logs, trips, reminders, media, and non-secret preferences. Optional AES-256-GCM + SCrypt encryption.", style = MaterialTheme.typography.bodySmall)
+
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("Backup Password (optional; leave blank for unencrypted)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { exportLauncher.launch("vehicle-ledger-${LocalDate.now()}.pvl.zip") }, modifier = Modifier.weight(1f)) {
+                Text("Export .pvl.zip")
+            }
+            OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }, modifier = Modifier.weight(1f)) {
+                Text("Restore .pvl.zip")
+            }
+        }
+
+        statusMsg?.let {
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Text(it, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        HorizontalDivider()
+        Text("Cloud Backup Status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        val cloudCap = vm.container.cloudBackup.capability(state.prefs.cloudProvider)
+        Text("Provider: ${state.prefs.cloudProvider} (${cloudCap.label})", style = MaterialTheme.typography.bodySmall)
+        Text("SAF document picker above always works with installed Google Drive / Dropbox apps without OAuth setup. Direct automatic OAuth requires configuring a Client ID & Token in Settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val prefs = state.prefs
+    var orsKey by remember { mutableStateOf(vm.container.creds.get(SecureCredentialStore.KEY_ORS_API_KEY) ?: "") }
+    var feedUrl by remember(prefs.customPriceFeedUrl) { mutableStateOf(prefs.customPriceFeedUrl) }
+    var showWipeConfirm by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings, Providers & Help") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            )
+        }
+    ) { pad ->
+        Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Appearance & Defaults", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("SYSTEM", "LIGHT", "DARK").forEach { mode ->
+                    FilterChip(selected = prefs.themeMode == mode, onClick = { scope.launch { vm.container.prefs.update { it.copy(themeMode = mode) } } }, label = { Text(mode) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = prefs.dynamicColors, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(dynamicColors = v) } } })
+                Spacer(Modifier.width(8.dp))
+                Text("Material You Dynamic Colors (Android 12+)")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = prefs.privacyMode, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(privacyMode = v) } } })
+                Spacer(Modifier.width(8.dp))
+                Text("Privacy Mode (mask monetary totals & widgets)")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = prefs.biometricLock, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(biometricLock = v) } } })
+                Spacer(Modifier.width(8.dp))
+                Text("Biometric App Lock")
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("en" to "English", "bn" to "বাংলা").forEach { (tag, label) ->
+                    FilterChip(selected = prefs.localeTag == tag, onClick = { scope.launch { vm.container.prefs.update { it.copy(localeTag = tag) } } }, label = { Text(label) })
+                }
+            }
+
+            HorizontalDivider()
+            Text("Optional External Providers (Opt-In)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = prefs.weatherOptIn, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(weatherOptIn = v) } } })
+                Spacer(Modifier.width(8.dp))
+                Text("Open-Meteo weather enrichment")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = prefs.stationOverpassOptIn, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(stationOverpassOptIn = v) } } })
+                Spacer(Modifier.width(8.dp))
+                Text("Overpass / OSM station discovery")
+            }
+            OutlinedTextField(
+                value = orsKey,
+                onValueChange = { orsKey = it },
+                label = { Text("OpenRouteService API Key (Keystore encrypted)") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = feedUrl,
+                onValueChange = { feedUrl = it },
+                label = { Text("HTTPS Official Station Price Feed URL (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(onClick = {
+                vm.container.creds.put(SecureCredentialStore.KEY_ORS_API_KEY, orsKey)
+                scope.launch { vm.container.prefs.update { it.copy(customPriceFeedUrl = feedUrl.trim()) } }
+                vm.notify("Provider configuration saved")
+            }) { Text("Save Provider Config") }
+
+            // Capability Matrix
+            Text("Provider Capability Matrix", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            vm.capabilityMatrix().forEach { cap ->
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text("${cap.feature} — ${cap.provider}: ${cap.status.label}", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
+                        Text(cap.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            HorizontalDivider()
+            Text("Offline Help & Algorithms", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                "• Economy Engine: Uses full-tank and valid virtual-level anchors. Missed fills break intervals without fabricating mileage. Weighted economy is total consumed / total distance, never mean of ratios.\n" +
+                    "• Privacy: No accounts, telemetry, or forced cloud. All ledger data is stored locally in Room SQLite; optional credentials are encrypted in Android Keystore.\n" +
+                    "• Build: Personal Vehicle Ledger v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID}).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { scope.launch { vm.container.prefs.resetToDefaults(); vm.notify("Preferences reset (records preserved)") } },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Reset Prefs") }
+                Button(
+                    onClick = { showWipeConfirm = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.weight(1f),
+                ) { Text("Wipe All Data") }
+            }
+        }
+    }
+
+    if (showWipeConfirm) {
+        ConfirmDialog(
+            title = "Wipe All Vehicle Ledger Data?",
+            body = "This permanently deletes every vehicle, fuel log, expense, reminder, trip, attachment, and stored credential. Back up first!",
+            confirmText = "Wipe Everything",
+            destructive = true,
+            onConfirm = { vm.wipeAllData(); showWipeConfirm = false },
+            onDismiss = { showWipeConfirm = false },
+        )
+    }
+}

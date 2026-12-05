@@ -1,0 +1,320 @@
+package com.personal.vehicleledger.ui.explore
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.providers.ProviderCapability
+import com.personal.vehicleledger.providers.ProviderResult
+import com.personal.vehicleledger.providers.RouteAlternative
+import com.personal.vehicleledger.providers.RouteOptions
+import com.personal.vehicleledger.ui.MainUiState
+import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.components.EmptyStateCard
+import com.pvl.domain.*
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+@Composable
+fun ExploreScreen(vm: MainViewModel, state: MainUiState) {
+    var tab by remember { mutableIntStateOf(0) } // 0=Stations, 1=Route Planner
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Stations & Prices") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Route Planner") })
+        }
+        when (tab) {
+            0 -> StationsTab(vm, state)
+            else -> RoutePlannerTab(vm, state)
+        }
+    }
+}
+
+@Composable
+private fun StationsTab(vm: MainViewModel, state: MainUiState) {
+    val active = state.activeVehicle
+    val currency = active?.currency ?: state.prefs.defaultCurrency
+    var sortByPrice by remember { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    val poiCap = vm.container.stationProviders.poiCapability(state.prefs.stationOverpassOptIn)
+    val priceCap = vm.container.stationProviders.livePriceFeedCapability(state.prefs.customPriceFeedUrl)
+    val nowMs = System.currentTimeMillis()
+    val favIds = remember(state.favorites) { state.favorites.map { it.stationId }.toSet() }
+    val latestPriceByStation = remember(state.stationPrices) {
+        state.stationPrices.groupBy { it.stationId }.mapValues { (_, list) -> list.maxByOrNull { it.observedMs } }
+    }
+
+    val priceViews = remember(state.stations, latestPriceByStation, search) {
+        state.stations
+            .filter { search.isBlank() || it.name.contains(search, ignoreCase = true) || (it.address ?: "").contains(search, ignoreCase = true) }
+            .map { st ->
+                val p = latestPriceByStation[st.id]
+                StationPriceView(
+                    stationId = st.id,
+                    name = st.name,
+                    point = if (st.latitude != null && st.longitude != null) GeoPoint(st.latitude, st.longitude) else null,
+                    price = p?.priceDecimal?.toDecimalOrNull(),
+                    currency = p?.currency,
+                    unit = p?.unit?.let { runCatching { QuantityUnit.valueOf(it) }.getOrNull() },
+                    fuel = p?.fuelType?.let { runCatching { FuelFamily.valueOf(it) }.getOrNull() },
+                    observedMs = p?.observedMs,
+                )
+            }
+    }
+    val ranked = remember(priceViews, sortByPrice, currency) {
+        StationRanking.rank(priceViews, GeoPoint(23.8103, 90.4125), FuelFamily.PETROL, QuantityUnit.L, currency, nowMs, state.prefs.priceTtlHours * 3600_000L, sortByPrice)
+    }
+    val areaAvg = remember(ranked) { StationRanking.areaAverage(ranked) }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("POI Source: ${poiCap.label} • Live Price Feed: ${priceCap.label}", style = MaterialTheme.typography.labelMedium)
+                Text("Local stations & user-entered prices always work offline. Regional live Bangladesh prices require a configured official feed.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showAddDialog = true }) { Text("+ Local Station") }
+                    if (poiCap == ProviderCapability.READY) {
+                        FilledTonalButton(onClick = {
+                            scope.launch {
+                                val res = vm.container.stationProviders.fetchNearbyOverpassStations(
+                                    GeoPoint(23.8103, 90.4125), state.prefs.stationRadiusKm * 1000, true
+                                )
+                                when (res) {
+                                    is ProviderResult.Ok -> {
+                                        vm.container.db.stationDao().upsertAll(res.value)
+                                        vm.notify("Fetched ${res.value.size} stations from Overpass")
+                                    }
+                                    is ProviderResult.Err -> vm.notify(res.error.describe())
+                                }
+                            }
+                        }) { Text("Refresh POIs") }
+                    }
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Search stations…") }, singleLine = true, modifier = Modifier.weight(1f))
+            FilterChip(selected = sortByPrice, onClick = { sortByPrice = !sortByPrice }, label = { Text(if (sortByPrice) "Cheapest" else "Nearest") })
+        }
+
+        areaAvg?.let {
+            Text("Area average (fresh $currency/L): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+
+        if (ranked.isEmpty()) {
+            EmptyStateCard("No Stations Saved", "Add your frequent local fuel stations and prices.", "+ Local Station") { showAddDialog = true }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ranked, key = { it.station.stationId }) { r ->
+                    val st = state.stations.first { it.id == r.station.stationId }
+                    val isFav = st.id in favIds
+                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(st.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    (st.address ?: st.provider) + (r.straightLineM?.let { " • ${"%.1f".format(it / 1000)} km straight-line" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val p = latestPriceByStation[st.id]
+                                Text(
+                                    if (p != null) "${p.priceDecimal} ${p.currency}/${p.unit} (${p.source}${if (r.stale) ", Stale" else ""})"
+                                    else "Price unavailable",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (active != null) {
+                                IconButton(onClick = { vm.toggleFavoriteStation(active.id, st.id, isFav) }) {
+                                    Icon(if (isFav) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = "Favorite")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        var name by remember { mutableStateOf("") }
+        var brand by remember { mutableStateOf("") }
+        var address by remember { mutableStateOf("") }
+        var latText by remember { mutableStateOf("") }
+        var lonText by remember { mutableStateOf("") }
+        var priceText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text("Add Local Station") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Station name") })
+                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Brand (optional)") })
+                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / City") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("Petrol price ($currency/L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.addLocalStation(name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull(), FuelFamily.PETROL, priceText.toDecimalOrNull(), currency)
+                    showAddDialog = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
+    val active = state.activeVehicle
+    val tank = state.tanks.firstOrNull()
+    val currency = active?.currency ?: state.prefs.defaultCurrency
+    val scope = rememberCoroutineScope()
+
+    var originLat by remember { mutableStateOf("23.8103") }
+    var originLon by remember { mutableStateOf("90.4125") }
+    var destLat by remember { mutableStateOf("22.3569") }
+    var destLon by remember { mutableStateOf("91.7832") }
+    var manualKmText by remember { mutableStateOf("250") }
+    var economyText by remember { mutableStateOf("12.5") }
+    var priceText by remember { mutableStateOf("125") }
+    var tankCapText by remember(tank) { mutableStateOf(tank?.capacityDecimal ?: "45") }
+    var reserveText by remember(tank) { mutableStateOf(tank?.reserveDecimal ?: "5") }
+    var startLevelText by remember(tank) { mutableStateOf(tank?.capacityDecimal ?: "25") }
+    var avoidHighways by remember { mutableStateOf(false) }
+    var avoidTolls by remember { mutableStateOf(false) }
+    var routeAlts by remember { mutableStateOf<List<RouteAlternative>>(emptyList()) }
+    var routeError by remember { mutableStateOf<String?>(null) }
+
+    val orsCap = vm.container.routingProvider.capability()
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Routing Provider (ORS): ${orsCap.label} • Live Traffic: Unsupported", style = MaterialTheme.typography.labelMedium)
+                Text("Use OpenRouteService when an API key is configured in Settings, or estimate offline using manual route distance.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = originLat, onValueChange = { originLat = it }, label = { Text("Origin Lat") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = originLon, onValueChange = { originLon = it }, label = { Text("Origin Lon") }, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = destLat, onValueChange = { destLat = it }, label = { Text("Dest Lat") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = destLon, onValueChange = { destLon = it }, label = { Text("Dest Lon") }, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = avoidHighways, onClick = { avoidHighways = !avoidHighways }, label = { Text("Avoid Highways") })
+            FilterChip(selected = avoidTolls, onClick = { avoidTolls = !avoidTolls }, label = { Text("Avoid Tolls") })
+        }
+
+        Button(
+            onClick = {
+                val oLat = originLat.toDoubleOrNull(); val oLon = originLon.toDoubleOrNull()
+                val dLat = destLat.toDoubleOrNull(); val dLon = destLon.toDoubleOrNull()
+                if (oLat == null || oLon == null || dLat == null || dLon == null) {
+                    routeError = "Enter valid coordinates"; return@Button
+                }
+                scope.launch {
+                    when (val res = vm.computeRoute(listOf(GeoPoint(oLat, oLon), GeoPoint(dLat, dLon)), RouteOptions("fastest", avoidHighways, avoidTolls))) {
+                        is ProviderResult.Ok -> {
+                            routeAlts = res.value
+                            routeError = null
+                            res.value.firstOrNull()?.let { manualKmText = "%.1f".format(it.distanceM / 1000.0) }
+                        }
+                        is ProviderResult.Err -> routeError = res.error.describe()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Fetch Online Route Alternatives") }
+
+        routeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        routeAlts.forEach { alt ->
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text("${alt.label} (${alt.provider})", fontWeight = FontWeight.SemiBold)
+                    Text("Distance: ${"%.1f".format(alt.distanceM / 1000.0)} km • ETA: ${alt.etaSeconds / 60} min (No live traffic)")
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Text("Offline Distance & Range Stop Planner", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = manualKmText, onValueChange = { manualKmText = it }, label = { Text("Distance (km)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = economyText, onValueChange = { economyText = it }, label = { Text("Economy (km/L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("Price ($currency/L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = startLevelText, onValueChange = { startLevelText = it }, label = { Text("Start Fuel (L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = tankCapText, onValueChange = { tankCapText = it }, label = { Text("Capacity (L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = reserveText, onValueChange = { reserveText = it }, label = { Text("Reserve (L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+        }
+
+        val km = manualKmText.toDecimalOrNull()
+        val econ = economyText.toDecimalOrNull()
+        val price = priceText.toDecimalOrNull()
+        val cap = tankCapText.toDecimalOrNull()
+        val resv = reserveText.toDecimalOrNull() ?: BigDecimal.ZERO
+        val startL = startLevelText.toDecimalOrNull()
+
+        if (km != null && econ != null && econ.signum() > 0 && km.signum() > 0) {
+            val perKm = Economy.quantityPerKm(econ, EconomyUnit.KM_PER_L)!!
+            val line = routeAlts.firstOrNull()?.polyline.orEmpty()
+            val cands = state.stations.mapNotNull { st ->
+                val pt = if (st.latitude != null && st.longitude != null) GeoPoint(st.latitude, st.longitude) else return@mapNotNull null
+                val proj = if (line.size >= 2) Geo.projectOnto(pt, line) else null
+                if (proj != null) StopPlanner.Candidate(st.id, st.name, proj.second, proj.first, price) else null
+            }
+            val plan = StopPlanner.plan(
+                routeLengthM = km.toDouble() * 1000.0,
+                perKm = perKm,
+                startLevel = startL ?: cap ?: BigDecimal("30"),
+                capacity = cap ?: BigDecimal("45"),
+                reserve = resv,
+                candidates = cands,
+                corridorM = 5_000.0,
+                defaultPrice = price,
+            )
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Estimated Fuel Needed: ${plan.fuelNeeded.setScale(2, RoundingMode.HALF_EVEN).plain()} L", fontWeight = FontWeight.SemiBold)
+                    plan.estimatedCost?.let { Text("Estimated Fuel Cost: ${it.setScale(2, RoundingMode.HALF_EVEN).plain()} $currency (estimate only)") }
+                    if (plan.stops.isNotEmpty()) {
+                        Text("Recommended stops: ${plan.stops.joinToString { it.candidate.name }}")
+                    }
+                    if (plan.gaps.isNotEmpty()) {
+                        Text("Range coverage gap: ${plan.gaps.size} segment(s) exceed usable tank range without a known corridor station.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}

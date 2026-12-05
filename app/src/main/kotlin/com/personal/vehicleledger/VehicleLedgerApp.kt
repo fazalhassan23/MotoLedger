@@ -1,0 +1,53 @@
+package com.personal.vehicleledger
+
+import android.app.Application
+import android.content.Context
+import com.personal.vehicleledger.data.LedgerRepository
+import com.personal.vehicleledger.data.MediaStoreManager
+import com.personal.vehicleledger.data.PreferencesRepository
+import com.personal.vehicleledger.data.SecureCredentialStore
+import com.personal.vehicleledger.data.db.VehicleLedgerDatabase
+import com.personal.vehicleledger.importexport.FuelioImportEngine
+import com.personal.vehicleledger.importexport.NativeBackupEngine
+import com.personal.vehicleledger.providers.CloudBackupManager
+import com.personal.vehicleledger.providers.OpenMeteoWeatherProvider
+import com.personal.vehicleledger.providers.OpenRouteServiceProvider
+import com.personal.vehicleledger.providers.ReceiptOcrEngine
+import com.personal.vehicleledger.providers.StationProviderManager
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import com.personal.vehicleledger.tracking.WorkScheduler
+
+class AppContainer(context: Context) {
+    val db: VehicleLedgerDatabase = VehicleLedgerDatabase.create(context)
+    val prefs: PreferencesRepository = PreferencesRepository(context)
+    val creds: SecureCredentialStore = SecureCredentialStore(context)
+    val mediaStore: MediaStoreManager = MediaStoreManager(context)
+    val repo: LedgerRepository = LedgerRepository(db, mediaStore)
+    val importEngine: FuelioImportEngine = FuelioImportEngine(context, repo, mediaStore)
+    val backupEngine: NativeBackupEngine = NativeBackupEngine(context, repo, prefs, mediaStore)
+    val weatherProvider: OpenMeteoWeatherProvider = OpenMeteoWeatherProvider(context)
+    val stationProviders: StationProviderManager = StationProviderManager(context, creds)
+    val routingProvider: OpenRouteServiceProvider = OpenRouteServiceProvider(context, creds)
+    val cloudBackup: CloudBackupManager = CloudBackupManager(context, creds)
+    val ocrEngine: ReceiptOcrEngine = ReceiptOcrEngine(context)
+}
+
+class VehicleLedgerApp : Application(), Configuration.Provider {
+    lateinit var container: AppContainer
+        private set
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        runCatching {
+            if (!WorkManager.isInitialized()) {
+                WorkManager.initialize(this, workManagerConfiguration)
+            }
+            WorkScheduler.scheduleAll(this)
+        }
+    }
+}

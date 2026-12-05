@@ -1,0 +1,513 @@
+package com.personal.vehicleledger.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.personal.vehicleledger.VehicleLedgerApp
+import com.personal.vehicleledger.data.AppPreferences
+import com.personal.vehicleledger.data.SaveCostCommand
+import com.personal.vehicleledger.data.SaveFuelCommand
+import com.personal.vehicleledger.data.db.*
+import com.personal.vehicleledger.importexport.ApprovedImportPlan
+import com.personal.vehicleledger.importexport.ImportPreview
+import com.personal.vehicleledger.importexport.ReconciliationReport
+import com.personal.vehicleledger.providers.CapabilityEntry
+import com.personal.vehicleledger.providers.OcrScanResult
+import com.personal.vehicleledger.providers.ProviderCapability
+import com.personal.vehicleledger.providers.ProviderResult
+import com.personal.vehicleledger.providers.RouteAlternative
+import com.personal.vehicleledger.providers.RouteOptions
+import com.pvl.domain.*
+import com.pvl.domain.fuelio.MappingOptions
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+data class MainUiState(
+    val prefs: AppPreferences = AppPreferences(),
+    val vehicles: List<VehicleEntity> = emptyList(),
+    val activeVehicle: VehicleEntity? = null,
+    val tanks: List<TankEntity> = emptyList(),
+    val fuels: List<FuelEntryEntity> = emptyList(),
+    val segments: List<ConsumptionSegmentEntity> = emptyList(),
+    val costs: List<CostEntryEntity> = emptyList(),
+    val costCategories: List<CostCategoryEntity> = emptyList(),
+    val templates: List<CostTemplateEntity> = emptyList(),
+    val reminders: List<ReminderEntity> = emptyList(),
+    val trips: List<TripEntity> = emptyList(),
+    val tripCategories: List<TripCategoryEntity> = emptyList(),
+    val activeSession: TrackingSessionEntity? = null,
+    val stations: List<StationEntity> = emptyList(),
+    val favorites: List<FavoriteStationEntity> = emptyList(),
+    val stationPrices: List<StationPriceEntity> = emptyList(),
+    val bluetoothBindings: List<BluetoothBindingEntity> = emptyList(),
+    val odoObservations: List<OdoObservationEntity> = emptyList(),
+    val latestOdoM: Long? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    val container = (app as VehicleLedgerApp).container
+    private val repo = container.repo
+    private val db = container.db
+
+    private val _message = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _message.asSharedFlow()
+
+    val prefsFlow: StateFlow<AppPreferences> = container.prefs.preferences
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+
+    val vehiclesFlow: StateFlow<List<VehicleEntity>> = repo.observeVehicles()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val activeVehicleFlow: StateFlow<VehicleEntity?> = combine(vehiclesFlow, prefsFlow) { list, prefs ->
+        val activeOnly = list.filter { it.archived == 0 }
+        activeOnly.firstOrNull { it.id == prefs.activeVehicleId } ?: activeOnly.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val uiState: StateFlow<MainUiState> = combine(
+        prefsFlow,
+        vehiclesFlow,
+        activeVehicleFlow,
+        repo.observeCostCategories(),
+        repo.observeTripCategories(),
+    ) { prefs, vehicles, active, costCats, tripCats ->
+        Tuple5(prefs, vehicles, active, costCats, tripCats)
+    }.flatMapLatest { (prefs, vehicles, active, costCats, tripCats) ->
+        if (active == null) {
+            combine(
+                repo.observeStations(),
+                repo.observeStationPrices(),
+                repo.observeActiveSession(),
+            ) { stations, prices, session ->
+                MainUiState(
+                    prefs = prefs,
+                    vehicles = vehicles,
+                    costCategories = costCats,
+                    tripCategories = tripCats,
+                    stations = stations,
+                    stationPrices = prices,
+                    activeSession = session,
+                )
+            }
+        } else {
+            val vFlows = combine(
+                repo.observeTanks(active.id),
+                repo.observeFuels(active.id),
+                repo.observeConsumption(active.id),
+                repo.observeCosts(active.id),
+                repo.observeTemplates(active.id),
+            ) { tanks, fuels, segs, costs, tmpls -> Tuple5(tanks, fuels, segs, costs, tmpls) }
+
+            val extraFlows = combine(
+                repo.observeReminders(active.id),
+                repo.observeTrips(active.id),
+                repo.observeActiveSession(),
+                repo.observeFavorites(active.id),
+                db.odometerDao().observeObservations(active.id),
+            ) { rems, trips, session, favs, odoObs -> Tuple5(rems, trips, session, favs, odoObs) }
+
+            combine(
+                vFlows,
+                extraFlows,
+                repo.observeStations(),
+                repo.observeStationPrices(),
+                repo.observeBluetoothBindings(active.id),
+            ) { vf, ef, stations, prices, bt ->
+                val validOdo = ef.fifth.filter { it.valid == 1 }.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) }
+                MainUiState(
+                    prefs = prefs,
+                    vehicles = vehicles,
+                    activeVehicle = active,
+                    tanks = vf.first,
+                    fuels = vf.second,
+                    segments = vf.third,
+                    costs = vf.fourth,
+                    costCategories = costCats,
+                    templates = vf.fifth,
+                    reminders = ef.first,
+                    trips = ef.second,
+                    tripCategories = tripCats,
+                    activeSession = ef.third,
+                    stations = stations,
+                    favorites = ef.fourth,
+                    stationPrices = prices,
+                    bluetoothBindings = bt,
+                    odoObservations = ef.fifth,
+                    latestOdoM = Odometer.latest(validOdo)?.logicalM,
+                )
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState())
+
+    fun notify(msg: String) {
+        _message.tryEmit(msg)
+    }
+
+    fun selectVehicle(id: String) = viewModelScope.launch {
+        container.prefs.setActiveVehicle(id)
+    }
+
+    fun addVehicle(
+        name: String,
+        kind: String,
+        make: String?,
+        model: String?,
+        year: Int?,
+        vin: String?,
+        plate: String?,
+        currency: String,
+        distanceUnit: DistanceUnit,
+        fuelFamily: FuelFamily,
+        capacity: BigDecimal?,
+        reserve: BigDecimal?,
+        initialOdo: BigDecimal?,
+    ) = viewModelScope.launch {
+        when (val res = repo.createVehicleWithDefaultTank(
+            name = name, kind = kind, make = make, model = model, modelYear = year,
+            vin = vin, plate = plate, currency = currency, distanceUnit = distanceUnit,
+            timezone = prefsFlow.value.defaultTimezone, fuelFamily = fuelFamily,
+            tankCapacity = capacity, tankReserve = reserve, initialOdoRaw = initialOdo,
+        )) {
+            is DomainResult.Ok -> {
+                container.prefs.setActiveVehicle(res.value)
+                notify("Vehicle added")
+            }
+            is DomainResult.Err -> notify(res.error.describe())
+        }
+    }
+
+    fun archiveVehicle(v: VehicleEntity, archived: Boolean) = viewModelScope.launch {
+        db.vehicleDao().upsert(v.copy(archived = if (archived) 1 else 0, updatedMs = System.currentTimeMillis()))
+        notify(if (archived) "Vehicle archived" else "Vehicle restored")
+    }
+
+    fun deleteVehicle(vehicleId: String) = viewModelScope.launch {
+        repo.deleteVehicleAndCleanupMedia(vehicleId)
+        notify("Vehicle deleted")
+    }
+
+    fun addSecondTank(vehicleId: String, name: String, fuelFamily: FuelFamily, capacity: BigDecimal?, reserve: BigDecimal?) = viewModelScope.launch {
+        val existing = db.vehicleDao().getTanks(vehicleId)
+        val nextSlot = (existing.maxOfOrNull { it.slot } ?: 1) + 1
+        val qUnit = when (fuelFamily.dimension) {
+            Dimension.VOLUME -> QuantityUnit.L
+            Dimension.MASS -> QuantityUnit.KG
+            Dimension.GAS_VOLUME -> QuantityUnit.M3
+            Dimension.ENERGY -> QuantityUnit.KWH
+        }
+        db.vehicleDao().upsertTank(
+            TankEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                slot = nextSlot,
+                name = name.ifBlank { "Tank $nextSlot" },
+                fuelFamily = fuelFamily.name,
+                dimension = fuelFamily.dimension.name,
+                canonicalUnit = qUnit.canonicalCode,
+                displayUnit = qUnit.name,
+                economyUnit = EconomyUnit.defaultFor(fuelFamily.dimension).name,
+                capacityDecimal = capacity?.plain(),
+                reserveDecimal = reserve?.plain(),
+            )
+        )
+        notify("Tank added")
+    }
+
+    suspend fun saveFuel(cmd: SaveFuelCommand, attachUri: Uri?): DomainResult<String> {
+        val res = repo.saveFuelEntry(cmd)
+        if (res is DomainResult.Ok && attachUri != null) {
+            val fuelId = if (cmd.id != null) cmd.id else db.fuelDao().getByVehicle(cmd.vehicleId).firstOrNull()?.id
+            if (fuelId != null) {
+                val media = container.mediaStore.importFromUri(attachUri, "Fuel receipt")
+                if (media != null) {
+                    db.mediaDao().upsertMedia(media)
+                    db.mediaDao().upsertAttachment(
+                        AttachmentEntity(UUID.randomUUID().toString(), media.id, fuelId = fuelId, role = "RECEIPT")
+                    )
+                }
+            }
+        }
+        return res
+    }
+
+    fun deleteFuel(fuelId: String) = viewModelScope.launch {
+        repo.deleteFuelEntry(fuelId)
+        notify("Fuel record deleted")
+    }
+
+    suspend fun saveCost(cmd: SaveCostCommand, attachUri: Uri?): DomainResult<String> {
+        val res = repo.saveCostEntry(cmd)
+        if (res is DomainResult.Ok && attachUri != null) {
+            val media = container.mediaStore.importFromUri(attachUri, "Cost receipt")
+            if (media != null) {
+                db.mediaDao().upsertMedia(media)
+                db.mediaDao().upsertAttachment(
+                    AttachmentEntity(UUID.randomUUID().toString(), media.id, costId = res.value, role = "RECEIPT")
+                )
+            }
+        }
+        return res
+    }
+
+    fun deleteCost(costId: String) = viewModelScope.launch {
+        repo.deleteCostEntry(costId)
+        notify("Cost record deleted")
+    }
+
+    fun addCostCategory(name: String) = viewModelScope.launch {
+        if (name.isBlank()) return@launch
+        val count = db.costDao().getCategories().size
+        db.costDao().upsertCategory(
+            CostCategoryEntity(UUID.randomUUID().toString(), name.trim(), sortOrder = count + 1, createdMs = System.currentTimeMillis())
+        )
+        notify("Category added")
+    }
+
+    fun saveReminder(
+        vehicleId: String,
+        title: String,
+        dueDate: LocalDate?,
+        dueOdoM: Long?,
+        repeatMonths: Int?,
+        repeatDistanceM: Long?,
+        warningDays: Int,
+        warningDistM: Long,
+        note: String?,
+    ) = viewModelScope.launch {
+        if (title.isBlank() || (dueDate == null && dueOdoM == null)) {
+            notify("Provide a title and either a due date or odometer target")
+            return@launch
+        }
+        val now = System.currentTimeMillis()
+        db.reminderDao().upsert(
+            ReminderEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                title = title.trim(),
+                note = note?.ifBlank { null },
+                anchorDate = LocalDate.now().toString(),
+                anchorOdoM = uiState.value.latestOdoM,
+                dueDate = dueDate?.toString(),
+                dueOdoM = dueOdoM,
+                warningDays = warningDays,
+                warningDistanceM = warningDistM,
+                repeatMonths = repeatMonths,
+                repeatDistanceM = repeatDistanceM,
+                status = "ACTIVE",
+                createdMs = now,
+                updatedMs = now,
+            )
+        )
+        notify("Reminder saved")
+    }
+
+    fun completeReminder(id: String, createCostDraft: Boolean) = viewModelScope.launch {
+        val res = repo.completeReminder(id, LocalDate.now(), uiState.value.latestOdoM, createCostDraft)
+        when (res) {
+            is DomainResult.Ok -> notify(if (createCostDraft) "Completed & cost draft created" else "Reminder completed")
+            is DomainResult.Err -> notify(res.error.describe())
+        }
+    }
+
+    fun snoozeReminder(r: ReminderEntity, days: Long = 3) = viewModelScope.launch {
+        db.reminderDao().upsert(r.copy(snoozeUntilMs = System.currentTimeMillis() + days * 86_400_000L, updatedMs = System.currentTimeMillis()))
+        notify("Snoozed for $days days")
+    }
+
+    fun saveRecurringTemplate(
+        vehicleId: String,
+        categoryId: String,
+        title: String,
+        amount: BigDecimal?,
+        currency: String,
+        direction: Direction,
+        anchorDate: LocalDate,
+        intervalMonths: Int?,
+        intervalDays: Int?,
+        autoPost: Boolean,
+    ) = viewModelScope.launch {
+        if (title.isBlank()) return@launch
+        val now = System.currentTimeMillis()
+        db.costDao().upsertTemplate(
+            CostTemplateEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                categoryId = categoryId,
+                title = title.trim(),
+                amountDecimal = amount?.plain(),
+                currency = currency,
+                direction = direction.name,
+                anchorDate = anchorDate.toString(),
+                intervalMonths = intervalMonths,
+                intervalDays = intervalDays,
+                nextDate = anchorDate.toString(),
+                autoPost = if (autoPost) 1 else 0,
+                status = "ACTIVE",
+                createdMs = now,
+                updatedMs = now,
+            )
+        )
+        notify("Recurring template saved")
+    }
+
+    fun postTemplateNow(t: CostTemplateEntity) = viewModelScope.launch {
+        val next = t.nextDate?.let(LocalDate::parse) ?: LocalDate.parse(t.anchorDate)
+        val id = repo.postTemplateOccurrence(t, next, asDraft = false)
+        notify(if (id != null) "Posted occurrence for $next" else "Occurrence already posted")
+    }
+
+    fun saveManualTrip(
+        vehicleId: String,
+        startLocal: LocalDateTime,
+        distanceM: Long,
+        durationMs: Long?,
+        startLabel: String?,
+        endLabel: String?,
+        categoryId: String?,
+        ratePerKm: BigDecimal?,
+        notes: String?,
+    ) = viewModelScope.launch {
+        val v = db.vehicleDao().getById(vehicleId) ?: return@launch
+        val now = System.currentTimeMillis()
+        val est = ratePerKm?.let { it.multiply(BigDecimal(distanceM).divide(BigDecimal(1000), MC), MC) }
+        db.tripDao().upsert(
+            TripEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                categoryId = categoryId,
+                source = "MANUAL",
+                status = "SAVED",
+                startLocal = startLocal.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                zone = v.timezone,
+                distanceM = distanceM,
+                activeDurationMs = durationMs,
+                startLabel = startLabel?.ifBlank { null },
+                endLabel = endLabel?.ifBlank { null },
+                notes = notes?.ifBlank { null },
+                rateDecimal = ratePerKm?.plain(),
+                rateUnit = "PER_KM",
+                rateMethod = "MANUAL",
+                estimateDecimal = est?.plain(),
+                currency = v.currency,
+                createdMs = now,
+                updatedMs = now,
+            )
+        )
+        notify("Manual trip saved")
+    }
+
+    fun approveTripOdo(tripId: String) = viewModelScope.launch {
+        when (val res = repo.approveTripOdometerProposal(tripId)) {
+            is DomainResult.Ok -> notify("Odometer updated")
+            is DomainResult.Err -> notify(res.error.describe())
+        }
+    }
+
+    fun deleteTrip(tripId: String) = viewModelScope.launch {
+        db.tripDao().deleteById(tripId)
+        notify("Trip deleted")
+    }
+
+    fun addLocalStation(
+        name: String,
+        brand: String?,
+        address: String?,
+        lat: Double?,
+        lon: Double?,
+        fuel: FuelFamily?,
+        price: BigDecimal?,
+        currency: String,
+    ) = viewModelScope.launch {
+        if (name.isBlank()) return@launch
+        val now = System.currentTimeMillis()
+        val stId = UUID.randomUUID().toString()
+        db.stationDao().upsert(
+            StationEntity(
+                id = stId,
+                provider = "LOCAL",
+                providerStationId = stId,
+                name = name.trim(),
+                brand = brand?.ifBlank { null },
+                address = address?.ifBlank { null },
+                latitude = lat,
+                longitude = lon,
+                observedMs = now,
+            )
+        )
+        if (fuel != null && price != null) {
+            val u = when (fuel.dimension) {
+                Dimension.VOLUME -> QuantityUnit.L
+                Dimension.MASS -> QuantityUnit.KG
+                Dimension.GAS_VOLUME -> QuantityUnit.M3
+                Dimension.ENERGY -> QuantityUnit.KWH
+            }
+            db.stationDao().upsertPrice(
+                StationPriceEntity(
+                    id = UUID.randomUUID().toString(),
+                    stationId = stId,
+                    fuelType = fuel.name,
+                    dimension = fuel.dimension.name,
+                    unit = u.name,
+                    priceDecimal = price.plain(),
+                    currency = currency,
+                    observedMs = now,
+                    source = "MANUAL_USER",
+                    quality = "CONFIRMED",
+                    recordedMs = now,
+                )
+            )
+        }
+        notify("Station saved locally")
+    }
+
+    fun toggleFavoriteStation(vehicleId: String, stationId: String, currentlyFav: Boolean) = viewModelScope.launch {
+        if (currentlyFav) db.stationDao().deleteFavorite(vehicleId, stationId)
+        else db.stationDao().upsertFavorite(FavoriteStationEntity(UUID.randomUUID().toString(), vehicleId, stationId, System.currentTimeMillis()))
+    }
+
+    fun capabilityMatrix(): List<CapabilityEntry> {
+        val prefs = prefsFlow.value
+        return listOf(
+            CapabilityEntry("Receipt OCR (Latin)", "ML Kit Bundled Offline", ProviderCapability.READY, "Offline camera/photo recognition; Bengali requires manual edit."),
+            CapabilityEntry("Weather Enrichment", "Open-Meteo", container.weatherProvider.capability(prefs.weatherOptIn), "Opt-in current & historical archive."),
+            CapabilityEntry("Station POIs", "Overpass / OSM", container.stationProviders.poiCapability(prefs.stationOverpassOptIn), "Local stations always offline; OSM POIs opt-in."),
+            CapabilityEntry("Live Fuel Prices (BD)", "Configurable Feed", container.stationProviders.livePriceFeedCapability(prefs.customPriceFeedUrl), "No default live Bangladesh price dataset; local ledger active."),
+            CapabilityEntry("Route Planner", "OpenRouteService", container.routingProvider.capability(), "Requires user ORS API key; manual distance always available."),
+            CapabilityEntry("Traffic Layer", "Route Provider", ProviderCapability.UNSUPPORTED, "Live traffic unavailable without commercial traffic tier."),
+            CapabilityEntry("Cloud Backup", prefs.cloudProvider, container.cloudBackup.capability(prefs.cloudProvider), "SAF Drive/Dropbox works without OAuth config; direct OAuth requires client ID + PKCE."),
+        )
+    }
+
+    suspend fun scanReceipt(uri: Uri): OcrScanResult? = container.ocrEngine.scanUri(uri)
+
+    suspend fun computeRoute(points: List<GeoPoint>, options: RouteOptions): ProviderResult<List<RouteAlternative>> =
+        container.routingProvider.computeRoute(points, options)
+
+    suspend fun inspectFuelioUri(uri: Uri, options: MappingOptions): DomainResult<ImportPreview> {
+        val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return DomainResult.Err(DomainError.PermissionDenied)
+        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "import.zip"
+        return container.importEngine.inspectBytes(name, bytes, "fuelio-default", options)
+    }
+
+    suspend fun commitFuelio(plan: ApprovedImportPlan): DomainResult<ReconciliationReport> =
+        container.importEngine.commit(plan, container.backupEngine)
+
+    fun wipeAllData() = viewModelScope.launch {
+        repo.wipeAllData()
+        container.creds.clearAll()
+        container.prefs.resetToDefaults()
+        notify("All vehicle ledger data wiped")
+    }
+
+    private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
+}
