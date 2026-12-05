@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
@@ -39,8 +41,12 @@ import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.EmptyStateCard
+import com.personal.vehicleledger.ui.components.IconSquircle
+import com.personal.vehicleledger.ui.components.PremiumCard
+import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
+import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -102,7 +108,11 @@ fun LogsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
+        TabRow(
+            selectedTabIndex = tab,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.secondary,
+        ) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Fuel (${filteredFuels.size})") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Costs (${filteredCosts.size})") })
             Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Timeline") })
@@ -113,8 +123,14 @@ fun LogsScreen(
             onValueChange = { query = it },
             placeholder = { Text("Search notes, station, title…") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            ),
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         )
 
         Box(modifier = Modifier.weight(1f)) {
@@ -125,7 +141,10 @@ fun LogsScreen(
                             EmptyStateCard("No Fuel Entries", "Log your first fill-up offline.", "+ Add Fuel", onAddFuel)
                         }
                     } else {
-                        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             items(filteredFuels, key = { it.id }) { f ->
                                 val odo = odoById[f.odoId]
                                 val seg = segByEndId[f.id]
@@ -135,28 +154,56 @@ fun LogsScreen(
                                     Economy.compute(seg.distanceM, BigDecimal(seg.consumedDecimal), econUnit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain()
                                 } else null
 
-                                OutlinedCard(modifier = Modifier.fillMaxWidth().clickable { onEditFuel(f.id) }) {
-                                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                "${f.localDatetime.take(16).replace('T', ' ')} • ${f.fillKind}" + if (f.missedPrevious == 1) " (Missed)" else "",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                            Text("${f.originalQuantity} ${f.originalUnit} ${f.fuelType}", fontWeight = FontWeight.SemiBold)
-                                            Text(
-                                                "Odo: ${odo?.let { formatDistance(it.logicalM, distUnit) } ?: "-"}" +
-                                                    (econ?.let { " • $it ${econUnit.label}" } ?: ""),
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
+                                PremiumCard(onClick = { onEditFuel(f.id) }) {
+                                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        IconSquircle(
+                                            icon = Icons.Default.LocalGasStation,
+                                            backgroundColor = PvlBrandColors.FuelPeachBg,
+                                            iconTint = PvlBrandColors.FuelPeachFg,
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    f.localDatetime.take(16).replace('T', ' '),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                StatusPill(
+                                                    text = f.fillKind + if (f.missedPrevious == 1) " • Missed" else "",
+                                                    backgroundColor = PvlBrandColors.FuelPeachBg,
+                                                    textColor = PvlBrandColors.FuelPeachFg,
+                                                )
+                                            }
+                                            Text("${f.originalQuantity} ${f.originalUnit} ${f.fuelType}", fontWeight = FontWeight.Bold)
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    "Odo: ${odo?.let { formatDistance(it.logicalM, distUnit) } ?: "-"}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                econ?.let {
+                                                    StatusPill(
+                                                        text = "$it ${econUnit.label}",
+                                                        backgroundColor = PvlBrandColors.EconGreenBg,
+                                                        textColor = PvlBrandColors.EconGreenFg,
+                                                    )
+                                                }
+                                            }
                                             if (!f.stationLabel.isNullOrBlank() || !f.notes.isNullOrBlank()) {
-                                                Text(listOfNotNull(f.stationLabel, f.notes).joinToString(" — "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                                Text(
+                                                    listOfNotNull(f.stationLabel, f.notes).joinToString(" — "),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
-                                            Text(formatMoney(f.paidDecimal, f.currency, state.prefs.privacyMode), fontWeight = FontWeight.Bold)
+                                            Text(formatMoney(f.paidDecimal, f.currency, state.prefs.privacyMode), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                             IconButton(onClick = { deleteFuelId = f.id }) {
-                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete fuel entry")
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete fuel entry", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
                                     }
@@ -171,21 +218,45 @@ fun LogsScreen(
                             EmptyStateCard("No Cost Entries", "Track maintenance, insurance, tolls, or vehicle income.", "+ Add Cost", onAddCost)
                         }
                     } else {
-                        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             items(filteredCosts, key = { it.id }) { c ->
                                 val catName = catById[c.categoryId]?.name ?: "Other"
-                                OutlinedCard(modifier = Modifier.fillMaxWidth().clickable { onEditCost(c.id) }) {
-                                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("${c.localDatetime.take(10)} • $catName • ${c.direction}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
-                                            Text(c.title, fontWeight = FontWeight.SemiBold)
-                                            c.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
+                                val isIncome = c.direction == "INCOME"
+                                PremiumCard(onClick = { onEditCost(c.id) }) {
+                                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        IconSquircle(
+                                            icon = if (isIncome) Icons.Default.Savings else Icons.Default.Receipt,
+                                            backgroundColor = if (isIncome) PvlBrandColors.EconGreenBg else PvlBrandColors.OdoBlueBg,
+                                            iconTint = if (isIncome) PvlBrandColors.EconGreenFg else PvlBrandColors.OdoBlueFg,
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(c.localDatetime.take(10), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                StatusPill(
+                                                    text = catName,
+                                                    backgroundColor = PvlBrandColors.ServiceStoneBg,
+                                                    textColor = PvlBrandColors.ServiceStoneFg,
+                                                )
+                                            }
+                                            Text(c.title, fontWeight = FontWeight.Bold)
+                                            c.notes?.let {
+                                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
-                                            val prefix = if (c.direction == "INCOME") "+" else ""
-                                            Text(prefix + formatMoney(c.amountDecimal, c.currency, state.prefs.privacyMode), fontWeight = FontWeight.Bold)
+                                            val prefix = if (isIncome) "+" else ""
+                                            Text(
+                                                prefix + formatMoney(c.amountDecimal, c.currency, state.prefs.privacyMode),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isIncome) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                                            )
                                             IconButton(onClick = { deleteCostId = c.id }) {
-                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete cost entry")
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete cost entry", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
                                     }
@@ -195,20 +266,32 @@ fun LogsScreen(
                     }
                 }
                 else -> {
-                    val timeline = (filteredFuels.map { Triple(it.localDatetime, "FUEL: ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode)) } +
-                        filteredCosts.map { Triple(it.localDatetime, "${it.direction}: ${it.title}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode)) } +
-                        state.trips.map { Triple(it.startLocal, "TRIP: ${it.startLabel ?: "Recorded"}", it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-") })
-                        .sortedByDescending { it.first }
-                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(timeline) { (dt, title, right) ->
-                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(dt.take(16).replace('T', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(title, style = MaterialTheme.typography.bodyMedium)
-                                }
-                                Text(right, fontWeight = FontWeight.SemiBold)
+                    val timeline = (filteredFuels.map { TimelineItem(it.localDatetime, "FUEL: ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode), 0) } +
+                        filteredCosts.map { TimelineItem(it.localDatetime, "${it.direction}: ${it.title}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode), 1) } +
+                        state.trips.map { TimelineItem(it.startLocal, "TRIP: ${it.startLabel ?: "Recorded"}", it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-", 2) })
+                        .sortedByDescending { it.dt }
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(timeline) { item ->
+                            val (icon, bg, fg) = when (item.kind) {
+                                0 -> Triple(Icons.Default.LocalGasStation, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg)
+                                1 -> Triple(Icons.Default.Receipt, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg)
+                                else -> Triple(Icons.Default.Route, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
                             }
-                            HorizontalDivider()
+                            PremiumCard {
+                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    IconSquircle(icon, bg, fg, size = 32.dp, iconSize = 16.dp, cornerRadius = 9.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.dt.take(16).replace('T', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(item.right, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
@@ -216,6 +299,9 @@ fun LogsScreen(
 
             FloatingActionButton(
                 onClick = { if (tab == 1) onAddCost() else onAddFuel() },
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add entry")
@@ -258,21 +344,33 @@ fun FuelFormScreen(
     val existingOdo = remember(existing, state.odoObservations) { existing?.let { f -> state.odoObservations.firstOrNull { it.id == f.odoId } } }
     val scope = rememberCoroutineScope()
 
+    val initOdo = remember(existingOdo) { existingOdo?.rawDecimal ?: "" }
+    val initQty = remember(existing) { existing?.originalQuantity ?: "" }
+    val initUnitPrice = remember(existing) { existing?.unitPriceDecimal ?: "" }
+    val initPaid = remember(existing) { existing?.paidDecimal ?: "" }
+    val initDiscount = remember(existing) { existing?.discountInputDecimal ?: "" }
+    val initFillKind = remember(existing) { existing?.let { runCatching { FillKind.valueOf(it.fillKind) }.getOrNull() } ?: FillKind.FULL }
+    val initMissed = remember(existing) { existing?.missedPrevious == 1 }
+    val initExcl = remember(existing) { existing?.let { if (it.excludedDistanceM > 0) (it.excludedDistanceM / 1000.0).toString() else "" } ?: "" }
+    val initStation = remember(existing) { existing?.stationLabel ?: "" }
+    val initCity = remember(existing) { existing?.city ?: "" }
+    val initNotes = remember(existing) { existing?.notes ?: "" }
+
     var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
     var fuelFamily by remember(existing) { mutableStateOf(existing?.let { runCatching { FuelFamily.valueOf(it.fuelType) }.getOrNull() } ?: FuelFamily.PETROL) }
-    var odoText by remember(existingOdo) { mutableStateOf(existingOdo?.rawDecimal ?: "") }
-    var qtyText by remember(existing) { mutableStateOf(existing?.originalQuantity ?: "") }
-    var unitPriceText by remember(existing) { mutableStateOf(existing?.unitPriceDecimal ?: "") }
-    var paidText by remember(existing) { mutableStateOf(existing?.paidDecimal ?: "") }
-    var discountText by remember(existing) { mutableStateOf(existing?.discountInputDecimal ?: "") }
-    var fillKind by remember(existing) { mutableStateOf(existing?.let { runCatching { FillKind.valueOf(it.fillKind) }.getOrNull() } ?: FillKind.FULL) }
-    var missedPrevious by remember(existing) { mutableStateOf(existing?.missedPrevious == 1) }
-    var excludedKmText by remember(existing) { mutableStateOf(existing?.let { if (it.excludedDistanceM > 0) (it.excludedDistanceM / 1000.0).toString() else "" } ?: "") }
+    var odoText by remember(initOdo) { mutableStateOf(initOdo) }
+    var qtyText by remember(initQty) { mutableStateOf(initQty) }
+    var unitPriceText by remember(initUnitPrice) { mutableStateOf(initUnitPrice) }
+    var paidText by remember(initPaid) { mutableStateOf(initPaid) }
+    var discountText by remember(initDiscount) { mutableStateOf(initDiscount) }
+    var fillKind by remember(initFillKind) { mutableStateOf(initFillKind) }
+    var missedPrevious by remember(initMissed) { mutableStateOf(initMissed) }
+    var excludedKmText by remember(initExcl) { mutableStateOf(initExcl) }
     var beforePctText by remember { mutableStateOf("") }
     var afterPctText by remember { mutableStateOf("") }
-    var stationText by remember(existing) { mutableStateOf(existing?.stationLabel ?: "") }
-    var cityText by remember(existing) { mutableStateOf(existing?.city ?: "") }
-    var notesText by remember(existing) { mutableStateOf(existing?.notes ?: "") }
+    var stationText by remember(initStation) { mutableStateOf(initStation) }
+    var cityText by remember(initCity) { mutableStateOf(initCity) }
+    var notesText by remember(initNotes) { mutableStateOf(initNotes) }
     var weatherText by remember { mutableStateOf("") }
     var weatherId by remember(existing) { mutableStateOf(existing?.weatherId) }
     var attachUri by remember { mutableStateOf<Uri?>(null) }
@@ -281,7 +379,13 @@ fun FuelFormScreen(
     var needResetConfirm by remember { mutableStateOf<String?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
 
-    val hasEdits = odoText.isNotEmpty() || qtyText.isNotEmpty() || paidText.isNotEmpty()
+    val hasEdits = if (existing == null) {
+        odoText.isNotEmpty() || qtyText.isNotEmpty() || paidText.isNotEmpty() || unitPriceText.isNotEmpty() || notesText.isNotEmpty() || attachUri != null
+    } else {
+        odoText != initOdo || qtyText != initQty || unitPriceText != initUnitPrice || paidText != initPaid ||
+            discountText != initDiscount || fillKind != initFillKind || missedPrevious != initMissed ||
+            excludedKmText != initExcl || stationText != initStation || cityText != initCity || notesText != initNotes || attachUri != null
+    }
     BackHandler(enabled = hasEdits) { showDiscardDialog = true }
 
     val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -522,7 +626,9 @@ fun FuelFormScreen(
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
             ) { Text("Save Fuel Entry") }
             Spacer(Modifier.height(80.dp))
         }
@@ -717,7 +823,9 @@ fun CostFormScreen(
                         if (res is DomainResult.Ok) { vm.notify("Cost saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
             ) { Text("Save") }
             Spacer(Modifier.height(80.dp))
         }
@@ -752,7 +860,7 @@ private fun AttachedReceiptsStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             loaded.forEach { (media, bmp) ->
-                OutlinedCard {
+                OutlinedCard(shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (bmp != null) {
                             Image(
@@ -775,3 +883,5 @@ private fun AttachedReceiptsStrip(
         }
     }
 }
+
+private data class TimelineItem(val dt: String, val title: String, val right: String, val kind: Int)
