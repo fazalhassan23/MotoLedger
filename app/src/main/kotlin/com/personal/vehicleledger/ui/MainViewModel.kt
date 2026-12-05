@@ -3,6 +3,7 @@ package com.personal.vehicleledger.ui
 import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personal.vehicleledger.VehicleLedgerApp
@@ -19,6 +20,8 @@ import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
+import com.personal.vehicleledger.widgets.DashboardWidget
+import com.personal.vehicleledger.widgets.QuickTripWidget
 import com.pvl.domain.*
 import com.pvl.domain.fuelio.MappingOptions
 import kotlinx.coroutines.Dispatchers
@@ -157,6 +160,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectVehicle(id: String) = viewModelScope.launch {
         container.prefs.setActiveVehicle(id)
+        refreshWidgets()
+    }
+
+    fun refreshWidgets() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<Application>()
+                DashboardWidget().updateAll(app)
+                QuickTripWidget().updateAll(app)
+            }
+        }
+    }
+
+    fun updateVehicle(
+        existing: VehicleEntity,
+        name: String,
+        kind: String,
+        make: String?,
+        model: String?,
+        year: Int?,
+        vin: String?,
+        plate: String?,
+        insuranceRef: String?,
+    ) = viewModelScope.launch {
+        if (name.isBlank()) {
+            notify("Vehicle name is required")
+            return@launch
+        }
+        db.vehicleDao().upsert(
+            existing.copy(
+                name = name.trim(),
+                kind = kind,
+                make = make?.trim()?.ifEmpty { null },
+                model = model?.trim()?.ifEmpty { null },
+                modelYear = year,
+                vin = vin?.trim()?.ifEmpty { null },
+                plate = plate?.trim()?.ifEmpty { null },
+                insuranceRef = insuranceRef?.trim()?.ifEmpty { null },
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
+        refreshWidgets()
+        notify("Vehicle updated")
+    }
+
+    fun updateTank(
+        existing: TankEntity,
+        name: String,
+        displayUnit: QuantityUnit,
+        economyUnit: EconomyUnit,
+        capacity: BigDecimal?,
+        reserve: BigDecimal?,
+    ) = viewModelScope.launch {
+        if (name.isBlank()) {
+            notify("Tank name is required")
+            return@launch
+        }
+        if (displayUnit.dimension.name != existing.dimension || economyUnit.dimension.name != existing.dimension) {
+            notify("Incompatible unit dimension for this tank")
+            return@launch
+        }
+        db.vehicleDao().upsertTank(
+            existing.copy(
+                name = name.trim(),
+                displayUnit = displayUnit.name,
+                economyUnit = economyUnit.name,
+                capacityDecimal = capacity?.plain(),
+                reserveDecimal = reserve?.plain(),
+            )
+        )
+        repo.rebuildConsumptionSegments(existing.vehicleId)
+        refreshWidgets()
+        notify("Tank updated")
     }
 
     fun addVehicle(
@@ -182,6 +258,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )) {
             is DomainResult.Ok -> {
                 container.prefs.setActiveVehicle(res.value)
+                refreshWidgets()
                 notify("Vehicle added")
             }
             is DomainResult.Err -> notify(res.error.describe())
@@ -239,11 +316,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        if (res is DomainResult.Ok) refreshWidgets()
         return res
     }
 
     fun deleteFuel(fuelId: String) = viewModelScope.launch {
         repo.deleteFuelEntry(fuelId)
+        refreshWidgets()
         notify("Fuel record deleted")
     }
 
@@ -405,7 +484,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 updatedMs = now,
             )
         )
+        refreshWidgets()
         notify("Manual trip saved")
+    }
+
+    fun updateTrip(
+        existing: TripEntity,
+        startLocal: LocalDateTime,
+        distanceM: Long?,
+        durationMs: Long?,
+        startLabel: String?,
+        endLabel: String?,
+        categoryId: String?,
+        ratePerKm: BigDecimal?,
+        notes: String?,
+    ) = viewModelScope.launch {
+        val est = if (ratePerKm != null && distanceM != null) {
+            ratePerKm.multiply(BigDecimal(distanceM).divide(BigDecimal(1000), MC), MC)
+        } else null
+        db.tripDao().upsert(
+            existing.copy(
+                startLocal = startLocal.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                distanceM = distanceM,
+                activeDurationMs = durationMs,
+                startLabel = startLabel?.trim()?.ifEmpty { null },
+                endLabel = endLabel?.trim()?.ifEmpty { null },
+                categoryId = categoryId,
+                rateDecimal = ratePerKm?.plain(),
+                rateUnit = if (ratePerKm != null) "PER_KM" else existing.rateUnit,
+                rateMethod = if (ratePerKm != null) "MANUAL" else existing.rateMethod,
+                estimateDecimal = est?.plain(),
+                notes = notes?.trim()?.ifEmpty { null },
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
+        notify("Trip updated")
     }
 
     fun approveTripOdo(tripId: String) = viewModelScope.launch {
@@ -509,13 +622,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun commitFuelio(plan: ApprovedImportPlan): DomainResult<ReconciliationReport> = withContext(Dispatchers.IO) {
-        container.importEngine.commit(plan, container.backupEngine)
+        container.importEngine.commit(plan, container.backupEngine).also {
+            if (it is DomainResult.Ok) refreshWidgets()
+        }
     }
 
     fun wipeAllData() = viewModelScope.launch {
         repo.wipeAllData()
         container.creds.clearAll()
         container.prefs.resetToDefaults()
+        refreshWidgets()
         notify("All vehicle ledger data wiped")
     }
 

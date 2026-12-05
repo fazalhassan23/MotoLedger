@@ -40,6 +40,7 @@ import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
+import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.PremiumCard
@@ -355,9 +356,14 @@ fun FuelFormScreen(
     val initStation = remember(existing) { existing?.stationLabel ?: "" }
     val initCity = remember(existing) { existing?.city ?: "" }
     val initNotes = remember(existing) { existing?.notes ?: "" }
+    val initDateTime = remember(existing, active.timezone) {
+        existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() }
+            ?: LocalDateTime.now(ZoneId.of(active.timezone)).withSecond(0).withNano(0)
+    }
 
     var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
     var fuelFamily by remember(existing) { mutableStateOf(existing?.let { runCatching { FuelFamily.valueOf(it.fuelType) }.getOrNull() } ?: FuelFamily.PETROL) }
+    var entryDateTime by remember(initDateTime) { mutableStateOf(initDateTime) }
     var odoText by remember(initOdo) { mutableStateOf(initOdo) }
     var qtyText by remember(initQty) { mutableStateOf(initQty) }
     var unitPriceText by remember(initUnitPrice) { mutableStateOf(initUnitPrice) }
@@ -384,7 +390,8 @@ fun FuelFormScreen(
     } else {
         odoText != initOdo || qtyText != initQty || unitPriceText != initUnitPrice || paidText != initPaid ||
             discountText != initDiscount || fillKind != initFillKind || missedPrevious != initMissed ||
-            excludedKmText != initExcl || stationText != initStation || cityText != initCity || notesText != initNotes || attachUri != null
+            excludedKmText != initExcl || stationText != initStation || cityText != initCity || notesText != initNotes ||
+            entryDateTime != initDateTime || attachUri != null
     }
     BackHandler(enabled = hasEdits) { showDiscardDialog = true }
 
@@ -443,6 +450,8 @@ fun FuelFormScreen(
                     }
                 }
             }
+
+            DateTimeSelectorRow(dateTime = entryDateTime, onDateTimeChange = { entryDateTime = it })
 
             OutlinedTextField(
                 value = odoText,
@@ -590,7 +599,7 @@ fun FuelFormScreen(
                             id = existing?.id,
                             vehicleId = active.id,
                             tankId = tank?.id.orEmpty(),
-                            localDateTime = existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() } ?: LocalDateTime.now(ZoneId.of(active.timezone)),
+                            localDateTime = entryDateTime,
                             zone = active.timezone,
                             odoRaw = odoV,
                             odoUnit = distUnit,
@@ -650,7 +659,7 @@ fun FuelFormScreen(
                                 id = existing?.id,
                                 vehicleId = active.id,
                                 tankId = tank?.id.orEmpty(),
-                                localDateTime = LocalDateTime.now(ZoneId.of(active.timezone)),
+                                localDateTime = entryDateTime,
                                 zone = active.timezone,
                                 odoRaw = odoV,
                                 odoUnit = distUnit,
@@ -723,15 +732,22 @@ fun CostFormScreen(
 ) {
     val active = state.activeVehicle ?: return
     val existing = remember(editCostId, state.costs) { state.costs.firstOrNull { it.id == editCostId } }
+    val existingOdo = remember(existing, state.odoObservations) { existing?.odoId?.let { oid -> state.odoObservations.firstOrNull { it.id == oid } } }
     val scope = rememberCoroutineScope()
 
     var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
     var categoryId by remember(existing, state.costCategories) { mutableStateOf(existing?.categoryId ?: state.costCategories.firstOrNull()?.id ?: "cat_service") }
     var direction by remember(existing) { mutableStateOf(existing?.let { Direction.valueOf(it.direction) } ?: Direction.EXPENSE) }
     var amountText by remember(existing) { mutableStateOf(existing?.amountDecimal ?: "") }
-    var odoText by remember { mutableStateOf("") }
+    var odoText by remember(existingOdo) { mutableStateOf(existingOdo?.rawDecimal ?: "") }
     var vendorText by remember(existing) { mutableStateOf(existing?.vendor ?: "") }
     var notesText by remember(existing) { mutableStateOf(existing?.notes ?: "") }
+    var entryDateTime by remember(existing, active.timezone) {
+        mutableStateOf(
+            existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() }
+                ?: LocalDateTime.now(ZoneId.of(active.timezone)).withSecond(0).withNano(0)
+        )
+    }
     var newCategoryName by remember { mutableStateOf("") }
     var attachUri by remember { mutableStateOf<Uri?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -759,6 +775,8 @@ fun CostFormScreen(
                 FilterChip(selected = direction == Direction.INCOME, onClick = { direction = Direction.INCOME }, label = { Text("Income") })
             }
 
+            DateTimeSelectorRow(dateTime = entryDateTime, onDateTimeChange = { entryDateTime = it })
+
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 value = amountText, onValueChange = { amountText = it },
@@ -766,6 +784,8 @@ fun CostFormScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
+            DateTimeSelectorRow(dateTime = entryDateTime, onDateTimeChange = { entryDateTime = it })
+
             OutlinedTextField(
                 value = odoText, onValueChange = { odoText = it },
                 label = { Text("Odometer (${active.distanceUnit}, optional)") },
@@ -807,7 +827,7 @@ fun CostFormScreen(
                                     vehicleId = active.id,
                                     categoryId = categoryId,
                                     title = title,
-                                    localDateTime = existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() } ?: LocalDateTime.now(ZoneId.of(active.timezone)),
+                                    localDateTime = entryDateTime,
                                     zone = active.timezone,
                                     odoRaw = odoText.toDecimalOrNull(),
                                     odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
