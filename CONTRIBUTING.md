@@ -1,17 +1,16 @@
-# Contributing Guidelines
+# Contributing
 
-## Branching and Commits
-- Use feature/fix/docs branches (`feature/FR-xx-short-name`, `fix/...`, `docs/...`) when collaborating via PRs; keep `main` green.
-- Use Conventional Commits (`feat(domain): ...`, `feat(app): ...`, `fix(import): ...`, `docs: ...`) with concise explanations of why changes were made.
-- Never commit personal Fuelio backups, signing keystores (`*.jks`, `*.keystore`, `keystore.properties`), build artifacts (`*.apk`), or local `.toolchain/` binaries.
-
-## Verification Gates
-Before committing or merging any change:
-```sh
-. ./env.sh
-./gradlew :core:domain:test :core:domain:jacocoTestReport
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-```
-- Pure calculation and migration rules belong in `:core:domain` with `BigDecimal` arithmetic (never `Double` for money) and deterministic tests.
-- Multi-table Room mutations must run inside `db.withTransaction { ... }` and preserve `PRAGMA foreign_keys = ON`.
-- Update `docs/RTM.md`, `FEATURE_LOG.md`, `CHANGELOG.md`, and `docs/TEST_REPORT.md` in the same change.
+1. **Engineering Rules & Architecture**: Read [AGENTS.md](AGENTS.md), [PROJECT_STATUS.md](PROJECT_STATUS.md), and [docs/RTM.md](docs/RTM.md) before making changes.
+2. **Branching & Workflow**:
+   - Create short-lived feature or chore branches (`feat/<feature>`, `fix/<issue>`, `chore/<task>`) from `staging`.
+   - Use Conventional Commits (`feat(...)`, `fix(...)`, `test(...)`, `docs(...)`, `chore(...)`).
+   - Open a PR using `.github/pull_request_template.md` targeting `staging`, and merge with `--no-ff` after verification.
+3. **Domain & Database Invariants**:
+   - All financial and fuel quantity math must use `BigDecimal` (`MathContext.DECIMAL128`), never `Double`.
+   - Distance is stored as canonical integer metres (`HALF_EVEN` rounded once on conversion).
+   - Null values represent unknown data and must never be coerced to zero.
+   - Room schema updates require explicit `Migration(n, n+1)` + migration tests; never use `fallbackToDestructiveMigration()`.
+4. **Privacy & Exclusions**:
+   - Never commit personal Fuelio `.fuelio.zip` archives, GPS tracks, receipt photos, keystores (`.jks`), `keystore.properties`, or OAuth client secrets/tokens.
+5. **Verification**:
+   - Run `:core:domain:test :core:domain:jacocoTestReport`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:assembleDebug` (plus `:app:assembleRelease` and `apksigner verify` when signing config is present) and record exact observed outputs in [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
