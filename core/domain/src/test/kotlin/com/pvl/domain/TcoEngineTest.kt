@@ -131,6 +131,7 @@ class TcoEngineTest {
             costRecordsForAnalytics = listOf(
                 CostRecord(YearMonth.of(2026, 1), "BDT", BigDecimal("800"), Direction.EXPENSE, "Service"),
                 CostRecord(YearMonth.of(2026, 1), "BDT", BigDecimal("2000"), Direction.EXPENSE, "Insurance"),
+                CostRecord(YearMonth.of(2026, 1), "BDT", BigDecimal("500"), Direction.INCOME, "Rebate"),
             ),
             totalDistanceM = 500_000L,
         )
@@ -140,8 +141,19 @@ class TcoEngineTest {
         assertTrue(doc.disclaimers.any { it.contains("exclude depreciation") })
         assertNotNull(doc.tcoSummary)
         assertEquals(BigDecimal("4000"), doc.tcoSummary!!.operatingGross)
+        assertEquals(BigDecimal("3500"), doc.tcoSummary!!.operatingNet)
+        assertEquals(BigDecimal("4000"), doc.tcoSummary!!.slices.fold(BigDecimal.ZERO) { acc, s -> acc.add(s.amount, MC) })
+        assertTrue(doc.sections.any { it.title == "Operating Cost Breakdown" })
         assertTrue(doc.sections.any { it.title == "Unit Economics" })
         assertTrue(doc.sections.any { it.title == "Cost Share Breakdown" })
         assertTrue(doc.sections.any { it.title.startsWith("Monthly Spend Breakdown") })
+
+        val plain = ReportBuilder.toPlainText(doc)
+        assertTrue(plain.startsWith("=== Operating Cost ==="))
+        assertTrue(plain.contains("Operating costs exclude depreciation. Purchase and resale values are unavailable."))
+
+        val csv = ReportBuilder.toCsv(doc)
+        assertTrue(csv.contains("Operating Cost"))
+        assertTrue(csv.contains("Operating costs exclude depreciation. Purchase and resale values are unavailable."))
     }
 }

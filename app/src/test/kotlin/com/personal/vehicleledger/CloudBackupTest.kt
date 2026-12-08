@@ -15,6 +15,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,6 +110,54 @@ class CloudBackupTest {
         val result = manager.listBackups("DROPBOX")
         assertTrue(result is ProviderResult.Ok)
         assertEquals(listOf("/first", "/second"), (result as ProviderResult.Ok).value.map { it.id })
+    }
+
+    @Test
+    fun dropboxLaterPageFailureReturnsErrorInsteadOfPartialList() = runBlocking {
+        creds.clearAll()
+        creds.put("dropbox_access_token", "access")
+        val failingPageTwo = manager { request ->
+            when (request.url.encodedPath) {
+                "/2/files/list_folder" -> response(request, 200, """
+                    {"entries":[{".tag":"file","path_lower":"/first"}],"has_more":true,"cursor":"next"}
+                """.trimIndent())
+                "/2/files/list_folder/continue" -> response(request, 500, """{"error":"server_error"}""")
+                else -> error("Unexpected request ${request.url.encodedPath}")
+            }
+        }
+        val err = failingPageTwo.listBackups("DROPBOX")
+        assertEquals(ProviderResult.Err(DomainError.ProviderError(500, "Fixture")), err)
+
+        val emptyCursor = manager { request ->
+            response(request, 200, """{"entries":[{".tag":"file","path_lower":"/first"}],"has_more":true,"cursor":""}""")
+        }
+        assertTrue(emptyCursor.listBackups("DROPBOX") is ProviderResult.Err)
+    }
+
+    @Test
+    fun missingRefreshTokenAndJsonNullRefreshAreHandledSafely() = runBlocking {
+        creds.clearAll()
+        creds.putAll("drive_client_id" to "client", "drive_access_token" to "expired")
+        var tokenCalled = false
+        val noRefreshManager = manager { request ->
+            if (request.url.encodedPath.endsWith("/token")) tokenCalled = true
+            response(request, 401)
+        }
+        assertEquals(ProviderResult.Err(DomainError.PermissionDenied), noRefreshManager.listBackups("DRIVE"))
+        assertEquals(false, tokenCalled)
+
+        creds.clearAll()
+        creds.putAll(
+            SecureCredentialStore.KEY_DRIVE_CLIENT_ID to "client",
+            SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER to "verifier",
+            SecureCredentialStore.KEY_OAUTH_PKCE_PROVIDER to "DRIVE",
+        )
+        val exchangeManager = manager { request ->
+            response(request, 200, """{"access_token":"fresh-access","refresh_token":null}""")
+        }
+        assertEquals(ProviderResult.Ok("DRIVE"), exchangeManager.exchangeAuthorizationCode("auth-code"))
+        assertEquals("fresh-access", creds.get(SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN))
+        assertNull(creds.get(SecureCredentialStore.KEY_DRIVE_REFRESH_TOKEN))
     }
 
     private fun manager(respond: (Request) -> Response): CloudBackupManager {

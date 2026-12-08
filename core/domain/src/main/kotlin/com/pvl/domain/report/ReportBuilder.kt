@@ -504,14 +504,19 @@ object ReportBuilder {
         append(CsvParser.line(listOf("Report", doc.title), spreadsheetSafe))
         doc.metadata.forEach { (k, v) -> append(CsvParser.line(listOf(k, v), spreadsheetSafe)) }
         append(CsvParser.line(emptyList(), spreadsheetSafe))
-        for (s in doc.sections) {
-            append(CsvParser.line(listOf(s.title), spreadsheetSafe))
-            s.summaryPairs.forEach { (k, v) -> append(CsvParser.line(listOf(k, v), spreadsheetSafe)) }
-            if (s.headers.isNotEmpty()) {
-                append(CsvParser.line(s.headers, spreadsheetSafe))
-                s.rows.forEach { r -> append(CsvParser.line(r, spreadsheetSafe)) }
+        if (doc.isEmpty) {
+            append(CsvParser.line(listOf("Note", "No records available for the selected filters."), spreadsheetSafe))
+        } else {
+            for (s in doc.sections) {
+                append(CsvParser.line(listOf(s.title), spreadsheetSafe))
+                s.summaryPairs.forEach { (k, v) -> append(CsvParser.line(listOf(k, v), spreadsheetSafe)) }
+                if (s.headers.isNotEmpty()) {
+                    append(CsvParser.line(s.headers, spreadsheetSafe))
+                    s.rows.forEach { r -> append(CsvParser.line(r, spreadsheetSafe)) }
+                }
+                append(CsvParser.line(emptyList(), spreadsheetSafe))
             }
-            append(CsvParser.line(emptyList(), spreadsheetSafe))
         }
+        doc.disclaimers.forEach { append(CsvParser.line(listOf("Note", it), spreadsheetSafe)) }
     }
 }

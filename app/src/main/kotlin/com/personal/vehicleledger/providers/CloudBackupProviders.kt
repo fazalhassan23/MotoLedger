@@ -122,9 +122,9 @@ class CloudBackupManager internal constructor(
                 calls.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext ProviderResult.Err(DomainError.ProviderError(resp.code, resp.message))
                     val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-                    val access = obj["access_token"]?.jsonPrimitive?.content
+                    val access = obj["access_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                         ?: return@withContext ProviderResult.Err(DomainError.ProviderError(resp.code, "Missing access_token"))
-                    val refresh = obj["refresh_token"]?.jsonPrimitive?.content
+                    val refresh = obj["refresh_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                     val keys = tokenKeys(provider)
                     creds.putAll(
                         keys.access to access,
@@ -274,7 +274,8 @@ class CloudBackupManager internal constructor(
             .build()
         return authorizedRequest("DRIVE", req) { resp ->
             val obj = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-            ProviderResult.Ok(RemoteBackupMeta(obj["id"]?.jsonPrimitive?.content ?: filename, filename, null, bytes.size.toLong()))
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: filename
+            ProviderResult.Ok(RemoteBackupMeta(id, filename, null, bytes.size.toLong()))
         }
     }
 
@@ -291,9 +292,9 @@ class CloudBackupManager internal constructor(
         ProviderResult.Ok(
             arr.mapNotNull { el ->
                 val o = el.jsonObject
-                val id = o["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                val name = o["name"]?.jsonPrimitive?.content ?: id
-                RemoteBackupMeta(id, name, o["modifiedTime"]?.jsonPrimitive?.content, o["size"]?.jsonPrimitive?.content?.toLongOrNull())
+                val id = o["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = o["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: id
+                RemoteBackupMeta(id, name, o["modifiedTime"]?.jsonPrimitive?.contentOrNull, o["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull())
             }
         )
     } catch (_: Exception) {
@@ -308,7 +309,8 @@ class CloudBackupManager internal constructor(
             .build()
         return authorizedRequest("DROPBOX", req) { resp ->
             val o = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-            ProviderResult.Ok(RemoteBackupMeta(o["path_lower"]?.jsonPrimitive?.content ?: "/$filename", filename, o["server_modified"]?.jsonPrimitive?.content, bytes.size.toLong()))
+            val path = o["path_lower"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "/$filename"
+            ProviderResult.Ok(RemoteBackupMeta(path, filename, o["server_modified"]?.jsonPrimitive?.contentOrNull, bytes.size.toLong()))
         }
     }
 
@@ -339,15 +341,19 @@ class CloudBackupManager internal constructor(
     private fun readDropboxPage(response: Response): ProviderResult<DropboxPage> {
         val page = json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
         val cursor = if (page.getValue("has_more").jsonPrimitive.boolean) {
-            page.getValue("cursor").jsonPrimitive.content.takeIf { it.isNotBlank() }
+            page["cursor"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: return ProviderResult.Err(DomainError.ProviderError(null, "Dropbox returned an empty cursor"))
         } else null
         val backups = page.getValue("entries").jsonArray.mapNotNull { entry ->
             val file = entry.jsonObject
-            if (file[".tag"]?.jsonPrimitive?.content != "file") return@mapNotNull null
-            val path = file["path_lower"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            RemoteBackupMeta(path, file["name"]?.jsonPrimitive?.content ?: path,
-                file["server_modified"]?.jsonPrimitive?.content, file["size"]?.jsonPrimitive?.content?.toLongOrNull())
+            if (file[".tag"]?.jsonPrimitive?.contentOrNull != "file") return@mapNotNull null
+            val path = file["path_lower"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            RemoteBackupMeta(
+                path,
+                file["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: path,
+                file["server_modified"]?.jsonPrimitive?.contentOrNull,
+                file["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+            )
         }
         return ProviderResult.Ok(DropboxPage(backups, cursor))
     }

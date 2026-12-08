@@ -355,7 +355,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             mutableStateOf(if (provider == "NONE") "" else vm.container.creds.get(key) ?: "")
         }
         var manualTokenOrCode by remember(provider) { mutableStateOf("") }
-        var remoteBackups by remember { mutableStateOf<List<RemoteBackupMeta>>(emptyList()) }
+        var remoteBackups by remember(provider) { mutableStateOf<List<RemoteBackupMeta>>(emptyList()) }
         var cloudBusy by remember { mutableStateOf(false) }
 
         Text("Direct Cloud Backup (OAuth2 PKCE + SAF)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -463,7 +463,10 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                                         remoteBackups = ls.value
                                         statusMsg = "Found ${ls.value.size} cloud backup(s) on $provider"
                                     }
-                                    is ProviderResult.Err -> statusMsg = ls.error.describe()
+                                    is ProviderResult.Err -> {
+                                        remoteBackups = emptyList()
+                                        statusMsg = ls.error.describe()
+                                    }
                                 }
                             } finally {
                                 cloudBusy = false

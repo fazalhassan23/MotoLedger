@@ -372,7 +372,38 @@ class EndToEndInstrumentationTest {
         // Only the closing fill lies in 30D, so the interval cannot supply a distance.
         composeRule.onNode(hasText("Unavailable") and hasAnySibling(hasText("Distance"))).assertExists()
         composeRule.onNodeWithText("All").performScrollTo().performClick()
-        composeRule.onNodeWithText("400.0 km", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("400 km", substring = false).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Cost Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Gross Costs", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("=== Operating Cost ===", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Operating costs exclude depreciation.", substring = true).performScrollTo().assertIsDisplayed()
+
+        // Add an in-range closing fill (today, 1525 km, 10 L -> 125 km @ 12.5 km/L) and a future-dated fill (+5d, 1825 km)
+        runBlocking {
+            val vId = app.container.db.vehicleDao().getAll().single().id
+            val tank = app.container.db.vehicleDao().getTanks(vId).single()
+            val today = LocalDate.now()
+            for ((daysOffset, odometer) in listOf(0L to 1525, 5L to 1825)) {
+                val saved = app.container.repo.saveFuelEntry(
+                    SaveFuelCommand(
+                        vehicleId = vId, tankId = tank.id, localDateTime = today.plusDays(daysOffset).atTime(12, 0),
+                        zone = "UTC", odoRaw = odometer.toBigDecimal(), odoUnit = DistanceUnit.KM,
+                        fuelType = FuelFamily.valueOf(tank.fuelFamily), quantity = BigDecimal("10"),
+                        quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("100"), paid = BigDecimal("1000"),
+                        currency = "BDT", fillKind = FillKind.FULL,
+                    )
+                )
+                assertTrue(saved is DomainResult.Ok)
+            }
+        }
+        composeRule.onNodeWithText("30D").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("125 km", substring = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("125 km", substring = false).performScrollTo().assertIsDisplayed()
+
+        // Fuel Efficiency Report uses the same 30D filtered segment (125 km / 10 L = 12.5 km/L)
+        composeRule.onNodeWithText("Fuel Efficiency Report").performScrollTo().performClick()
+        composeRule.onNodeWithText("Weighted Overall Economy: 12.5 km/L", substring = true).performScrollTo().assertIsDisplayed()
     }
 }
