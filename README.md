@@ -1,4 +1,6 @@
-# Personal Vehicle Ledger (`com.personal.vehicleledger`)
+# MotoLedger (`com.personal.vehicleledger`)
+
+> User-facing app branding is **MotoLedger** (`applicationId` remains `com.personal.vehicleledger` for seamless in-place upgrades).
 
 An original, offline-first Android vehicle bookkeeping, fuel economy, maintenance, trip logging, migration, and backup application built with Kotlin, Jetpack Compose Material 3, Room SQLite, Glance Widgets, and Android for Cars App Library.
 
@@ -8,7 +10,9 @@ An original, offline-first Android vehicle bookkeeping, fuel economy, maintenanc
   - **Odometer & Fuel Engine**: Chronological odometer stream with explicit reset segments (`odo_segment`), full/partial/virtual/missed fills, excluded distance, price-triangle solver, discounts, and opening/intermediate weighted burned-fuel cost estimation.
   - **Costs, Income & Recurrence**: Expense vs income separation, custom categories, receipt attachments, recurring cost templates with end-of-month clamping (`Jan 31 -> Feb 28/29 -> Mar 31`), and date/odometer reminders with atomic completion + cost drafts.
   - **Trips & Automation**: Foreground GPS tracking (`TripTrackingService` with `FusedLocationProviderClient` + `LocationManager` fallback), manual trips, pause/resume gap safety, route/speed/altitude charts with scrubber, work-hours auto-classification (including overnight windows), GPX 1.1 import/export, and opt-in Bluetooth car bindings.
-  - **Analytics, Calculator & Reports**: Currency-isolated charts with Data Table toggles, 4-mode calculator, and all 9 FR-16 reports (including Seller privacy redaction and Tax/Mileage disclaimer) exported as paginated PDF, spreadsheet-safe CSV, or plain text.
+  - **Total Cost of Ownership (TCO) Engine & Interactive Reports (`TcoEngine`, `ReportsScreen`)**: Fixed vs. Variable cost classification, null-safe Depreciation & Resale profile (`TcoCapitalProfile`), `BigDecimal` Unit Economics (Cost/km, Fuel/km, Variable/km, Fixed/km, Cost/Day, Cost/Month, Cost/Year), interactive `TcoDonutChart`, `TcoStackedMonthlyBarChart` with burn-rate line, `30D`/`90D`/`YTD`/`1Y`/`All` date presets, and all 9 FR-16 reports exported as PDF, CSV, or plain text.
+  - **Routine Maintenance Scheduler Presets (`MaintenancePresets`)**: Curated Motorcycle & Car maintenance intervals (Engine Oil, Chain Lube, Air Filter, Brake Pads, Tire Rotation, Battery, Annual Tax/Insurance) with dual-trigger (km + months) due calculation and one-tap bulk scheduling.
+  - **Tier 1 Offline Feedback & Crash Reporter (`CrashReportStore`, `FeedbackDiagnostics`)**: Local-only crash log capture (`filesDir/last_crash.txt`), non-PII device diagnostics, and user-initiated GitHub Issue / Share / Copy reporting in Settings.
   - **Migration & Backups**: Security-hardened Fuelio `.fuelio.zip` / CSV / GPX / `pictures.data` importer with preview, conflict review, provenance tombstones, and reconciliation report; native `.pvl.zip` backups with optional `SCrypt` + `AES-256-GCM` encryption.
 - **Opt-In External Providers (Explicit Capability Status, Zero Fabricated Data)**:
   - Open-Meteo current & historical weather (`OpenMeteoWeatherProvider`)
@@ -24,7 +28,17 @@ An original, offline-first Android vehicle bookkeeping, fuel economy, maintenanc
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:lintDebug
 ./gradlew :app:assembleDebug
+./gradlew :app:connectedDebugAndroidTest
 ```
+
+## Machine Handoff / Quick Start for AI & Developers
+- **Active Development Branch (`staging`)**: Contains all latest features including `feat/feedback-and-crash-reporter` and `feat/maintenance-scheduler`.
+- **Production Branch (`main` @ `v1.1.0`)**: Contains `fix/settings-toggles`, `feat/tco-domain-engine`, `feat/tco-interactive-charts`, and `chore/rename-app-motoledger`.
+- **Next Planned Roadmap Items**:
+  1. **Faster Daily Logging**: Smart pre-fill on `+ Fuel` (last station/grade/unit price), 1-tap quick chips on `+ Cost`, and Android App Shortcuts.
+  2. **Vehicle Capital & Depreciation UI**: Expose Purchase Price, Purchase Date, and Current Resale Value fields in the Vehicle editor to feed `TcoCapitalProfile`.
+  3. **Phase C Executive PDF Export**: Render `TcoDonutChart` and `TcoStackedMonthlyBarChart` vector graphics directly inside `PdfReportRenderer`.
+  4. **Tier 2 Serverless Feedback**: Optional Cloudflare Worker endpoint + Play In-App Review for mass distribution.
 For local release signing, copy `keystore.properties.example` to `keystore.properties` (gitignored), point to your private JKS keystore, and run:
 ```sh
 ./gradlew :app:assembleRelease

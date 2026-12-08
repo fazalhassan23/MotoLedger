@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Routine Maintenance Scheduler (`feat/maintenance-scheduler`, `c27cc75`)**: Added `MaintenancePresets` for Motorcycle & Car (dual-trigger km & months with null-safe odometer handling) plus **Quick Maintenance Presets** chips & `"Add All Missing"` bulk scheduler in `RemindersScreen`.
+- **Tier 1 Offline Feedback & Crash Reporter (`feat/feedback-and-crash-reporter`, `4668ac5`)**: Added `CrashReportStore` local uncaught-exception catcher (`filesDir/last_crash.txt`), non-PII `FeedbackDiagnostics`, dismissible Settings crash banner, and GitHub Issue / Share / Copy feedback dialog.
+
+## v1.1.0 (`main`)
+- **MotoLedger Branding (`chore/rename-app-motoledger`, `e76e98c`)**: Renamed user-visible app branding (launcher `app_name` en/bn, Home welcome card, Biometric lock screen, Android Auto, Trip notification, Settings build info, and PDF dossier headers/footers) to **MotoLedger** (`applicationId` unchanged).
+- **Interactive TCO Reports (`feat/tco-interactive-charts`, `175a3b3`, `44ec2cd`)**: Added `TcoDonutChart`, `TcoStackedMonthlyBarChart` with burn-rate line, `TcoUnitEconomicsCard`, `30D`/`90D`/`YTD`/`1Y`/`All` date-range presets in `ReportsScreen`, and `e2e_05_tcoInteractiveDashboardAndDatePresets` instrumentation test.
+- **TCO Domain Engine (`feat/tco-domain-engine`, `b0446fe`)**: Added `TcoEngine` with Fixed vs. Variable classification, null-safe `TcoCapitalProfile` depreciation, `BigDecimal` Unit Economics, Donut slices, and Stacked Monthly series wired into `ReportBuilder`.
+- **Settings Fixes (`fix/settings-toggles`, `568cf1f`)**: Fixed Biometric App Lock startup race & `onStop()` re-lock, wired `autoOdoOnTrip` in `TripTrackingService`, aligned `Daily Reminder Check Hour` WorkManager scheduling, synced Glance widgets on Privacy Mode / Reset, refreshed Capability Matrix on ORS save, and made all toggle rows clickable.
+
+## v1.0.0 (`staging` / `main` baseline)
 - **Governance (Refs #1, #2, #3, #4)**: Adopted `.editorconfig`, GitHub issue/PR templates, `CONTRIBUTING.md`, `SECURITY.md`, and `CHANGELOG.md` from PR #4 adapted for the native Kotlin/Compose/Room Android architecture.
 - **Phase 1 (`feat/phase1-core-ux-automation`)**: Added date/time pickers on fuel, expense, and trip forms; vehicle, tank, and trip editors; Glance widget synchronization; bi-fuel multi-tank selector and running-cost comparison; Bluetooth trigger & Work Schedule (`WorkRule`) automation UI; trip stop markers; saved route plans; import history; and live GPS reference lookup.
 - **Phase 2 (`feat/phase2-camerax-glovebox`)**: Added guided CameraX receipt/pump & odometer scanner (`CameraScannerDialog`), bilingual (`en`/`bn`) multi-fuel `ReceiptParser` + `parseOdometer`, pinch-to-zoom `MediaLightboxDialog` with share and orphan-GC deletion, and Vehicle Glovebox document vault with optional renewal reminders.

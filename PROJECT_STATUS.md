@@ -1,6 +1,22 @@
-# Project Status — Personal Vehicle Ledger
+# Project Status — MotoLedger (`com.personal.vehicleledger`)
 
-**Current Release Candidate:** `1.0.0` (`versionCode = 1`, `com.personal.vehicleledger`)
+## Machine Handoff Snapshot (2026-12-08)
+- **Active Development Branch (`staging`):** Includes all features through `feat/maintenance-scheduler` (`c27cc75`) and `feat/feedback-and-crash-reporter` (`4668ac5`).
+- **Latest Production Tag (`main` @ `v1.1.0`):** `21b84ad` (includes `fix/settings-toggles`, `feat/tco-domain-engine`, `feat/tco-interactive-charts`, and `chore/rename-app-motoledger`).
+- **Latest Verified Suite (on `staging`):**
+  - `:core:domain:test`: **59/59 PASS** (`TcoEngineTest`, `MaintenancePresetsTest`, etc.)
+  - `:app:testDebugUnitTest`: **13/13 PASS** (includes WorkScheduler delay & FeedbackDiagnostics/CrashReportStore tests)
+  - `:app:lintDebug`: **PASS** (0 errors)
+  - `:app:connectedDebugAndroidTest`: **5/5 PASS** on Android 14 emulator `pvl_api34` (`e2e_01`–`e2e_05`)
+  - `:app:assembleRelease` + `apksigner verify`: **PASS**
+- **Next Recommended Feature Branches:**
+  1. `feat/quick-logging` — Smart pre-fill on `+ Fuel`, 1-tap chips on `+ Cost`, Android App Shortcuts.
+  2. `feat/vehicle-capital-profile` — Purchase price/date/resale fields on Vehicle form feeding `TcoCapitalProfile`.
+  3. `feat/tco-enhanced-pdf-export` — Embed Donut & Stacked Monthly vector charts into `PdfReportRenderer`.
+
+---
+
+**Release 1.0.0 Baseline:** (`versionCode = 1`, `com.personal.vehicleledger`)
 **Build & Test Status:** GREEN (Phases 1–4 implemented on separate feature branches and merged into `main`; R8 minification & resource shrinking enabled; JVM domain tests, Robolectric/Room integration tests, Android 14 emulator instrumentation E2E tests, signed R8 APK + Play App Bundle `.aab`, live Fuelio sideload verification, and Android lint all passed).
 
 ## Summary Metrics (Observed)
