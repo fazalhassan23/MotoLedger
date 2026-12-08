@@ -17,6 +17,15 @@ import kotlinx.serialization.json.Json
 
 private val Context.pvlDataStore: DataStore<Preferences> by preferencesDataStore(name = "pvl_settings")
 
+enum class HomeLayout(val id: String, val label: String) {
+    CLASSIC("CLASSIC", "Classic"),
+    GARAGE("GARAGE", "Garage");
+
+    companion object {
+        fun fromStored(raw: String?): HomeLayout = entries.firstOrNull { it.id == raw } ?: CLASSIC
+    }
+}
+
 @Serializable
 data class AppPreferences(
     val activeVehicleId: String? = null,
@@ -26,6 +35,7 @@ data class AppPreferences(
     val defaultTimezone: String = "Asia/Dhaka",
     val themeMode: String = "SYSTEM", // SYSTEM, LIGHT, DARK
     val dynamicColors: Boolean = false,
+    val homeLayout: String = HomeLayout.CLASSIC.id, // CLASSIC, GARAGE
     val localeTag: String = "en",     // en, bn
     val privacyMode: Boolean = false,
     val biometricLock: Boolean = false,
@@ -54,6 +64,7 @@ class PreferencesRepository(private val context: Context) {
         val defaultTimezone = stringPreferencesKey("default_timezone")
         val themeMode = stringPreferencesKey("theme_mode")
         val dynamicColors = booleanPreferencesKey("dynamic_colors")
+        val homeLayout = stringPreferencesKey("home_layout")
         val localeTag = stringPreferencesKey("locale_tag")
         val privacyMode = booleanPreferencesKey("privacy_mode")
         val biometricLock = booleanPreferencesKey("biometric_lock")
@@ -87,6 +98,7 @@ class PreferencesRepository(private val context: Context) {
             defaultTimezone = p[Keys.defaultTimezone] ?: "Asia/Dhaka",
             themeMode = p[Keys.themeMode] ?: "SYSTEM",
             dynamicColors = p[Keys.dynamicColors] ?: false,
+            homeLayout = HomeLayout.fromStored(p[Keys.homeLayout]).id,
             localeTag = p[Keys.localeTag] ?: "en",
             privacyMode = p[Keys.privacyMode] ?: false,
             biometricLock = p[Keys.biometricLock] ?: false,
@@ -137,6 +149,7 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.defaultTimezone] = s.defaultTimezone
             p[Keys.themeMode] = s.themeMode
             p[Keys.dynamicColors] = s.dynamicColors
+            p[Keys.homeLayout] = HomeLayout.fromStored(s.homeLayout).id
             p[Keys.localeTag] = s.localeTag
             p[Keys.privacyMode] = s.privacyMode
             p[Keys.biometricLock] = s.biometricLock

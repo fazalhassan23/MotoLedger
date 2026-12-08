@@ -779,6 +779,58 @@ class LedgerRepository(
         orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
     }
 
+    suspend fun replaceVehicleHeroPhoto(
+        vehicleId: String,
+        bytes: ByteArray,
+        mimeType: String,
+        originalFilename: String?,
+    ): AttachmentEntity {
+        val sha = SafeZip.sha256(bytes)
+        val (att, orphans) = db.withTransaction {
+            val existing = mediaDao.findBySha256(sha)?.takeIf { mediaStore.resolveFile(it.relativePath).exists() }
+            val media = existing ?: mediaStore.writeMediaBytes(
+                bytes = bytes,
+                mimeType = mimeType,
+                originalFilename = originalFilename,
+                note = ROLE_HERO_PHOTO,
+                nowMs = clockMillis(),
+            ).also { mediaDao.upsertMedia(it) }
+
+            val oldHeroAtts = mediaDao.getForVehicle(vehicleId).filter { it.role == ROLE_HERO_PHOTO }
+            oldHeroAtts.forEach { mediaDao.deleteAttachment(it.id) }
+
+            val newAtt = AttachmentEntity(
+                id = UUID.randomUUID().toString(),
+                mediaId = media.id,
+                vehicleId = vehicleId,
+                role = ROLE_HERO_PHOTO,
+                caption = "Vehicle photo",
+            )
+            mediaDao.upsertAttachment(newAtt)
+
+            val dead = mediaDao.findUnreferencedMedia()
+            dead.forEach { mediaDao.deleteMediaById(it.id) }
+            newAtt to dead
+        }
+        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+        return att
+    }
+
+    suspend fun removeVehicleHeroPhoto(vehicleId: String) {
+        val orphans = db.withTransaction {
+            val oldHeroAtts = mediaDao.getForVehicle(vehicleId).filter { it.role == ROLE_HERO_PHOTO }
+            oldHeroAtts.forEach { mediaDao.deleteAttachment(it.id) }
+            val dead = mediaDao.findUnreferencedMedia()
+            dead.forEach { mediaDao.deleteMediaById(it.id) }
+            dead
+        }
+        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+    }
+
+    companion object {
+        const val ROLE_HERO_PHOTO = "HERO_PHOTO"
+    }
+
     suspend fun wipeAllData() {
         db.withTransaction {
             db.clearAllTables()

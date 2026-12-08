@@ -406,4 +406,47 @@ class EndToEndInstrumentationTest {
         composeRule.onNodeWithText("Fuel Efficiency Report").performScrollTo().performClick()
         composeRule.onNodeWithText("Weighted Overall Economy: 12.5 km/L", substring = true).performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun e2e_06_garageHomeLayoutAndHeroPhoto() {
+        val vId = runBlocking {
+            val id = (app.container.repo.createVehicleWithDefaultTank(
+                name = "TVS NTorq 125",
+                make = "TVS",
+                model = "NTorq 125 Race Edition",
+            ) as DomainResult.Ok).value
+            app.container.prefs.setActiveVehicle(id)
+            // Create a valid 1x1 PNG hero photo
+            val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+            app.container.repo.replaceVehicleHeroPhoto(id, baos.toByteArray(), "image/png", "ntorq.png")
+            id
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("TVS NTorq 125").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Switch Home layout to Garage in Settings -> Appearance & Defaults
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.onNodeWithText("Settings, Providers & Help").performClick()
+        composeRule.onNodeWithText("Garage").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Home").performClick()
+
+        // Verify Garage Home hero, reminder, and primary actions render
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Change vehicle photo").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("TVS NTorq 125").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText("Add fuel").assertIsDisplayed()
+        composeRule.onNodeWithText("Add cost").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Trips", substring = false).assertCountEquals(2)
+        composeRule.onNodeWithText("This month:", substring = true).assertIsDisplayed()
+
+        // Remove hero photo -> falls back cleanly without crashing
+        runBlocking { app.container.repo.removeVehicleHeroPhoto(vId) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Change vehicle photo").assertIsDisplayed()
+    }
 }

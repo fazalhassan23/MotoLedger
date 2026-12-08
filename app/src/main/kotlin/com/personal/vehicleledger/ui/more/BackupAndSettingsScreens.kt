@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.BuildConfig
+import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.SecureCredentialStore
 import com.personal.vehicleledger.importexport.ApprovedImportPlan
 import com.personal.vehicleledger.importexport.ConflictChoice
@@ -548,6 +549,16 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("SYSTEM", "LIGHT", "DARK").forEach { mode ->
                     FilterChip(selected = prefs.themeMode == mode, onClick = { scope.launch { vm.container.prefs.update { it.copy(themeMode = mode) } } }, label = { Text(mode) })
+                }
+            }
+            Text("Home layout", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeLayout.entries.forEach { layout ->
+                    FilterChip(
+                        selected = HomeLayout.fromStored(prefs.homeLayout) == layout,
+                        onClick = { scope.launch { vm.container.prefs.update { it.copy(homeLayout = layout.id) } } },
+                        label = { Text(layout.label) },
+                    )
                 }
             }
             Row(

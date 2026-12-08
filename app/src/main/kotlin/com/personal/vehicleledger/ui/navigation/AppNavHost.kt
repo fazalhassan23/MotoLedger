@@ -157,6 +157,8 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onOpenGarage = { navController.navigate(Routes.GARAGE) },
                             onOpenReminders = { navController.navigate(Routes.REMINDERS) },
                             onOpenImport = { navController.navigate(Routes.BACKUP_IMPORT) },
+                            onSetVehicleHeroPhoto = vm::setVehicleHeroPhoto,
+                            onRemoveVehicleHeroPhoto = vm::removeVehicleHeroPhoto,
                         )
                     }
                     composable(Routes.LOGS) {

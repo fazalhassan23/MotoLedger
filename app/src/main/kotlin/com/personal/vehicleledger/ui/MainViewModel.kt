@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
@@ -13,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.android.gms.location.LocationServices
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.personal.vehicleledger.data.AppPreferences
+import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.data.db.*
@@ -67,6 +69,7 @@ data class MainUiState(
     val bluetoothBindings: List<BluetoothBindingEntity> = emptyList(),
     val odoObservations: List<OdoObservationEntity> = emptyList(),
     val latestOdoM: Long? = null,
+    val activeHeroPhotoPath: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -134,13 +137,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 db.odometerDao().observeObservations(active.id),
             ) { rems, trips, session, favs, odoObs -> Tuple5(rems, trips, session, favs, odoObs) }
 
+            val heroPhotoFlow: Flow<String?> = db.mediaDao().observeForVehicle(active.id).map { atts ->
+                val heroAtt = atts.lastOrNull { it.role == LedgerRepository.ROLE_HERO_PHOTO } ?: return@map null
+                val media = db.mediaDao().getMediaByIds(listOf(heroAtt.mediaId)).firstOrNull() ?: return@map null
+                container.mediaStore.resolveFile(media.relativePath).takeIf { it.exists() }?.absolutePath
+            }
+
             combine(
                 vFlows,
                 extraFlows,
                 repo.observeStations(),
                 repo.observeStationPrices(),
-                repo.observeBluetoothBindings(active.id),
-            ) { vf, ef, stations, prices, bt ->
+                combine(repo.observeBluetoothBindings(active.id), heroPhotoFlow) { bt, heroPath -> bt to heroPath },
+            ) { vf, ef, stations, prices, (bt, heroPath) ->
                 val validOdo = ef.fifth.filter { it.valid == 1 }.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) }
                 MainUiState(
                     prefs = prefs,
@@ -162,6 +171,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     bluetoothBindings = bt,
                     odoObservations = ef.fifth,
                     latestOdoM = Odometer.latest(validOdo)?.logicalM,
+                    activeHeroPhotoPath = heroPath,
                 )
             }
         }
@@ -791,6 +801,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteAttachment(attachmentId: String) = viewModelScope.launch(Dispatchers.IO) {
         repo.deleteAttachmentAndCleanupMedia(attachmentId)
         notify("Attachment removed")
+    }
+
+    fun setVehicleHeroPhoto(vehicleId: String, uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        val resolver = getApplication<Application>().contentResolver
+        val bytes = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            notify("Could not read selected photo")
+            return@launch
+        }
+        val decoded = runCatching {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            opts.outWidth > 0 && opts.outHeight > 0
+        }.getOrDefault(false)
+        if (!decoded) {
+            notify("Selected file is not a valid image")
+            return@launch
+        }
+        val mime = resolver.getType(uri) ?: "image/jpeg"
+        val name = uri.lastPathSegment?.substringAfterLast('/')
+        repo.replaceVehicleHeroPhoto(vehicleId, bytes, mime, name)
+        notify("Vehicle photo updated")
+    }
+
+    fun removeVehicleHeroPhoto(vehicleId: String) = viewModelScope.launch(Dispatchers.IO) {
+        repo.removeVehicleHeroPhoto(vehicleId)
+        notify("Vehicle photo removed")
     }
 
     fun addVehicleDocument(
