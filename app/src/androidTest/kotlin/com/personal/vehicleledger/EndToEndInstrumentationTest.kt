@@ -448,5 +448,59 @@ class EndToEndInstrumentationTest {
         runBlocking { app.container.repo.removeVehicleHeroPhoto(vId) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Change vehicle photo").assertIsDisplayed()
+
+        // Seed 1 fuel entry on TVS NTorq 125 and create a second vehicle (Honda Fit)
+        runBlocking {
+            val tank = app.container.db.vehicleDao().getTanks(vId).single()
+            val saved = app.container.repo.saveFuelEntry(
+                SaveFuelCommand(
+                    vehicleId = vId,
+                    tankId = tank.id,
+                    localDateTime = LocalDate.now().atTime(10, 0),
+                    zone = "Asia/Dhaka",
+                    odoRaw = BigDecimal("5200"),
+                    odoUnit = DistanceUnit.KM,
+                    fuelType = FuelFamily.PETROL,
+                    quantity = BigDecimal("4"),
+                    quantityUnit = QuantityUnit.L,
+                    unitPrice = BigDecimal("130"),
+                    paid = BigDecimal("520"),
+                    currency = "BDT",
+                    fillKind = FillKind.FULL,
+                )
+            )
+            assertTrue(saved is DomainResult.Ok)
+            app.container.repo.createVehicleWithDefaultTank(name = "Honda Fit", make = "Honda", model = "Fit")
+        }
+        composeRule.waitForIdle()
+
+        // Switch to Honda Fit via VehicleSwitcherBar on Garage Home
+        composeRule.onNodeWithTag("vehicle_switcher").performClick()
+        composeRule.onNodeWithText("Honda Fit (BDT)").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Honda Fit").fetchSemanticsNodes().size >= 2
+        }
+
+        // Navigate to Logs -> verify Honda Fit has 0 fills, switch right inside Logs to TVS NTorq 125 -> 1 fill
+        composeRule.onNodeWithText("Logs").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Fuel (0)").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("vehicle_switcher").performClick()
+        composeRule.onNodeWithText("TVS NTorq 125 (BDT)").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Fuel (1)").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Navigate to Trips -> switch vehicles right inside Trips
+        composeRule.onNodeWithText("Trips").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("TVS NTorq 125").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("vehicle_switcher").performClick()
+        composeRule.onNodeWithText("Honda Fit (BDT)").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Honda Fit").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

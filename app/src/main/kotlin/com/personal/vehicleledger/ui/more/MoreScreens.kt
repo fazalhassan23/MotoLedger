@@ -53,6 +53,7 @@ import com.personal.vehicleledger.ui.components.MediaLightboxDialog
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.ScanMode
 import com.personal.vehicleledger.ui.components.StatusPill
+import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
 import com.personal.vehicleledger.ui.components.vehicleIconForKind
@@ -181,6 +182,7 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     val isActive = state.activeVehicle?.id == v.id
                     PremiumCard(
                         borderColor = if (isActive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+                        onClick = if (!isActive && v.archived == 0) ({ vm.selectVehicle(v.id) }) else null,
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +221,12 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (!isActive && v.archived == 0) {
-                                    FilledTonalButton(onClick = { vm.selectVehicle(v.id) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Select") }
+                                    FilledTonalButton(
+                                        onClick = { vm.selectVehicle(v.id) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) { Text("Select") }
                                 }
                                 TextButton(onClick = { editVehicle = v }) { Text("Edit") }
                                 TextButton(onClick = { addTankForVehicle = v }) { Text("+ Tank") }
@@ -591,6 +598,14 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 title = { Text("Reminders & Recurring") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = vm::selectVehicle,
+                            compact = true,
+                        )
+                    }
                     IconButton(onClick = { if (tab == 0) showAddRem = true else showAddTemplate = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Add")
                     }
@@ -829,13 +844,23 @@ private enum class AnalyticsRange(val label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
+fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Analytics & Charts") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = onSelectVehicle,
+                            compact = true,
+                        )
+                    }
+                },
             )
         }
     ) { pad ->
@@ -1195,7 +1220,7 @@ internal fun buildReportDataset(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
+fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
     val context = LocalContext.current
     var selectedType by remember { mutableStateOf(ReportType.SELLER) }
@@ -1208,6 +1233,16 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Reports") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = onSelectVehicle,
+                            compact = true,
+                        )
+                    }
+                },
             )
         }
     ) { pad ->
@@ -1308,7 +1343,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalculatorScreen(state: MainUiState, onBack: () -> Unit) {
+fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
     val tank = state.tanks.firstOrNull()
     val currency = active?.currency ?: state.prefs.defaultCurrency
@@ -1327,6 +1362,16 @@ fun CalculatorScreen(state: MainUiState, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Fuel Calculator") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = onSelectVehicle,
+                            compact = true,
+                        )
+                    }
+                },
             )
         }
     ) { pad ->
