@@ -365,4 +365,15 @@ class DatabaseAndLedgerTest {
         cloud.disconnect("DRIVE")
         assertNull(creds.get(com.personal.vehicleledger.data.SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN))
     }
+
+    @Test
+    fun `reminder check scheduler computes initial delay to next target hour`() {
+        val morning = java.time.LocalDateTime.of(2026, 6, 15, 7, 30)
+        // Target 09:00 same day -> 90 minutes away
+        assertEquals(90L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 9))
+        // Target 07:00 already passed -> next day 07:00 -> 23h 30m = 1410 minutes
+        assertEquals(1410L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 7))
+        // Out-of-range hours clamp cleanly to [0, 23] (23:00 - 07:30 = 15h 30m = 930m)
+        assertEquals(15 * 60L + 30L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 24))
+    }
 }
