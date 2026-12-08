@@ -194,13 +194,14 @@ class TripTrackingService : LifecycleService() {
                 }?.categoryId
             } else null
 
+            val distanceM = kotlin.math.round(stats.distanceM).toLong()
             db.withTransaction {
                 db.tripDao().upsert(
                     trip.copy(
                         status = "SAVED",
                         endMs = now,
                         endLocal = endLocal,
-                        distanceM = kotlin.math.round(stats.distanceM).toLong(),
+                        distanceM = distanceM,
                         activeDurationMs = stats.activeMs,
                         movingDurationMs = stats.movingMs,
                         maxSpeedMps = stats.maxSpeedMps,
@@ -216,6 +217,9 @@ class TripTrackingService : LifecycleService() {
                     }
                 )
                 db.tripDao().updateSession(session.copy(status = "ENDED", lastCheckpointMs = now))
+            }
+            if (distanceM > 0L && app.container.prefs.current().autoOdoOnTrip) {
+                app.container.repo.approveTripOdometerProposal(tripId)
             }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)

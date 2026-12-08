@@ -34,6 +34,8 @@ import java.util.Locale
 class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     private var deepLinkUri by mutableStateOf<String?>(null)
+    private var unlocked by mutableStateOf(false)
+    private var initialLockEvaluated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,10 +43,16 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val prefs by vm.prefsFlow.collectAsState()
-            var unlocked by remember { mutableStateOf(!prefs.biometricLock) }
+            val loadedPrefs by vm.container.prefs.preferences.collectAsState(initial = null)
 
-            LaunchedEffect(prefs.biometricLock) {
-                if (!prefs.biometricLock) unlocked = true
+            LaunchedEffect(loadedPrefs?.biometricLock) {
+                val p = loadedPrefs ?: return@LaunchedEffect
+                if (!initialLockEvaluated) {
+                    initialLockEvaluated = true
+                    unlocked = !p.biometricLock
+                } else if (!p.biometricLock) {
+                    unlocked = true
+                }
             }
 
             // Apply chosen locale (en / bn) and update LocalConfiguration so Compose stringResource recomposes live
@@ -58,7 +66,7 @@ class MainActivity : FragmentActivity() {
             CompositionLocalProvider(LocalConfiguration provides cfg) {
                 VehicleLedgerTheme(themeMode = prefs.themeMode, dynamicColor = prefs.dynamicColors) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        if (prefs.biometricLock && !unlocked) {
+                        if (loadedPrefs?.biometricLock == true && !unlocked) {
                             Column(
                                 modifier = Modifier.fillMaxSize().padding(28.dp),
                                 verticalArrangement = Arrangement.Center,
@@ -105,6 +113,13 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (vm.prefsFlow.value.biometricLock) {
+            unlocked = false
         }
     }
 

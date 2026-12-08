@@ -27,7 +27,9 @@ import com.pvl.domain.ReminderSpec
 import com.pvl.domain.Reminders
 import com.pvl.domain.archive.SafeZip
 import java.io.ByteArrayOutputStream
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -139,13 +141,31 @@ class CloudBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
 }
 
 object WorkScheduler {
-    fun scheduleAll(context: Context) {
+    fun computeInitialDelayMinutes(now: LocalDateTime, reminderHour: Int): Long {
+        val clampedHour = reminderHour.coerceIn(0, 23)
+        var target = now.withHour(clampedHour).withMinute(0).withSecond(0).withNano(0)
+        if (!target.isAfter(now)) {
+            target = target.plusDays(1)
+        }
+        return Duration.between(now, target).toMinutes().coerceAtLeast(1L)
+    }
+
+    fun scheduleReminderCheck(context: Context, reminderHour: Int, replaceExisting: Boolean = false) {
         val wm = WorkManager.getInstance(context)
+        val delayMinutes = computeInitialDelayMinutes(LocalDateTime.now(), reminderHour)
+        val policy = if (replaceExisting) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP
         wm.enqueueUniquePeriodicWork(
             "pvl_reminders_daily",
-            ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<ReminderCheckWorker>(12, TimeUnit.HOURS).build(),
+            policy,
+            PeriodicWorkRequestBuilder<ReminderCheckWorker>(24, TimeUnit.HOURS)
+                .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
+                .build(),
         )
+    }
+
+    fun scheduleAll(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        scheduleReminderCheck(context, reminderHour = 9, replaceExisting = false)
         wm.enqueueUniquePeriodicWork(
             "pvl_recurring_costs",
             ExistingPeriodicWorkPolicy.KEEP,
