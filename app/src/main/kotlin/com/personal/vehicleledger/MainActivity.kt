@@ -88,7 +88,7 @@ class MainActivity : FragmentActivity() {
                                 }
                                 Spacer(Modifier.height(18.dp))
                                 Text(
-                                    "Personal Vehicle Ledger Locked",
+                                    "MotoLedger Locked",
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -146,7 +146,7 @@ class MainActivity : FragmentActivity() {
             },
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Personal Vehicle Ledger")
+            .setTitle("Unlock MotoLedger")
             .setAllowedAuthenticators(authenticators)
             .build()
         prompt.authenticate(info)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Personal Vehicle Ledger</string>
+    <string name="app_name">MotoLedger</string>
     <string name="shortcut_add_fuel">Add Fuel</string>
     <string name="shortcut_trips">Trip Log</string>
     <string name="widget_dashboard_name">Vehicle Dashboard</string>

@@ -107,7 +107,7 @@ class MainCarScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         return ListTemplate.Builder()
-            .setTitle("Personal Vehicle Ledger")
+            .setTitle("MotoLedger")
             .setHeaderAction(Action.APP_ICON)
             .setSingleList(listBuilder.build())
             .build()

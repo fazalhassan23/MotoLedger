@@ -344,7 +344,7 @@ class TripTrackingService : LifecycleService() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_trip)
-            .setContentTitle("Personal Vehicle Ledger")
+            .setContentTitle("MotoLedger")
             .setContentText(text)
             .setContentIntent(openIntent)
             .setOngoing(true)
