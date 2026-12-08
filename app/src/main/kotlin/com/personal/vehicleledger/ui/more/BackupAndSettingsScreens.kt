@@ -1,8 +1,10 @@
 package com.personal.vehicleledger.ui.more
 
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +34,7 @@ import com.personal.vehicleledger.importexport.SelectiveExporter
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RemoteBackupMeta
+import com.personal.vehicleledger.tracking.WorkScheduler
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
@@ -508,10 +511,13 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
 @Composable
 fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val prefs = state.prefs
     var orsKey by remember { mutableStateOf(vm.container.creds.get(SecureCredentialStore.KEY_ORS_API_KEY) ?: "") }
     var feedUrl by remember(prefs.customPriceFeedUrl) { mutableStateOf(prefs.customPriceFeedUrl) }
+    var matrixVersion by remember { mutableIntStateOf(0) }
     var showWipeConfirm by remember { mutableStateOf(false) }
+    val dynamicColorsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Scaffold(
         topBar = {
@@ -528,17 +534,52 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     FilterChip(selected = prefs.themeMode == mode, onClick = { scope.launch { vm.container.prefs.update { it.copy(themeMode = mode) } } }, label = { Text(mode) })
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = prefs.dynamicColors, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(dynamicColors = v) } } })
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable(enabled = dynamicColorsSupported) {
+                    scope.launch { vm.container.prefs.update { it.copy(dynamicColors = !prefs.dynamicColors) } }
+                },
+            ) {
+                Switch(
+                    checked = prefs.dynamicColors && dynamicColorsSupported,
+                    enabled = dynamicColorsSupported,
+                    onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(dynamicColors = v) } } },
+                )
                 Spacer(Modifier.width(8.dp))
-                Text("Material You Dynamic Colors (Android 12+)")
+                Column {
+                    Text("Material You Dynamic Colors (Android 12+)")
+                    if (!dynamicColorsSupported) {
+                        Text("Requires Android 12+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = prefs.privacyMode, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(privacyMode = v) } } })
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    scope.launch {
+                        vm.container.prefs.update { it.copy(privacyMode = !prefs.privacyMode) }
+                        vm.refreshWidgets()
+                    }
+                },
+            ) {
+                Switch(
+                    checked = prefs.privacyMode,
+                    onCheckedChange = { v ->
+                        scope.launch {
+                            vm.container.prefs.update { it.copy(privacyMode = v) }
+                            vm.refreshWidgets()
+                        }
+                    },
+                )
                 Spacer(Modifier.width(8.dp))
                 Text("Privacy Mode (mask monetary totals & widgets)")
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    scope.launch { vm.container.prefs.update { it.copy(biometricLock = !prefs.biometricLock) } }
+                },
+            ) {
                 Switch(checked = prefs.biometricLock, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(biometricLock = v) } } })
                 Spacer(Modifier.width(8.dp))
                 Text("Biometric App Lock")
@@ -588,34 +629,46 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = {
                         val next = (prefs.reminderHour - 1).coerceIn(0, 23)
-                        scope.launch { vm.container.prefs.update { it.copy(reminderHour = next) } }
+                        scope.launch {
+                            vm.container.prefs.update { it.copy(reminderHour = next) }
+                            WorkScheduler.scheduleReminderCheck(context, next, replaceExisting = true)
+                        }
                     }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("-") }
                     Text("%02d:00".format(prefs.reminderHour), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp))
                     OutlinedButton(onClick = {
                         val next = (prefs.reminderHour + 1).coerceIn(0, 23)
-                        scope.launch { vm.container.prefs.update { it.copy(reminderHour = next) } }
+                        scope.launch {
+                            vm.container.prefs.update { it.copy(reminderHour = next) }
+                            WorkScheduler.scheduleReminderCheck(context, next, replaceExisting = true)
+                        }
                     }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("+") }
                 }
             }
             state.activeVehicle?.let { v ->
                 val isMuted = v.id in prefs.mutedVehicleIds
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
-                        checked = isMuted,
-                        onCheckedChange = { mute ->
-                            scope.launch {
-                                vm.container.prefs.update { cur ->
-                                    val next = if (mute) cur.mutedVehicleIds + v.id else cur.mutedVehicleIds - v.id
-                                    cur.copy(mutedVehicleIds = next)
-                                }
-                            }
-                        },
-                    )
+                val toggleMute: (Boolean) -> Unit = { mute ->
+                    scope.launch {
+                        vm.container.prefs.update { cur ->
+                            val next = if (mute) cur.mutedVehicleIds + v.id else cur.mutedVehicleIds - v.id
+                            cur.copy(mutedVehicleIds = next)
+                        }
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { toggleMute(!isMuted) },
+                ) {
+                    Switch(checked = isMuted, onCheckedChange = toggleMute)
                     Spacer(Modifier.width(8.dp))
                     Text("Mute reminder alerts for ${v.name}")
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    scope.launch { vm.container.prefs.update { it.copy(autoOdoOnTrip = !prefs.autoOdoOnTrip) } }
+                },
+            ) {
                 Switch(
                     checked = prefs.autoOdoOnTrip,
                     onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(autoOdoOnTrip = v) } } },
@@ -626,12 +679,22 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
             HorizontalDivider()
             Text("Optional External Providers (Opt-In)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    scope.launch { vm.container.prefs.update { it.copy(weatherOptIn = !prefs.weatherOptIn) } }
+                },
+            ) {
                 Switch(checked = prefs.weatherOptIn, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(weatherOptIn = v) } } })
                 Spacer(Modifier.width(8.dp))
                 Text("Open-Meteo weather enrichment")
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    scope.launch { vm.container.prefs.update { it.copy(stationOverpassOptIn = !prefs.stationOverpassOptIn) } }
+                },
+            ) {
                 Switch(checked = prefs.stationOverpassOptIn, onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(stationOverpassOptIn = v) } } })
                 Spacer(Modifier.width(8.dp))
                 Text("Overpass / OSM station discovery")
@@ -653,13 +716,15 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             )
             Button(onClick = {
                 vm.container.creds.put(SecureCredentialStore.KEY_ORS_API_KEY, orsKey)
+                matrixVersion++
                 scope.launch { vm.container.prefs.update { it.copy(customPriceFeedUrl = feedUrl.trim()) } }
                 vm.notify("Provider configuration saved")
             }) { Text("Save Provider Config") }
 
             // Capability Matrix
             Text("Provider Capability Matrix", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            vm.capabilityMatrix().forEach { cap ->
+            val matrix = remember(prefs, matrixVersion) { vm.capabilityMatrix() }
+            matrix.forEach { cap ->
                 val (bg, fg) = when (cap.status) {
                     ProviderCapability.READY -> PvlBrandColors.EconGreenBg to PvlBrandColors.EconGreenFg
                     ProviderCapability.OPT_IN_DISABLED, ProviderCapability.NOT_CONFIGURED -> PvlBrandColors.FuelPeachBg to PvlBrandColors.FuelPeachFg
@@ -687,7 +752,15 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { scope.launch { vm.container.prefs.resetToDefaults(); vm.notify("Preferences reset (records preserved)") } },
+                    onClick = {
+                        scope.launch {
+                            vm.container.prefs.resetToDefaults()
+                            WorkScheduler.scheduleReminderCheck(context, reminderHour = 9, replaceExisting = true)
+                            vm.refreshWidgets()
+                            matrixVersion++
+                            vm.notify("Preferences reset (records preserved)")
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                 ) { Text("Reset Prefs") }
                 Button(
