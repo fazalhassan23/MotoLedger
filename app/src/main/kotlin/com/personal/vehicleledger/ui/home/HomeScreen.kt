@@ -101,7 +101,7 @@ fun HomeScreen(
             }
             item {
                 EmptyStateCard(
-                    title = "Welcome to Personal Vehicle Ledger",
+                    title = "Welcome to MotoLedger",
                     message = "Offline-first fuel, cost, maintenance, and trip tracking. Add a vehicle or import your Fuelio backup to begin.",
                     actionLabel = stringResource(R.string.home_add_first_vehicle),
                     onAction = onOpenGarage,
