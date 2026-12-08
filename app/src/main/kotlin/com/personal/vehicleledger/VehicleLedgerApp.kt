@@ -16,6 +16,7 @@ import com.personal.vehicleledger.providers.ReceiptOcrEngine
 import com.personal.vehicleledger.providers.StationProviderManager
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import com.personal.vehicleledger.support.CrashReportStore
 import com.personal.vehicleledger.tracking.WorkScheduler
 
 class AppContainer(context: Context) {
@@ -31,6 +32,7 @@ class AppContainer(context: Context) {
     val routingProvider: OpenRouteServiceProvider = OpenRouteServiceProvider(context, creds)
     val cloudBackup: CloudBackupManager = CloudBackupManager(context, creds)
     val ocrEngine: ReceiptOcrEngine = ReceiptOcrEngine(context)
+    val crashReports: CrashReportStore = CrashReportStore(context)
 }
 
 class VehicleLedgerApp : Application(), Configuration.Provider {
@@ -43,6 +45,7 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.crashReports.install()
         runCatching {
             if (!WorkManager.isInitialized()) {
                 WorkManager.initialize(this, workManagerConfiguration)

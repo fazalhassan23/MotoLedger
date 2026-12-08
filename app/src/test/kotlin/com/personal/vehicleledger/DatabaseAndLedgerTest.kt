@@ -376,4 +376,47 @@ class DatabaseAndLedgerTest {
         // Out-of-range hours clamp cleanly to [0, 23] (23:00 - 07:30 = 15h 30m = 930m)
         assertEquals(15 * 60L + 30L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 24))
     }
+
+    @Test
+    fun `feedback diagnostics builds non-PII report, GitHub URL, and persists crash logs`() {
+        val store = com.personal.vehicleledger.support.CrashReportStore(context)
+        store.clearLastCrash()
+        assertNull(store.readLastCrash())
+
+        store.writeCrash("main", IllegalStateException("Synthetic test crash"))
+        val saved = store.readLastCrash()
+        assertNotNull(saved)
+        assertTrue(saved!!.contains("Synthetic test crash"))
+
+        val diag = com.personal.vehicleledger.support.FeedbackDiagnostics.buildDiagnosticBlock(
+            localeTag = "en",
+            themeMode = "SYSTEM",
+            capabilitySummary = listOf("Weather=READY"),
+            crashLog = saved,
+        )
+        assertTrue(diag.contains("MotoLedger"))
+        assertTrue(diag.contains("Weather=READY"))
+        assertTrue(diag.contains("Synthetic test crash"))
+
+        val url = com.personal.vehicleledger.support.FeedbackDiagnostics.buildGitHubIssueUrl(
+            kind = com.personal.vehicleledger.support.FeedbackKind.BUG,
+            summary = "Chart glitch",
+            details = "Steps to reproduce",
+            diagnostics = diag,
+        )
+        assertTrue(url.startsWith("https://github.com/fazalhassan23/MotoLedger/issues/new?"))
+        assertTrue(url.contains("labels=bug"))
+
+        val plain = com.personal.vehicleledger.support.FeedbackDiagnostics.buildPlainReport(
+            kind = com.personal.vehicleledger.support.FeedbackKind.BUG,
+            summary = "Chart glitch",
+            details = "Steps to reproduce",
+            diagnostics = diag,
+        )
+        assertTrue(plain.contains("Chart glitch"))
+        assertTrue(plain.contains("Steps to reproduce"))
+
+        store.clearLastCrash()
+        assertNull(store.readLastCrash())
+    }
 }

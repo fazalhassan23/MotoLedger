@@ -1,6 +1,10 @@
 package com.personal.vehicleledger.ui.more
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +38,8 @@ import com.personal.vehicleledger.importexport.SelectiveExporter
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RemoteBackupMeta
+import com.personal.vehicleledger.support.FeedbackDiagnostics
+import com.personal.vehicleledger.support.FeedbackKind
 import com.personal.vehicleledger.tracking.WorkScheduler
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
@@ -517,6 +523,13 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var feedUrl by remember(prefs.customPriceFeedUrl) { mutableStateOf(prefs.customPriceFeedUrl) }
     var matrixVersion by remember { mutableIntStateOf(0) }
     var showWipeConfirm by remember { mutableStateOf(false) }
+    var lastCrash by remember { mutableStateOf(vm.container.crashReports.readLastCrash()) }
+    var showFeedbackDialog by remember { mutableStateOf(false) }
+    var feedbackKind by remember { mutableStateOf(FeedbackKind.BUG) }
+    var feedbackTitle by remember { mutableStateOf("") }
+    var feedbackDetails by remember { mutableStateOf("") }
+    var includeDiagnostics by remember { mutableStateOf(true) }
+    var attachCrashLog by remember { mutableStateOf(false) }
     val dynamicColorsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Scaffold(
@@ -742,6 +755,63 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             }
 
             HorizontalDivider()
+            Text("Feedback & Bug Reporting", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (lastCrash != null) {
+                PremiumCard {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "MotoLedger closed unexpectedly",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            "A local crash log was captured. You can attach it to a bug report or dismiss it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    feedbackKind = FeedbackKind.BUG
+                                    feedbackTitle = "Crash report"
+                                    attachCrashLog = true
+                                    showFeedbackDialog = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Send Crash Report") }
+                            OutlinedButton(
+                                onClick = {
+                                    vm.container.crashReports.clearLastCrash()
+                                    lastCrash = null
+                                },
+                            ) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { showFeedbackDialog = true },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Report Bug / Feedback") }
+                OutlinedButton(
+                    onClick = {
+                        val capSummary = matrix.map { "${it.feature}=${it.status.name}" }
+                        val diag = FeedbackDiagnostics.buildDiagnosticBlock(
+                            localeTag = prefs.localeTag,
+                            themeMode = prefs.themeMode,
+                            capabilitySummary = capSummary,
+                        )
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("MotoLedger Diagnostics", diag))
+                        vm.notify("Diagnostics copied to clipboard")
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Copy Diagnostics") }
+            }
+
+            HorizontalDivider()
             Text("Offline Help & Algorithms", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
                 "• Economy Engine: Uses full-tank and valid virtual-level anchors. Missed fills break intervals without fabricating mileage. Weighted economy is total consumed / total distance, never mean of ratios.\n" +
@@ -770,6 +840,101 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 ) { Text("Wipe All Data") }
             }
         }
+    }
+
+    if (showFeedbackDialog) {
+        val capSummary = remember(prefs, matrixVersion) { vm.capabilityMatrix().map { "${it.feature}=${it.status.name}" } }
+        fun buildDiagnosticsText(): String? = if (includeDiagnostics) {
+            FeedbackDiagnostics.buildDiagnosticBlock(
+                localeTag = prefs.localeTag,
+                themeMode = prefs.themeMode,
+                capabilitySummary = capSummary,
+                crashLog = if (attachCrashLog) lastCrash else null,
+            )
+        } else null
+
+        AlertDialog(
+            onDismissRequest = { showFeedbackDialog = false },
+            title = { Text("Send Feedback") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        FeedbackKind.entries.forEach { k ->
+                            FilterChip(
+                                selected = feedbackKind == k,
+                                onClick = { feedbackKind = k },
+                                label = { Text(k.label) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = feedbackTitle,
+                        onValueChange = { feedbackTitle = it },
+                        label = { Text("Summary") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = feedbackDetails,
+                        onValueChange = { feedbackDetails = it },
+                        label = { Text("Details") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { includeDiagnostics = !includeDiagnostics },
+                    ) {
+                        Checkbox(checked = includeDiagnostics, onCheckedChange = { includeDiagnostics = it })
+                        Text("Include non-PII device diagnostics", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (lastCrash != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { attachCrashLog = !attachCrashLog },
+                        ) {
+                            Checkbox(checked = attachCrashLog, onCheckedChange = { attachCrashLog = it })
+                            Text("Attach last crash log", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val report = FeedbackDiagnostics.buildPlainReport(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("MotoLedger Feedback", report))
+                                vm.notify("Feedback copied to clipboard")
+                                showFeedbackDialog = false
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Copy") }
+                        OutlinedButton(
+                            onClick = {
+                                val report = FeedbackDiagnostics.buildPlainReport(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "[${feedbackKind.label}] ${feedbackTitle.ifBlank { "MotoLedger" }}")
+                                    putExtra(Intent.EXTRA_TEXT, report)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(sendIntent, "Send MotoLedger Feedback")) }
+                                showFeedbackDialog = false
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Share / Email") }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val url = FeedbackDiagnostics.buildGitHubIssueUrl(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    showFeedbackDialog = false
+                }) { Text("GitHub Issue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFeedbackDialog = false }) { Text("Close") }
+            },
+        )
     }
 
     if (showWipeConfirm) {
