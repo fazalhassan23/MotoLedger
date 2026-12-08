@@ -136,6 +136,8 @@ class TcoEngineTest {
         )
 
         val doc = ReportBuilder.build(ReportType.COST_OF_OWNERSHIP, dataset)
+        assertEquals("Operating Cost", doc.title)
+        assertTrue(doc.disclaimers.any { it.contains("exclude depreciation") })
         assertNotNull(doc.tcoSummary)
         assertEquals(BigDecimal("4000"), doc.tcoSummary!!.operatingGross)
         assertTrue(doc.sections.any { it.title == "Unit Economics" })

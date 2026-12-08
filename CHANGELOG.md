@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Fixed (#6)**: Report date presets exclude fuel intervals crossing the selected dates. The ownership view and exports show operating cost when depreciation inputs are unavailable.
+- **Fixed (#6)**: Direct Drive and Dropbox backups refresh expired access tokens on authentication failure. Dropbox restore lists follow pagination.
+- **Changed (#6)**: Android package metadata now reports version `1.1.0` with version code `2`.
+
 - **Routine Maintenance Scheduler (`feat/maintenance-scheduler`, `c27cc75`)**: Added `MaintenancePresets` for Motorcycle & Car (dual-trigger km & months with null-safe odometer handling) plus **Quick Maintenance Presets** chips & `"Add All Missing"` bulk scheduler in `RemindersScreen`.
 - **Tier 1 Offline Feedback & Crash Reporter (`feat/feedback-and-crash-reporter`, `4668ac5`)**: Added `CrashReportStore` local uncaught-exception catcher (`filesDir/last_crash.txt`), non-PII `FeedbackDiagnostics`, dismissible Settings crash banner, and GitHub Issue / Share / Copy feedback dialog.
 

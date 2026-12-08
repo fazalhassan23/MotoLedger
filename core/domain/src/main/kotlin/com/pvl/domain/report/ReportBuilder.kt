@@ -228,11 +228,12 @@ object ReportBuilder {
                     summary += "Depreciation (Purchase - Resale)" to "${tco.depreciation.plain()} ${data.currency}"
                     summary += "True Net Ownership Cost (TCO)" to "${tco.trueTcoNet.plain()} ${data.currency}"
                 } else {
-                    summary += "Net Ownership Cost" to "${tco.operatingNet.plain()} ${data.currency}"
+                    disclaimers += "Operating costs exclude depreciation. Purchase and resale values are unavailable."
                 }
                 summary += "Unknown Cost Rows" to tco.unknownRowCount.toString()
                 summary += "Estimated Trip Costs (Not in Actual)" to "${sumTripEstimates(data.trips).plain()} ${data.currency}"
-                sections += ReportSection("Ownership Cost Breakdown", emptyList(), emptyList(), summary)
+                val breakdownTitle = if (tco.includesDepreciation) "Ownership Cost Breakdown" else "Operating Cost Breakdown"
+                sections += ReportSection(breakdownTitle, emptyList(), emptyList(), summary)
 
                 val unitLabel = data.distanceUnit.label
                 val unitEcon = mutableListOf(
@@ -472,7 +473,8 @@ object ReportBuilder {
         }
 
         val isEmpty = sections.all { it.rows.isEmpty() && it.summaryPairs.isEmpty() }
-        return ReportDocument(type, type.title, meta, sections, disclaimers, isEmpty, charts, tcoSummary = computedTco)
+        val title = if (computedTco?.includesDepreciation == false) "Operating Cost" else type.title
+        return ReportDocument(type, title, meta, sections, disclaimers, isEmpty, charts, tcoSummary = computedTco)
     }
 
     private fun sumTripEstimates(trips: List<ReportTripItem>): BigDecimal =

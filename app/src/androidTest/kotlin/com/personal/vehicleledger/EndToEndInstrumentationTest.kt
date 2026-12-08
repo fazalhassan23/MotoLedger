@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.importexport.ApprovedImportPlan
 import com.personal.vehicleledger.importexport.PdfReportRenderer
 import com.pvl.domain.*
@@ -326,6 +327,20 @@ class EndToEndInstrumentationTest {
     fun e2e_05_tcoInteractiveDashboardAndDatePresets() {
         runBlocking {
             val vId = (app.container.repo.createVehicleWithDefaultTank("TCO Cruiser") as DomainResult.Ok).value
+            val tank = app.container.db.vehicleDao().getTanks(vId).single()
+            val today = LocalDate.now()
+            for ((daysAgo, odometer) in listOf(45L to 1000, 1L to 1400)) {
+                val saved = app.container.repo.saveFuelEntry(
+                    SaveFuelCommand(
+                        vehicleId = vId, tankId = tank.id, localDateTime = today.minusDays(daysAgo).atTime(12, 0),
+                        zone = "UTC", odoRaw = odometer.toBigDecimal(), odoUnit = DistanceUnit.KM,
+                        fuelType = FuelFamily.valueOf(tank.fuelFamily), quantity = BigDecimal("20"),
+                        quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("100"), paid = BigDecimal("2000"),
+                        currency = "BDT", fillKind = FillKind.FULL,
+                    )
+                )
+                assertTrue(saved is DomainResult.Ok)
+            }
             app.container.prefs.setActiveVehicle(vId)
         }
         composeRule.waitUntil(5_000) {
@@ -341,20 +356,23 @@ class EndToEndInstrumentationTest {
             composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Open More -> Reports -> Total Cost of Ownership
+        // Open More -> Reports -> Operating Cost
         composeRule.onNodeWithText("More").performClick()
         composeRule.onNodeWithText("Reports (PDF / CSV / Text)").performClick()
-        composeRule.onNodeWithText("Total Cost of Ownership").performClick()
+        composeRule.onNodeWithText("Operating Cost").performClick()
 
         // Verify interactive TCO charts, unit economics, and date-range presets render
-        composeRule.onNodeWithText("TCO Cost Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Cost Breakdown").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Monthly Spend (Stacked)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Unit Economics").performScrollTo().assertIsDisplayed()
 
         // Switch date-range presets and ensure dashboard remains stable
         composeRule.onNodeWithText("YTD").performScrollTo().performClick()
         composeRule.onNodeWithText("30D").performScrollTo().performClick()
+        // Only the closing fill lies in 30D, so the interval cannot supply a distance.
+        composeRule.onNode(hasText("Unavailable") and hasAnySibling(hasText("Distance"))).assertExists()
         composeRule.onNodeWithText("All").performScrollTo().performClick()
-        composeRule.onNodeWithText("TCO Cost Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("400.0 km", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Cost Breakdown").performScrollTo().assertIsDisplayed()
     }
 }

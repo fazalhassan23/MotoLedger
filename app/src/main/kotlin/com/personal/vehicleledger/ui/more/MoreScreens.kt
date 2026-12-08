@@ -1113,7 +1113,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
         val tripCatById = remember(state.tripCategories) { state.tripCategories.associateBy { it.id } }
         val wf = WeekFields.of(Locale.getDefault())
 
-        val today = remember { LocalDate.now() }
+        val today = LocalDate.now()
         val rangeStart: LocalDate? = remember(selectedRange, today) {
             when (selectedRange) {
                 ReportRangePreset.LAST_30D -> today.minusDays(29)
@@ -1128,16 +1128,20 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             else -> "${selectedRange.label} ($rangeStart to $today)"
         }
 
-        val dataset = remember(state, active, selectedRange, rangeStart) {
+        val dataset = remember(state, active, selectedRange, rangeStart, today) {
             fun inRange(isoDatePrefix: String): Boolean {
                 val start = rangeStart ?: return true
-                val d = runCatching { LocalDate.parse(isoDatePrefix.take(10)) }.getOrNull() ?: return true
-                return !d.isBefore(start)
+                val d = runCatching { LocalDate.parse(isoDatePrefix.take(10)) }.getOrNull() ?: return false
+                return d in start..today
             }
             val filteredFuels = state.fuels.filter { inRange(it.localDatetime) }
+            val fuelIds = filteredFuels.map { it.id }.toSet()
+            val filteredSegments = if (rangeStart == null) state.segments else state.segments.filter {
+                it.startFuelId in fuelIds && it.endFuelId in fuelIds
+            }
             val filteredActualCosts = state.costs.filter { it.status == "ACTUAL" && inRange(it.localDatetime) }
             val filteredTrips = state.trips.filter { inRange(it.startLocal) }
-            val filteredOdos = state.odoObservations.filter { inRange(it.localDatetime) }.map { it.logicalM }
+            val filteredOdos = state.odoObservations.filter { it.valid == 1 && inRange(it.localDatetime) }.map { it.logicalM }
             val odoSpanM = if (filteredOdos.size >= 2) (filteredOdos.max() - filteredOdos.min()).takeIf { it > 0L } else null
 
             ReportDataset(
@@ -1164,7 +1168,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
                         notes = f.notes,
                     )
                 },
-                segments = state.segments.map { s ->
+                segments = filteredSegments.map { s ->
                     ConsumptionSegment(s.startFuelId, s.endFuelId, 0, s.distanceM, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.valueOf(s.quality), s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
                 },
                 costs = filteredActualCosts.map { c ->
@@ -1229,7 +1233,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             ReportType.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { rt ->
-                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(rt.title, maxLines = 1) }, modifier = Modifier.weight(1f))
+                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(if (rt == ReportType.COST_OF_OWNERSHIP) "Operating Cost" else rt.title, maxLines = 1) }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1246,7 +1250,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             doc.tcoSummary?.let { tco ->
                 TcoDonutChart(
                     slices = tco.slices,
-                    totalAmount = tco.trueTcoNet,
+                    totalAmount = tco.slices.fold(BigDecimal.ZERO) { total, slice -> total.add(slice.amount, MC) },
                     currency = tco.currency,
                     privacyMode = state.prefs.privacyMode,
                 )

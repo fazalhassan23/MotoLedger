@@ -1,5 +1,16 @@
 # Test & Verification Report
 
+## Issue #6 verification (2026-12-08)
+
+- **Passed:** `git diff --check`.
+- **Passed:** Standalone Kotlin 2.0.20 compilation targeting JVM 17, followed by JUnit 4.13.2 for all domain tests. **59 tests, 0 failures**. This run did not produce JaCoCo coverage.
+- **Passed:** Standalone compilation of `CloudBackupManager`, `ProviderContracts`, and `SecureCredentialStore` against Android 14 framework classes. The three `CloudBackupTest` methods passed under JUnit with a temporary directory context and the credential store's JVM fallback. This did not exercise Android Keystore or a live provider.
+- **Blocked:** `./gradlew :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`. The wrapper download was refused. A separately downloaded Gradle 8.9 distribution passed its SHA-256 check, then reported that Android Gradle plugin 8.5.2 could not be resolved. An explicit proxy retry was stopped after more than three minutes without completing configuration.
+- **Pending:** Standard Gradle and Robolectric runs, Android lint and packaging, emulator instrumentation, signed APK upgrade and live OAuth acceptance. No Android SDK, emulator or release signing configuration was available in this checkout.
+
+Prior verification entries below describe earlier builds.
+
+
 **Date:** 2026-12-05
 **Lead QA Environment:** macOS (Intel Core i7-7700HQ, 16 GB RAM), JDK 17.0.21.1+2 (`.toolchain/`), Android SDK API 34 (`compileSdk = 34`, `targetSdk = 34`, `minSdk = 26`), Gradle 8.9, AGP 8.5.2, Kotlin 2.0.20, Android 14 AVD `pvl_api34` (`pixel_6`, `system-images;android-34;google_apis;x86_64`, software SwiftShader).
 
