@@ -712,11 +712,19 @@ private fun GarageHomeContent(
                     Box(
                         modifier = Modifier.matchParentSize().background(
                             Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color(0xE60B1E17),
-                                    Color(0xB80B1E17),
-                                    Color(0x4D0B1E17),
-                                ),
+                                colors = if (heroBitmap != null) {
+                                    listOf(
+                                        Color(0xE60B1E17),
+                                        Color(0x990B1E17),
+                                        Color(0x1A0B1E17),
+                                    )
+                                } else {
+                                    listOf(
+                                        Color(0xE60B1E17),
+                                        Color(0xB80B1E17),
+                                        Color(0x4D0B1E17),
+                                    )
+                                },
                             ),
                         ),
                     )
@@ -763,22 +771,15 @@ private fun GarageHomeContent(
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(92.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0x33FFFFFF))
-                                    .clickable(onClick = onChangePhotoClick),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (heroBitmap != null) {
-                                    Image(
-                                        bitmap = heroBitmap,
-                                        contentDescription = "${active.name} thumbnail",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
+                            if (heroBitmap == null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(92.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color(0x33FFFFFF))
+                                        .clickable(onClick = onChangePhotoClick),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Icon(
                                         imageVector = vehicleIconForKind(active.kind),
                                         contentDescription = null,
@@ -786,6 +787,8 @@ private fun GarageHomeContent(
                                         modifier = Modifier.size(42.dp),
                                     )
                                 }
+                            } else {
+                                Spacer(Modifier.width(96.dp))
                             }
                         }
 
