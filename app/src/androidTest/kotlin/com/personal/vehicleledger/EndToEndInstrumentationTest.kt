@@ -321,4 +321,40 @@ class EndToEndInstrumentationTest {
         composeRule.onNodeWithText("লগ").assertIsDisplayed()
         composeRule.onNodeWithText("ট্রিপ").assertIsDisplayed()
     }
+
+    @Test
+    fun e2e_05_tcoInteractiveDashboardAndDatePresets() {
+        runBlocking {
+            val vId = (app.container.repo.createVehicleWithDefaultTank("TCO Cruiser") as DomainResult.Ok).value
+            app.container.prefs.setActiveVehicle(vId)
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("TCO Cruiser").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Add a cost record so TCO has positive spend
+        composeRule.onNodeWithText("+ Cost").performClick()
+        composeRule.onNodeWithText("Title").performTextInput("Annual Insurance")
+        composeRule.onNodeWithText("Amount (BDT, blank = unknown)").performTextInput("6000")
+        clickNode("Save")
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Open More -> Reports -> Total Cost of Ownership
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.onNodeWithText("Reports (PDF / CSV / Text)").performClick()
+        composeRule.onNodeWithText("Total Cost of Ownership").performClick()
+
+        // Verify interactive TCO charts, unit economics, and date-range presets render
+        composeRule.onNodeWithText("TCO Cost Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Monthly Spend (Stacked)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Unit Economics").performScrollTo().assertIsDisplayed()
+
+        // Switch date-range presets and ensure dashboard remains stable
+        composeRule.onNodeWithText("YTD").performScrollTo().performClick()
+        composeRule.onNodeWithText("30D").performScrollTo().performClick()
+        composeRule.onNodeWithText("All").performScrollTo().performClick()
+        composeRule.onNodeWithText("TCO Cost Breakdown").performScrollTo().assertIsDisplayed()
+    }
 }
