@@ -746,7 +746,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             Text(
                 "• Economy Engine: Uses full-tank and valid virtual-level anchors. Missed fills break intervals without fabricating mileage. Weighted economy is total consumed / total distance, never mean of ratios.\n" +
                     "• Privacy: No accounts, telemetry, or forced cloud. All ledger data is stored locally in Room SQLite; optional credentials are encrypted in Android Keystore.\n" +
-                    "• Build: Personal Vehicle Ledger v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID}).",
+                    "• Build: MotoLedger v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID}).",
                 style = MaterialTheme.typography.bodySmall,
             )
 

@@ -74,7 +74,7 @@ object PdfReportRenderer {
         var y = MARGIN
 
         fun drawFooter() {
-            canvas.drawText("Personal Vehicle Ledger • Verified Offline Dossier", MARGIN, PAGE_HEIGHT - 18f, smallLabelPaint)
+            canvas.drawText("MotoLedger • Verified Offline Dossier", MARGIN, PAGE_HEIGHT - 18f, smallLabelPaint)
             canvas.drawText("Page $pageNum", PAGE_WIDTH - MARGIN - 42f, PAGE_HEIGHT - 18f, smallLabelPaint)
         }
 
@@ -169,7 +169,7 @@ object PdfReportRenderer {
         val bannerRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 52f)
         canvas.drawRoundRect(bannerRect, 10f, 10f, bannerPaint)
         canvas.drawText(doc.title, MARGIN + 14f, y + 24f, bannerTitlePaint)
-        canvas.drawText("Personal Vehicle Ledger • Verified Offline Dossier", MARGIN + 14f, y + 40f, bannerSubPaint)
+        canvas.drawText("MotoLedger • Verified Offline Dossier", MARGIN + 14f, y + 40f, bannerSubPaint)
         y += 64f
 
         doc.metadata.forEach { (k, v) ->

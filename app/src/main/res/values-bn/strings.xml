@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ব্যক্তিগত যানবাহন খাতা</string>
+    <string name="app_name">MotoLedger</string>
     <string name="shortcut_add_fuel">জ্বালানি যোগ করুন</string>
     <string name="shortcut_trips">ট্রিপ লগ</string>
     <string name="widget_dashboard_name">যানবাহন ড্যাশবোর্ড</string>
