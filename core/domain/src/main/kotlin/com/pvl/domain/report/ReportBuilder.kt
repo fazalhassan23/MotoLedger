@@ -10,6 +10,9 @@ import com.pvl.domain.EconomyUnit
 import com.pvl.domain.FuelRecord
 import com.pvl.domain.MC
 import com.pvl.domain.QuantityUnit
+import com.pvl.domain.TcoCapitalProfile
+import com.pvl.domain.TcoEngine
+import com.pvl.domain.TcoSummary
 import com.pvl.domain.csv.CsvParser
 import com.pvl.domain.plain
 import java.math.BigDecimal
@@ -81,6 +84,10 @@ data class ReportDataset(
     val trips: List<ReportTripItem>,
     val fuelRecordsForAnalytics: List<FuelRecord>,
     val costRecordsForAnalytics: List<CostRecord>,
+    val totalDistanceM: Long? = null,
+    val periodStart: LocalDate? = null,
+    val periodEnd: LocalDate? = null,
+    val capital: TcoCapitalProfile = TcoCapitalProfile(),
 )
 
 data class CustomReportOptions(
@@ -117,6 +124,7 @@ data class ReportDocument(
     val disclaimers: List<String>,
     val isEmpty: Boolean,
     val charts: List<ReportChartSeries> = emptyList(),
+    val tcoSummary: TcoSummary? = null,
 )
 
 /**
@@ -161,6 +169,7 @@ object ReportBuilder {
 
         val disclaimers = mutableListOf<String>()
         val sections = mutableListOf<ReportSection>()
+        var computedTco: TcoSummary? = null
 
         val moneyByMonth = Analytics.byCurrencyMonth(data.fuelRecordsForAnalytics, data.costRecordsForAnalytics)[data.currency].orEmpty()
         val totals = Analytics.totals(moneyByMonth)
@@ -192,16 +201,82 @@ object ReportBuilder {
             }
 
             ReportType.COST_OF_OWNERSHIP -> {
-                val summary = listOf(
-                    "Fuel Actual Spend" to "${totals.fuel.plain()} ${data.currency}",
-                    "Other Expenses" to "${totals.expense.plain()} ${data.currency}",
-                    "Gross Spending" to "${totals.gross.plain()} ${data.currency}",
-                    "Income" to "${totals.income.plain()} ${data.currency}",
-                    "Net Ownership Cost" to "${totals.net.plain()} ${data.currency}",
-                    "Unknown Cost Rows" to totals.unknownCount.toString(),
-                    "Estimated Trip Costs (Not in Actual)" to "${sumTripEstimates(data.trips).plain()} ${data.currency}",
+                val effectiveDistM = data.totalDistanceM ?: segTotals.distanceM.takeIf { it > 0L }
+                val tco = TcoEngine.compute(
+                    currency = data.currency,
+                    distanceUnit = data.distanceUnit,
+                    fuels = data.fuelRecordsForAnalytics,
+                    costs = data.costRecordsForAnalytics,
+                    totalDistanceM = effectiveDistM,
+                    periodStart = data.periodStart,
+                    periodEnd = data.periodEnd,
+                    capital = data.capital,
                 )
+                computedTco = tco
+                fun fmtMoney(v: BigDecimal?): String =
+                    v?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${data.currency}" } ?: "Unavailable"
+
+                val summary = mutableListOf(
+                    "Fuel Actual Spend" to "${tco.fuelTotal.plain()} ${data.currency}",
+                    "Maintenance & Variable" to "${tco.variableTotal.plain()} ${data.currency}",
+                    "Fixed (Insurance, Tax, Finance)" to "${tco.fixedTotal.plain()} ${data.currency}",
+                    "Operating Gross Spending" to "${tco.operatingGross.plain()} ${data.currency}",
+                    "Income" to "${tco.incomeTotal.plain()} ${data.currency}",
+                    "Operating Net Cost" to "${tco.operatingNet.plain()} ${data.currency}",
+                )
+                if (tco.depreciation != null) {
+                    summary += "Depreciation (Purchase - Resale)" to "${tco.depreciation.plain()} ${data.currency}"
+                    summary += "True Net Ownership Cost (TCO)" to "${tco.trueTcoNet.plain()} ${data.currency}"
+                } else {
+                    summary += "Net Ownership Cost" to "${tco.operatingNet.plain()} ${data.currency}"
+                }
+                summary += "Unknown Cost Rows" to tco.unknownRowCount.toString()
+                summary += "Estimated Trip Costs (Not in Actual)" to "${sumTripEstimates(data.trips).plain()} ${data.currency}"
                 sections += ReportSection("Ownership Cost Breakdown", emptyList(), emptyList(), summary)
+
+                val unitLabel = data.distanceUnit.label
+                val unitEcon = mutableListOf(
+                    "Distance Covered" to (tco.totalDistanceM?.let {
+                        "${data.distanceUnit.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain()} $unitLabel"
+                    } ?: "Unavailable"),
+                    "Total Cost / $unitLabel" to fmtMoney(tco.costPerDistanceUnit),
+                    "Fuel / $unitLabel" to fmtMoney(tco.fuelPerDistanceUnit),
+                    "Variable / $unitLabel" to fmtMoney(tco.variablePerDistanceUnit),
+                    "Fixed / $unitLabel" to fmtMoney(tco.fixedPerDistanceUnit),
+                    "Cost / Day" to fmtMoney(tco.costPerDay),
+                    "Cost / Month" to fmtMoney(tco.costPerMonth),
+                    "Cost / Year" to fmtMoney(tco.costPerYear),
+                )
+                if (tco.depreciationPerDistanceUnit != null) {
+                    unitEcon.add(5, "Depreciation / $unitLabel" to fmtMoney(tco.depreciationPerDistanceUnit))
+                }
+                sections += ReportSection("Unit Economics", emptyList(), emptyList(), unitEcon)
+
+                if (tco.slices.isNotEmpty()) {
+                    sections += ReportSection(
+                        "Cost Share Breakdown",
+                        listOf("Cost Component", "Amount (${data.currency})", "Share"),
+                        tco.slices.map { s -> listOf(s.label, s.amount.setScale(2, RoundingMode.HALF_EVEN).plain(), "${s.sharePercent.plain()}%") },
+                    )
+                }
+
+                if (tco.monthlySeries.isNotEmpty()) {
+                    sections += ReportSection(
+                        "Monthly Spend Breakdown (${data.currency})",
+                        listOf("Month", "Fuel", "Variable", "Fixed", "Gross", "Net"),
+                        tco.monthlySeries.map { m ->
+                            listOf(
+                                m.month.toString(),
+                                m.fuel.plain(),
+                                m.variable.plain(),
+                                m.fixed.plain(),
+                                m.gross.plain(),
+                                m.net.plain(),
+                            )
+                        },
+                    )
+                }
+
                 val byCat = Analytics.byCategory(data.costRecordsForAnalytics, data.currency)
                 if (byCat.isNotEmpty()) {
                     sections += ReportSection(
@@ -397,7 +472,7 @@ object ReportBuilder {
         }
 
         val isEmpty = sections.all { it.rows.isEmpty() && it.summaryPairs.isEmpty() }
-        return ReportDocument(type, type.title, meta, sections, disclaimers, isEmpty, charts)
+        return ReportDocument(type, type.title, meta, sections, disclaimers, isEmpty, charts, tcoSummary = computedTco)
     }
 
     private fun sumTripEstimates(trips: List<ReportTripItem>): BigDecimal =
