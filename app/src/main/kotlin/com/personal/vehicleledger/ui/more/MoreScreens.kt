@@ -56,6 +56,9 @@ import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
 import com.personal.vehicleledger.ui.components.vehicleIconForKind
+import com.personal.vehicleledger.ui.components.TcoDonutChart
+import com.personal.vehicleledger.ui.components.TcoStackedMonthlyBarChart
+import com.personal.vehicleledger.ui.components.TcoUnitEconomicsCard
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.*
 import com.pvl.domain.report.*
@@ -1015,12 +1018,21 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
     }
 }
 
+private enum class ReportRangePreset(val label: String) {
+    LAST_30D("30D"),
+    LAST_90D("90D"),
+    YTD("YTD"),
+    LAST_1Y("1Y"),
+    ALL("All"),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
     val active = state.activeVehicle
     val context = LocalContext.current
     var selectedType by remember { mutableStateOf(ReportType.SELLER) }
+    var selectedRange by remember { mutableStateOf(ReportRangePreset.ALL) }
     var sellerIncludeVin by remember { mutableStateOf(false) }
     var sellerIncludePrices by remember { mutableStateOf(false) }
 
@@ -1043,7 +1055,33 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
         val tripCatById = remember(state.tripCategories) { state.tripCategories.associateBy { it.id } }
         val wf = WeekFields.of(Locale.getDefault())
 
-        val dataset = remember(state, active) {
+        val today = remember { LocalDate.now() }
+        val rangeStart: LocalDate? = remember(selectedRange, today) {
+            when (selectedRange) {
+                ReportRangePreset.LAST_30D -> today.minusDays(29)
+                ReportRangePreset.LAST_90D -> today.minusDays(89)
+                ReportRangePreset.YTD -> LocalDate.of(today.year, 1, 1)
+                ReportRangePreset.LAST_1Y -> today.minusYears(1).plusDays(1)
+                ReportRangePreset.ALL -> null
+            }
+        }
+        val rangeLabel = when (selectedRange) {
+            ReportRangePreset.ALL -> "All Recorded History"
+            else -> "${selectedRange.label} ($rangeStart to $today)"
+        }
+
+        val dataset = remember(state, active, selectedRange, rangeStart) {
+            fun inRange(isoDatePrefix: String): Boolean {
+                val start = rangeStart ?: return true
+                val d = runCatching { LocalDate.parse(isoDatePrefix.take(10)) }.getOrNull() ?: return true
+                return !d.isBefore(start)
+            }
+            val filteredFuels = state.fuels.filter { inRange(it.localDatetime) }
+            val filteredActualCosts = state.costs.filter { it.status == "ACTUAL" && inRange(it.localDatetime) }
+            val filteredTrips = state.trips.filter { inRange(it.startLocal) }
+            val filteredOdos = state.odoObservations.filter { inRange(it.localDatetime) }.map { it.logicalM }
+            val odoSpanM = if (filteredOdos.size >= 2) (filteredOdos.max() - filteredOdos.min()).takeIf { it > 0L } else null
+
             ReportDataset(
                 vehicleName = active.name,
                 makeModelYear = listOfNotNull(active.make, active.model, active.modelYear?.toString()).joinToString(" ").ifEmpty { null },
@@ -1053,9 +1091,9 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
                 currency = active.currency,
                 distanceUnit = distUnit,
                 economyUnit = econUnit,
-                dateRangeLabel = "All Recorded History",
-                generatedOn = LocalDate.now(),
-                fuels = state.fuels.map { f ->
+                dateRangeLabel = rangeLabel,
+                generatedOn = today,
+                fuels = filteredFuels.map { f ->
                     ReportFuelItem(
                         date = f.localDatetime.take(10),
                         odoDisplay = odoById[f.odoId]?.let { formatDistance(it.logicalM, distUnit) } ?: "-",
@@ -1071,7 +1109,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
                 segments = state.segments.map { s ->
                     ConsumptionSegment(s.startFuelId, s.endFuelId, 0, s.distanceM, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.valueOf(s.quality), s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
                 },
-                costs = state.costs.filter { it.status == "ACTUAL" }.map { c ->
+                costs = filteredActualCosts.map { c ->
                     ReportCostItem(
                         date = c.localDatetime.take(10),
                         title = c.title,
@@ -1083,7 +1121,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
                         notes = c.notes,
                     )
                 },
-                trips = state.trips.map { t ->
+                trips = filteredTrips.map { t ->
                     val d = runCatching { LocalDate.parse(t.startLocal.take(10)) }.getOrNull()
                     val wk = d?.let { "${it.get(wf.weekBasedYear())}-W${"%02d".format(it.get(wf.weekOfWeekBasedYear()))}" } ?: "Unknown"
                     ReportTripItem(
@@ -1099,14 +1137,17 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
                         notes = t.notes,
                     )
                 },
-                fuelRecordsForAnalytics = state.fuels.mapNotNull { f ->
+                fuelRecordsForAnalytics = filteredFuels.mapNotNull { f ->
                     val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
                     FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
                 },
-                costRecordsForAnalytics = state.costs.filter { it.status == "ACTUAL" }.mapNotNull { c ->
+                costRecordsForAnalytics = filteredActualCosts.mapNotNull { c ->
                     val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
                     CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), catById[c.categoryId]?.name ?: "Other")
                 },
+                totalDistanceM = odoSpanM,
+                periodStart = rangeStart,
+                periodEnd = if (rangeStart != null) today else null,
             )
         }
 
@@ -1116,6 +1157,17 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
         val previewText = remember(doc) { ReportBuilder.toPlainText(doc) }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                ReportRangePreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = selectedRange == preset,
+                        onClick = { selectedRange = preset },
+                        label = { Text(preset.label, maxLines = 1) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
             ReportType.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { rt ->
@@ -1131,6 +1183,25 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
                     Checkbox(checked = sellerIncludePrices, onCheckedChange = { sellerIncludePrices = it })
                     Text("Include Prices")
                 }
+            }
+
+            doc.tcoSummary?.let { tco ->
+                TcoDonutChart(
+                    slices = tco.slices,
+                    totalAmount = tco.trueTcoNet,
+                    currency = tco.currency,
+                    privacyMode = state.prefs.privacyMode,
+                )
+                TcoStackedMonthlyBarChart(
+                    series = tco.monthlySeries,
+                    avgMonthlyGross = tco.avgMonthlyOperatingGross,
+                    currency = tco.currency,
+                    privacyMode = state.prefs.privacyMode,
+                )
+                TcoUnitEconomicsCard(
+                    tco = tco,
+                    privacyMode = state.prefs.privacyMode,
+                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
