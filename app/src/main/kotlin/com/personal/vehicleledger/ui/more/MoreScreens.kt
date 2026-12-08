@@ -60,6 +60,8 @@ import com.personal.vehicleledger.ui.components.TcoDonutChart
 import com.personal.vehicleledger.ui.components.TcoStackedMonthlyBarChart
 import com.personal.vehicleledger.ui.components.TcoUnitEconomicsCard
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
+import com.pvl.domain.MaintenancePresets
+import com.pvl.domain.VehiclePresetType
 import com.pvl.domain.*
 import com.pvl.domain.report.*
 import kotlinx.coroutines.Dispatchers
@@ -612,7 +614,63 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Recurring (${state.templates.size})") })
             }
             if (tab == 0) {
+                var presetType by remember { mutableStateOf(VehiclePresetType.MOTORCYCLE) }
+                val existingTitles = remember(state.reminders) { state.reminders.map { it.title.trim().lowercase() }.toSet() }
+                val missingPresets = remember(presetType, existingTitles) {
+                    MaintenancePresets.forType(presetType).filter { it.title.lowercase() !in existingTitles }
+                }
+
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item(key = "quick_presets") {
+                        PremiumCard {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Quick Maintenance Presets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    if (missingPresets.isNotEmpty()) {
+                                        TextButton(
+                                            onClick = {
+                                                missingPresets.forEach { preset ->
+                                                    val due = MaintenancePresets.computeNextDue(preset, today, state.latestOdoM)
+                                                    vm.saveReminder(active.id, preset.title, due.dueDate, due.dueOdoM, due.repeatMonths, due.repeatDistanceM, due.warningDays, due.warningDistanceM, preset.note)
+                                                }
+                                                vm.notify("Scheduled ${missingPresets.size} routine items")
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) { Text("Add All Missing") }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VehiclePresetType.entries.forEach { vt ->
+                                        FilterChip(
+                                            selected = presetType == vt,
+                                            onClick = { presetType = vt },
+                                            label = { Text(vt.label) },
+                                        )
+                                    }
+                                }
+                                if (missingPresets.isEmpty()) {
+                                    Text("All ${presetType.label.lowercase()} presets are already scheduled.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        missingPresets.forEach { preset ->
+                                            val intervalHint = listOfNotNull(
+                                                preset.repeatDistanceKm?.let { "${it}km" },
+                                                preset.repeatMonths?.let { "${it}mo" },
+                                            ).joinToString(" / ")
+                                            AssistChip(
+                                                onClick = {
+                                                    val due = MaintenancePresets.computeNextDue(preset, today, state.latestOdoM)
+                                                    vm.saveReminder(active.id, preset.title, due.dueDate, due.dueOdoM, due.repeatMonths, due.repeatDistanceM, due.warningDays, due.warningDistanceM, preset.note)
+                                                    vm.notify("Scheduled: ${preset.title}")
+                                                },
+                                                label = { Text("${preset.title} ($intervalHint)") },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     items(state.reminders, key = { it.id }) { r ->
                         val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
                         val st = Reminders.evaluate(spec, today, state.latestOdoM)
