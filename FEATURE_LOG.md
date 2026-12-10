@@ -17,7 +17,7 @@
 | FR-13 | Bluetooth Automation | Car MAC bindings, connect/disconnect, fallback notification | Implemented & Compiled | `BluetoothTripReceiver` | Physical car BT test pending |
 | FR-14 | Trip Log & Detail | Manual/GPS trips, route/speed/alt charts, scrubber, work rules, GPX | Implemented & Tested | `TripMathTest`, `GpxAndArchiveTest`, `TripDetailScreen` | — |
 | FR-15 | Analytics & Charts | Currency-isolated totals, weighted average, Canvas charts + tables | Implemented & Tested | `AnalyticsTest`, `AnalyticsScreen` | — |
-| FR-16 | 9 Offline Reports | Seller redaction, Tax disclaimer, paginated PDF, CSV, Text | Implemented & Tested | `NativeBackupAndReportTest`, `PdfAndProviderTest` | — |
+| FR-16 | 9 Offline Reports | Seller redaction, tax disclaimer, operating cost, paginated PDF, CSV, text | Implemented & Tested | `NativeBackupAndReportTest`, `PdfAndProviderTest` | #6 date preset and operating cost validation pending |
 | FR-17 | Fuel Calculator | 4 solve modes, reserve-aware range, history defaults | Implemented & Tested | `CalculatorAndPlannerTest`, `CalculatorScreen` | — |
 | FR-18 | Stations & Prices | Local CRUD/favorites/prices + Overpass + custom feed adapter | Implemented & Tested (Local/JSON) | `CalculatorAndPlannerTest`, `PdfAndProviderTest` | Live BD price feed not configured |
 | FR-19 | Route Planner | ORS adapter + offline manual distance & StopPlanner | Implemented & Tested (Offline/JSON) | `CalculatorAndPlannerTest`, `PdfAndProviderTest` | Live traffic unsupported; ORS requires owner key |
@@ -25,5 +25,5 @@
 | FR-21 | Android Auto | Cars App Library POI list, nav handoff, release host validator | Implemented & Compiled | `VehicleLedgerCarAppService` | DHU / car head unit test pending |
 | FR-22 | Fuelio Migration | Safe ZIP/CSV/pictures.data/GPX/provenance/reconciliation | Implemented & Tested (Synthetic) | `FuelioMapperTest`, `GpxAndArchiveTest`, `ImportAndBackupIntegrationTest` | Real owner `.fuelio.zip` acceptance gate pending |
 | FR-23 | Native Backup | `.pvl.zip` JSONL+media, optional SCrypt+AES-256-GCM, atomic restore | Implemented & Tested | `NativeBackupAndReportTest`, `ImportAndBackupIntegrationTest` | — |
-| FR-24 | Cloud Backup | SAF document provider + Drive/Dropbox OAuth2 PKCE adapters | Implemented & Tested (Config/JSON) | `PdfAndProviderTest`, `CloudBackupManager` | OAuth Client ID owner-dependent |
+| FR-24 | Cloud Backup | SAF document provider + Drive/Dropbox OAuth2 PKCE adapters | Implemented & Tested (Config/JSON) | `PdfAndProviderTest`, `CloudBackupManager`, `CloudBackupTest` | #6 refresh and Dropbox pagination validation pending. Live OAuth requires configured client IDs. |
 | FR-25 | Settings, Privacy & Help | Themes, EN/BN, privacy mode, biometric lock, wipe all, help | Implemented & Compiled | `SettingsScreen`, `MainActivity`, `strings.xml` | Device UI smoke pending |

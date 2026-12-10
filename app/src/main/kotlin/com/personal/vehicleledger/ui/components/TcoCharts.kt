@@ -58,7 +58,7 @@ fun TcoDonutChart(
     PremiumCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("TCO Cost Breakdown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Cost Breakdown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 if (selectedSlice != null) {
                     Text(
                         "Tap slice to reset",
@@ -124,7 +124,7 @@ fun TcoDonutChart(
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = selectedSlice?.label ?: "Total TCO",
+                        text = selectedSlice?.label ?: "Gross Costs",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

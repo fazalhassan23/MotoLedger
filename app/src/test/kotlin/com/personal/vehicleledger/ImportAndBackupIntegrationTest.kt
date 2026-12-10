@@ -24,6 +24,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 class ImportAndBackupIntegrationTest {
@@ -135,5 +137,93 @@ class ImportAndBackupIntegrationTest {
         assertEquals(3, db.fuelDao().getAll().size)
         assertEquals(2, db.costDao().getAll().size)
         assertEquals(1, db.tripDao().getAll().size)
+    }
+
+    @Test
+    fun `multi-vehicle Fuelio zip import creates distinct vehicles and isolates ledger records across switches`() = runBlocking {
+        val carCsv = """
+            "## Vehicle"
+            "Name","Description","DistUnit","FuelUnit","ConsumptionUnit","ImportCSVDateFormat","Make","Model","Year","TankCount","Tank1Type","Active","Tank1Capacity","guid"
+            "Toyota Allion 2009","","0","0","3","yyyy-MM-dd","Toyota","Allion","2009","1","100","1","60.0","car-guid-1"
+            "## Log"
+            "Data","Odo (km)","Fuel (litres)","Full","Price (optional)","UniqueId","guid"
+            "2026-10-10 11:31","16717.0","35.0","1","5250.0","1","car-fuel-1"
+            "## CostCategories"
+            "CostTypeID","Name"
+            "1","Service"
+            "## Costs"
+            "CostTitle","Date","Cost","Odo","CostTypeID","UniqueId","guid"
+            "Allion Oil","2026-10-01 10:00","4500","16600","1","1","car-cost-1"
+            "## TripLog"
+            "StartDate","EndDate","StartName","EndName","TripDist","TripDuration","guid"
+            "2026-10-05 08:00","2026-10-05 08:45","Dhaka","Gazipur","28000","2700","car-trip-1"
+        """.trimIndent()
+
+        val scooterCsv = """
+            "## Vehicle"
+            "Name","Description","DistUnit","FuelUnit","ConsumptionUnit","ImportCSVDateFormat","Make","Model","Year","TankCount","Tank1Type","Active","Tank1Capacity","guid"
+            "TVS NTorq","125cc Scooter","0","0","3","yyyy-MM-dd","TVS","Ntorq","2025","1","100","1","5.2","scoot-guid-2"
+            "## Log"
+            "Data","Odo (km)","Fuel (litres)","Full","Price (optional)","UniqueId","guid"
+            "2026-12-01 09:00","5100.0","3.5","1","560.0","10","scoot-fuel-1"
+            "2026-12-02 10:00","5220.0","3.6","1","576.0","11","scoot-fuel-2"
+            "## CostCategories"
+            "CostTypeID","Name"
+            "1","Service"
+            "## Costs"
+            "CostTitle","Date","Cost","Odo","CostTypeID","UniqueId","guid"
+            "NTorq Service","2026-11-20 12:00","800","5000","1","10","scoot-cost-1"
+            "2nd Service","2026-11-25 14:00","600","5050","1","11","scoot-cost-2"
+            "## TripLog"
+            "StartDate","EndDate","StartName","EndName","TripDist","TripDuration","guid"
+            "2026-12-01 08:30","2026-12-01 08:50","Home","Office","6500","1200","scoot-trip-1"
+            "2026-12-02 09:00","2026-12-02 09:20","Office","Home","6800","1200","scoot-trip-2"
+        """.trimIndent()
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("vehicle-1-local.csv"))
+            zos.write(carCsv.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("vehicle-2-local.csv"))
+            zos.write(scooterCsv.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+
+        val inspectRes = importer.inspectBytes(
+            "multi-vehicle.fuelio.zip",
+            baos.toByteArray(),
+            "ns-multi",
+            MappingOptions(currency = "BDT", zone = "Asia/Dhaka"),
+        )
+        assertTrue("Expected Ok preview, got $inspectRes", inspectRes is DomainResult.Ok)
+        val preview = (inspectRes as DomainResult.Ok).value
+        val commitRes = importer.commit(ApprovedImportPlan(preview, allowUnresolved = true), backupEngine)
+        assertTrue("Expected Ok commit, got $commitRes", commitRes is DomainResult.Ok)
+        val report = (commitRes as DomainResult.Ok).value
+
+        assertEquals(2, report.vehicleCount)
+        assertEquals(3, report.fuelCount)
+        assertEquals(3, report.actualCostCount)
+        assertEquals(3, report.tripLogCount)
+
+        val vehicles = db.vehicleDao().getAll()
+        assertEquals(2, vehicles.size)
+        val car = vehicles.first { it.name == "Toyota Allion 2009" }
+        val scooter = vehicles.first { it.name == "TVS NTorq" }
+        assertEquals("CAR", car.kind)
+        assertEquals("SCOOTER", scooter.kind)
+
+        assertEquals(1, db.fuelDao().getByVehicle(car.id).size)
+        assertEquals(2, db.fuelDao().getByVehicle(scooter.id).size)
+        assertEquals(1, db.costDao().getByVehicle(car.id).size)
+        assertEquals(2, db.costDao().getByVehicle(scooter.id).size)
+        assertEquals(1, db.tripDao().getByVehicle(car.id).size)
+        assertEquals(2, db.tripDao().getByVehicle(scooter.id).size)
+
+        prefs.setActiveVehicle(car.id)
+        assertEquals(car.id, prefs.current().activeVehicleId)
+        prefs.setActiveVehicle(scooter.id)
+        assertEquals(scooter.id, prefs.current().activeVehicleId)
     }
 }

@@ -1,5 +1,9 @@
 # Project Status — MotoLedger (`com.personal.vehicleledger`)
 
+## Review follow-up
+
+[Issue #6](https://github.com/fazalhassan23/motoledger/issues/6) tracks report date boundaries, the operating cost label, cloud backup resilience, and Android version metadata. See the [handoff](docs/issue-6-handoff.md) for implementation and pending verification.
+
 ## Machine Handoff Snapshot (2026-12-08)
 - **Active Development Branch (`staging`):** Includes all features through `feat/maintenance-scheduler` (`c27cc75`) and `feat/feedback-and-crash-reporter` (`4668ac5`).
 - **Latest Production Tag (`main` @ `v1.1.0`):** `21b84ad` (includes `fix/settings-toggles`, `feat/tco-domain-engine`, `feat/tco-interactive-charts`, and `chore/rename-app-motoledger`).

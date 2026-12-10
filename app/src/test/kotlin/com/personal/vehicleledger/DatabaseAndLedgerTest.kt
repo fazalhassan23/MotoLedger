@@ -2,8 +2,10 @@ package com.personal.vehicleledger
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.MediaStoreManager
+import com.personal.vehicleledger.data.PreferencesRepository
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.data.db.BluetoothBindingEntity
@@ -418,5 +420,51 @@ class DatabaseAndLedgerTest {
 
         store.clearLastCrash()
         assertNull(store.readLastCrash())
+    }
+
+    @Test
+    fun `home layout preference persists, preserves other prefs, and defaults to Classic`() = runBlocking {
+        val prefsRepo = PreferencesRepository(context)
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+
+        prefsRepo.update { it.copy(themeMode = "DARK", privacyMode = true, homeLayout = HomeLayout.GARAGE.id) }
+        val reloaded = PreferencesRepository(context).current()
+        assertEquals(HomeLayout.GARAGE.id, reloaded.homeLayout)
+        assertEquals("DARK", reloaded.themeMode)
+        assertTrue(reloaded.privacyMode)
+
+        // Older backup JSON without homeLayout defaults to Classic
+        prefsRepo.restoreFromJson("""{"themeMode":"LIGHT","localeTag":"bn"}""")
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+        assertEquals("LIGHT", prefsRepo.current().themeMode)
+
+        // Invalid homeLayout normalizes to Classic
+        prefsRepo.update { it.copy(homeLayout = "UNKNOWN_LAYOUT") }
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+
+        // Reset to defaults restores Classic
+        prefsRepo.update { it.copy(homeLayout = HomeLayout.GARAGE.id) }
+        prefsRepo.resetToDefaults()
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+    }
+
+    @Test
+    fun `vehicle hero photo uses dedicated role, replaces cleanly, and survives removal`() = runBlocking {
+        val vId = (repo.createVehicleWithDefaultTank("NTorq 125") as DomainResult.Ok).value
+        val docAtt = repo.attachMediaBytesToVehicle(vId, byteArrayOf(1, 2, 3), "image/png", "ins.png", "INSURANCE", "Policy")
+        val hero1 = repo.replaceVehicleHeroPhoto(vId, byteArrayOf(10, 20, 30), "image/jpeg", "hero1.jpg")
+        assertEquals(LedgerRepository.ROLE_HERO_PHOTO, hero1.role)
+
+        val hero2 = repo.replaceVehicleHeroPhoto(vId, byteArrayOf(40, 50, 60), "image/jpeg", "hero2.jpg")
+        assertEquals(LedgerRepository.ROLE_HERO_PHOTO, hero2.role)
+        val attsAfterReplace = db.mediaDao().getForVehicle(vId)
+        assertEquals(2, attsAfterReplace.size)
+        assertTrue(attsAfterReplace.any { it.id == docAtt.id && it.role == "INSURANCE" })
+        assertTrue(attsAfterReplace.any { it.id == hero2.id && it.role == LedgerRepository.ROLE_HERO_PHOTO })
+
+        repo.removeVehicleHeroPhoto(vId)
+        val attsAfterRemove = db.mediaDao().getForVehicle(vId)
+        assertEquals(1, attsAfterRemove.size)
+        assertEquals("INSURANCE", attsAfterRemove.single().role)
     }
 }

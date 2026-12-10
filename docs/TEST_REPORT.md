@@ -1,5 +1,37 @@
 # Test & Verification Report
 
+## Issue #6 verification (2026-12-08)
+
+**Environment:** Windows 11 x64 (`Build 26100`), Microsoft OpenJDK `17.0.21.1+2`, Android SDK 34 (`platform-tools`, `platforms;android-34`, `build-tools;34.0.0`, `emulator` 37.3.10.0 with `WHPX` acceleration), Gradle 8.9, AGP 8.5.2, Kotlin 2.0.20, Android 14 AVD `pvl_api34` (`pixel_6`, `system-images;android-34;google_apis;x86_64`, `hw.ramSize=1536`, SwiftShader).
+
+### Diagnosis of prior environment issues & regressions reproduced on `6480ea8`
+1. **AGP 8.5.2 resolution:** Resolved cleanly via `services.gradle.org`, `dl.google.com/dl/android/maven2`, `repo.maven.apache.org`, and `plugins.gradle.org` once JDK 17 and Android SDK 34 were configured locally. (On Windows with `-Xmx4g` and unbounded workers, default Gradle daemon memory hit the Windows paging-file commit limit; bounding with `--max-workers=2 -Dorg.gradle.jvmargs=-Xmx2048m -Dkotlin.daemon.jvmargs=-Xmx1536m` resolved it cleanly.)
+2. **`e2e_05_tcoInteractiveDashboardAndDatePresets` failure on `6480ea8`:** `EndToEndInstrumentationTest.kt:375` asserted `"400.0 km"`, whereas `TcoUnitEconomicsCard` formats distance with `BigDecimal.plain()` (`stripTrailingZeros()`), rendering `"400 km"`. Fixed in `EndToEndInstrumentationTest.kt` and expanded `e2e_05` to also verify in-range (`125 km`, `12.5 km/L`) and future-dated (`+5d`) fuel fills plus Operating Cost preview assertions.
+3. **Operating Cost CSV disclaimer omission:** `ReportBuilder.toCsv` dropped `doc.disclaimers` (and empty-report notes). Updated `ReportBuilder.toCsv` to emit `Note` disclaimer rows (including `"Operating costs exclude depreciation. Purchase and resale values are unavailable."`) and added assertions in `TcoEngineTest`.
+4. **Cloud backup UI stale list & `JsonNull` parsing:** `NativeBackupTab` kept stale `remoteBackups` across provider switches and failed `listBackups` calls, and `CloudBackupManager` used `.content` instead of `.contentOrNull` on several JSON fields. Fixed both and added regression tests in `CloudBackupTest`.
+
+### Observed checks (after final edits)
+| Suite / Gate | Command | Result | Observed Details |
+|---|---|---|---|
+| Pure Domain Unit Tests | `.\gradlew.bat :core:domain:test :core:domain:jacocoTestReport --no-daemon --max-workers=2` | **PASS** | `59` tests run, `0` failures, `0` errors, `0` skipped (`TcoEngineTest` 4, `NativeBackupAndReportTest` 3, etc.) |
+| Domain Coverage (JaCoCo) | `core/domain/build/reports/jacoco/test/jacocoTestReport.xml` | **PASS** | Line: `2166/2355` (`92.0%`); Instruction: `23841/28780` (`82.8%`); Class: `140/153` (`91.5%`); Branch: `1626/2751` (`59.1%`) |
+| App Robolectric / Room Integration Tests | `.\gradlew.bat :app:testDebugUnitTest --no-daemon --max-workers=1` | **PASS** | `22` tests run (`CloudBackupTest` 5, `DatabaseAndLedgerTest` 11, `ImportAndBackupIntegrationTest` 3, `PdfAndProviderTest` 3), `0` failures, `0` errors, `0` skipped |
+| Android Lint | `.\gradlew.bat :app:lintDebug --no-daemon --max-workers=1` | **PASS** | `0` errors, `19` warnings (`app/build/reports/lint-results-debug.xml`) |
+| Debug & Test APK Assembly | `.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=1` | **PASS** | `app/build/outputs/apk/debug/app-debug.apk` |
+| Android 14 Emulator Instrumentation E2E | `.\gradlew.bat :app:connectedDebugAndroidTest --no-daemon --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx384m -XX:MaxMetaspaceSize=256m -XX:CompressedClassSpaceSize=64m -Dfile.encoding=UTF-8"` | **PASS** | `6/6` passed on `pvl_api34(AVD) - 14` (`e2e_01`–`e2e_06`, including Garage Home hero photo and cross-screen `VehicleSwitcherBar` across Home, Logs, and Trips); `0` failures, `0` skipped |
+| Live Multi-Vehicle Fuelio & Cross-Screen Switching (`pvl_api34`) | Android SAF import + `uiautomator` + `screencap` + `logcat` audit | **PASS** | Imported multi-vehicle `.fuelio.zip` via DocumentsUI (`2` vehicles, `2` tanks, `61` fills, `27` costs, `455` trip logs, `32` linked routes, `5` attachments; `626/626` rows `Status: PASS`). Verified live switching via `VehicleSwitcherBar` across Classic Home, Garage Home (with per-vehicle hero photo isolation), Logs (`53` vs `8` fills), Trips (`456` vs `2` trips), Analytics (`9.26` vs `19.47 BDT/km`), and Reports. Verified `320dp` (`720x1600`, `360` density) + `1.3x` font scale without overlap/clipping, restored display settings, and confirmed `0` `FATAL EXCEPTION`/`ANR` entries in `logcat`. |
+| Android 17 Emulator (`pvl_api37`, Pixel 10, `API 37.0`) | `adb install -r -t app-debug.apk`, `am start -W ...MainActivity`, `am instrument` | **SMOKE PASS / ESPRESSO BLOCKED** | `pvl_api37` (`release=17`, `sdk=37`, `sdk_full=37.0`, `CE2A.260420.051.A3`) cold-launched (`TotalTime: 3344 ms`) and reinstalled in-place with `0` `AndroidRuntime` crashes. `EndToEndInstrumentationTest` (`5/5`) failed in `androidx.test.espresso.base.InputManagerEventInjectionStrategy.initialize` (`NoSuchMethodException: android.hardware.input.InputManager.getInstance []` — Espresso 3.5.x reflection incompatibility on Android 17, not an app bug). |
+| Debug APK Metadata & Signature | `apkanalyzer apk summary`, `aapt2 dump badging`, `apksigner verify --verbose --print-certs` | **PASS** | `com.personal.vehicleledger.debug`, `versionCode = 2`, `versionName = 1.1.0-debug`, `minSdk = 26`, `targetSdk = 34`, APK Signature Scheme v2 = `true` (Android Debug cert); `defaultConfig` release ID `com.personal.vehicleledger`, `versionCode = 2`, `versionName = "1.1.0"` |
+| Patch Whitespace Check | `git diff --check` | **PASS** | `0` whitespace errors |
+
+### Pending / Remaining Gates Before Merge
+- **Signed release APK & same-signature upgrade (`versionCode` `1` -> `2`):** Pending owner release signing setup (`keystore.properties` not present in checkout) and prior `versionCode = 1` signed APK for in-place upgrade verification.
+- **Live Drive / Dropbox OAuth smoke test:** Pending owner-configured OAuth2 client IDs and test accounts (all HTTP 401 refresh/retry, rotation, rejected refresh, and multi-page Dropbox cursor/failure flows are verified via OkHttp fixtures in `CloudBackupTest`).
+- **Independent PR review:** PR #7 remains in draft targeting `staging`.
+
+Prior verification entries below describe earlier builds.
+
+
 **Date:** 2026-12-05
 **Lead QA Environment:** macOS (Intel Core i7-7700HQ, 16 GB RAM), JDK 17.0.21.1+2 (`.toolchain/`), Android SDK API 34 (`compileSdk = 34`, `targetSdk = 34`, `minSdk = 26`), Gradle 8.9, AGP 8.5.2, Kotlin 2.0.20, Android 14 AVD `pvl_api34` (`pixel_6`, `system-images;android-34;google_apis;x86_64`, software SwiftShader).
 

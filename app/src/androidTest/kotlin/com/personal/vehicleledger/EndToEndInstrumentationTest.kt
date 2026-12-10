@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.importexport.ApprovedImportPlan
 import com.personal.vehicleledger.importexport.PdfReportRenderer
 import com.pvl.domain.*
@@ -326,6 +327,20 @@ class EndToEndInstrumentationTest {
     fun e2e_05_tcoInteractiveDashboardAndDatePresets() {
         runBlocking {
             val vId = (app.container.repo.createVehicleWithDefaultTank("TCO Cruiser") as DomainResult.Ok).value
+            val tank = app.container.db.vehicleDao().getTanks(vId).single()
+            val today = LocalDate.now()
+            for ((daysAgo, odometer) in listOf(45L to 1000, 1L to 1400)) {
+                val saved = app.container.repo.saveFuelEntry(
+                    SaveFuelCommand(
+                        vehicleId = vId, tankId = tank.id, localDateTime = today.minusDays(daysAgo).atTime(12, 0),
+                        zone = "UTC", odoRaw = odometer.toBigDecimal(), odoUnit = DistanceUnit.KM,
+                        fuelType = FuelFamily.valueOf(tank.fuelFamily), quantity = BigDecimal("20"),
+                        quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("100"), paid = BigDecimal("2000"),
+                        currency = "BDT", fillKind = FillKind.FULL,
+                    )
+                )
+                assertTrue(saved is DomainResult.Ok)
+            }
             app.container.prefs.setActiveVehicle(vId)
         }
         composeRule.waitUntil(5_000) {
@@ -341,20 +356,151 @@ class EndToEndInstrumentationTest {
             composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Open More -> Reports -> Total Cost of Ownership
+        // Open More -> Reports -> Operating Cost
         composeRule.onNodeWithText("More").performClick()
         composeRule.onNodeWithText("Reports (PDF / CSV / Text)").performClick()
-        composeRule.onNodeWithText("Total Cost of Ownership").performClick()
+        composeRule.onNodeWithText("Operating Cost").performClick()
 
         // Verify interactive TCO charts, unit economics, and date-range presets render
-        composeRule.onNodeWithText("TCO Cost Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Cost Breakdown").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Monthly Spend (Stacked)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Unit Economics").performScrollTo().assertIsDisplayed()
 
         // Switch date-range presets and ensure dashboard remains stable
         composeRule.onNodeWithText("YTD").performScrollTo().performClick()
         composeRule.onNodeWithText("30D").performScrollTo().performClick()
+        // Only the closing fill lies in 30D, so the interval cannot supply a distance.
+        composeRule.onNode(hasText("Unavailable") and hasAnySibling(hasText("Distance"))).assertExists()
         composeRule.onNodeWithText("All").performScrollTo().performClick()
-        composeRule.onNodeWithText("TCO Cost Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("400 km", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Cost Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Gross Costs", substring = false).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("=== Operating Cost ===", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Operating costs exclude depreciation.", substring = true).performScrollTo().assertIsDisplayed()
+
+        // Add an in-range closing fill (today, 1525 km, 10 L -> 125 km @ 12.5 km/L) and a future-dated fill (+5d, 1825 km)
+        runBlocking {
+            val vId = app.container.db.vehicleDao().getAll().single().id
+            val tank = app.container.db.vehicleDao().getTanks(vId).single()
+            val today = LocalDate.now()
+            for ((daysOffset, odometer) in listOf(0L to 1525, 5L to 1825)) {
+                val saved = app.container.repo.saveFuelEntry(
+                    SaveFuelCommand(
+                        vehicleId = vId, tankId = tank.id, localDateTime = today.plusDays(daysOffset).atTime(12, 0),
+                        zone = "UTC", odoRaw = odometer.toBigDecimal(), odoUnit = DistanceUnit.KM,
+                        fuelType = FuelFamily.valueOf(tank.fuelFamily), quantity = BigDecimal("10"),
+                        quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("100"), paid = BigDecimal("1000"),
+                        currency = "BDT", fillKind = FillKind.FULL,
+                    )
+                )
+                assertTrue(saved is DomainResult.Ok)
+            }
+        }
+        composeRule.onNodeWithText("30D").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("125 km", substring = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("125 km", substring = false).performScrollTo().assertIsDisplayed()
+
+        // Fuel Efficiency Report uses the same 30D filtered segment (125 km / 10 L = 12.5 km/L)
+        composeRule.onNodeWithText("Fuel Efficiency Report").performScrollTo().performClick()
+        composeRule.onNodeWithText("Weighted Overall Economy: 12.5 km/L", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun e2e_06_garageHomeLayoutAndHeroPhoto() {
+        val vId = runBlocking {
+            val id = (app.container.repo.createVehicleWithDefaultTank(
+                name = "TVS NTorq 125",
+                make = "TVS",
+                model = "NTorq 125 Race Edition",
+            ) as DomainResult.Ok).value
+            app.container.prefs.setActiveVehicle(id)
+            // Create a valid 1x1 PNG hero photo
+            val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+            app.container.repo.replaceVehicleHeroPhoto(id, baos.toByteArray(), "image/png", "ntorq.png")
+            id
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("TVS NTorq 125").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Switch Home layout to Garage in Settings -> Appearance & Defaults
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.onNodeWithText("Settings, Providers & Help").performClick()
+        composeRule.onNodeWithText("Garage").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Home").performClick()
+
+        // Verify Garage Home hero, reminder, and primary actions render
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Change vehicle photo").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("TVS NTorq 125").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText("Add fuel").assertIsDisplayed()
+        composeRule.onNodeWithText("Add cost").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Trips", substring = false).assertCountEquals(2)
+        composeRule.onNodeWithText("This month:", substring = true).assertIsDisplayed()
+
+        // Remove hero photo -> falls back cleanly without crashing
+        runBlocking { app.container.repo.removeVehicleHeroPhoto(vId) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Change vehicle photo").assertIsDisplayed()
+
+        // Seed 1 fuel entry on TVS NTorq 125 and create a second vehicle (Honda Fit)
+        runBlocking {
+            val tank = app.container.db.vehicleDao().getTanks(vId).single()
+            val saved = app.container.repo.saveFuelEntry(
+                SaveFuelCommand(
+                    vehicleId = vId,
+                    tankId = tank.id,
+                    localDateTime = LocalDate.now().atTime(10, 0),
+                    zone = "Asia/Dhaka",
+                    odoRaw = BigDecimal("5200"),
+                    odoUnit = DistanceUnit.KM,
+                    fuelType = FuelFamily.PETROL,
+                    quantity = BigDecimal("4"),
+                    quantityUnit = QuantityUnit.L,
+                    unitPrice = BigDecimal("130"),
+                    paid = BigDecimal("520"),
+                    currency = "BDT",
+                    fillKind = FillKind.FULL,
+                )
+            )
+            assertTrue(saved is DomainResult.Ok)
+            app.container.repo.createVehicleWithDefaultTank(name = "Honda Fit", make = "Honda", model = "Fit")
+        }
+        composeRule.waitForIdle()
+
+        // Switch to Honda Fit via VehicleSwitcherBar on Garage Home
+        composeRule.onNodeWithTag("vehicle_switcher").performClick()
+        composeRule.onNodeWithText("Honda Fit (BDT)").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Honda Fit").fetchSemanticsNodes().size >= 2
+        }
+
+        // Navigate to Logs -> verify Honda Fit has 0 fills, switch right inside Logs to TVS NTorq 125 -> 1 fill
+        composeRule.onNodeWithText("Logs").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Fuel (0)").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("vehicle_switcher").performClick()
+        composeRule.onNodeWithText("TVS NTorq 125 (BDT)").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Fuel (1)").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Navigate to Trips -> switch vehicles right inside Trips
+        composeRule.onNodeWithText("Trips").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("TVS NTorq 125").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("vehicle_switcher").performClick()
+        composeRule.onNodeWithText("Honda Fit (BDT)").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Honda Fit").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

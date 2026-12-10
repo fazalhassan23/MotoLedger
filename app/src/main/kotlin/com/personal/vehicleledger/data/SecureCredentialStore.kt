@@ -28,14 +28,21 @@ class SecureCredentialStore(context: Context) {
     private val alias = "pvl_credential_master_key_v1"
     private val fallbackMemory = LinkedHashMap<String, String>()
 
-    fun put(key: String, value: String?) {
+    fun put(key: String, value: String?) = putAll(key to value)
+
+    @Synchronized
+    fun putAll(vararg entries: Pair<String, String?>) {
         val map = loadMap().toMutableMap()
-        if (value.isNullOrBlank()) map.remove(key) else map[key] = value
+        for ((key, value) in entries) {
+            if (value.isNullOrBlank()) map.remove(key) else map[key] = value
+        }
         saveMap(map)
     }
 
+    @Synchronized
     fun get(key: String): String? = loadMap()[key]
 
+    @Synchronized
     fun clearAll() {
         fallbackMemory.clear()
         if (file.exists()) file.delete()

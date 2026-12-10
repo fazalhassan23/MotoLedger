@@ -157,11 +157,14 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onOpenGarage = { navController.navigate(Routes.GARAGE) },
                             onOpenReminders = { navController.navigate(Routes.REMINDERS) },
                             onOpenImport = { navController.navigate(Routes.BACKUP_IMPORT) },
+                            onSetVehicleHeroPhoto = vm::setVehicleHeroPhoto,
+                            onRemoveVehicleHeroPhoto = vm::removeVehicleHeroPhoto,
                         )
                     }
                     composable(Routes.LOGS) {
                         LogsScreen(
                             state = state,
+                            onSelectVehicle = vm::selectVehicle,
                             onAddFuel = { navController.navigate("fuel_form") },
                             onEditFuel = { id -> navController.navigate("fuel_form?id=$id") },
                             onDeleteFuel = vm::deleteFuel,
@@ -209,9 +212,9 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                     }
                     composable(Routes.GARAGE) { GarageScreen(vm, state) { navController.popBackStack() } }
                     composable(Routes.REMINDERS) { RemindersScreen(vm, state) { navController.popBackStack() } }
-                    composable(Routes.ANALYTICS) { AnalyticsScreen(state) { navController.popBackStack() } }
-                    composable(Routes.REPORTS) { ReportsScreen(state) { navController.popBackStack() } }
-                    composable(Routes.CALCULATOR) { CalculatorScreen(state) { navController.popBackStack() } }
+                    composable(Routes.ANALYTICS) { AnalyticsScreen(state, onSelectVehicle = vm::selectVehicle) { navController.popBackStack() } }
+                    composable(Routes.REPORTS) { ReportsScreen(state, onSelectVehicle = vm::selectVehicle) { navController.popBackStack() } }
+                    composable(Routes.CALCULATOR) { CalculatorScreen(state, onSelectVehicle = vm::selectVehicle) { navController.popBackStack() } }
                     composable(Routes.BACKUP_IMPORT) { BackupImportScreen(vm, state) { navController.popBackStack() } }
                     composable(Routes.SETTINGS) { SettingsScreen(vm, state) { navController.popBackStack() } }
                 }

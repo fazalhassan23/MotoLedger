@@ -50,6 +50,7 @@ import com.personal.vehicleledger.ui.components.MediaLightboxDialog
 import com.personal.vehicleledger.ui.components.ScanMode
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
+import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
@@ -68,6 +69,7 @@ import java.util.UUID
 @Composable
 fun LogsScreen(
     state: MainUiState,
+    onSelectVehicle: (String) -> Unit = {},
     onAddFuel: () -> Unit,
     onEditFuel: (String) -> Unit,
     onDeleteFuel: (String) -> Unit,
@@ -115,6 +117,24 @@ fun LogsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.nav_logs),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+            VehicleSwitcherBar(
+                vehicles = state.vehicles,
+                activeVehicle = active,
+                onSelectVehicle = onSelectVehicle,
+                compact = true,
+            )
+        }
         TabRow(
             selectedTabIndex = tab,
             containerColor = MaterialTheme.colorScheme.surface,

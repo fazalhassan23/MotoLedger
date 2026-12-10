@@ -53,6 +53,7 @@ import com.personal.vehicleledger.ui.components.MediaLightboxDialog
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.ScanMode
 import com.personal.vehicleledger.ui.components.StatusPill
+import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
 import com.personal.vehicleledger.ui.components.vehicleIconForKind
@@ -181,6 +182,7 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     val isActive = state.activeVehicle?.id == v.id
                     PremiumCard(
                         borderColor = if (isActive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+                        onClick = if (!isActive && v.archived == 0) ({ vm.selectVehicle(v.id) }) else null,
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +221,12 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (!isActive && v.archived == 0) {
-                                    FilledTonalButton(onClick = { vm.selectVehicle(v.id) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Select") }
+                                    FilledTonalButton(
+                                        onClick = { vm.selectVehicle(v.id) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    ) { Text("Select") }
                                 }
                                 TextButton(onClick = { editVehicle = v }) { Text("Edit") }
                                 TextButton(onClick = { addTankForVehicle = v }) { Text("+ Tank") }
@@ -591,6 +598,14 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 title = { Text("Reminders & Recurring") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
                 actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = vm::selectVehicle,
+                            compact = true,
+                        )
+                    }
                     IconButton(onClick = { if (tab == 0) showAddRem = true else showAddTemplate = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Add")
                     }
@@ -829,13 +844,23 @@ private enum class AnalyticsRange(val label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
+fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Analytics & Charts") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = onSelectVehicle,
+                            compact = true,
+                        )
+                    }
+                },
             )
         }
     ) { pad ->
@@ -1076,7 +1101,7 @@ fun AnalyticsScreen(state: MainUiState, onBack: () -> Unit) {
     }
 }
 
-private enum class ReportRangePreset(val label: String) {
+internal enum class ReportRangePreset(val label: String) {
     LAST_30D("30D"),
     LAST_90D("90D"),
     YTD("YTD"),
@@ -1084,9 +1109,118 @@ private enum class ReportRangePreset(val label: String) {
     ALL("All"),
 }
 
+internal fun buildReportDataset(
+    state: MainUiState,
+    active: VehicleEntity,
+    selectedRange: ReportRangePreset,
+    today: LocalDate = LocalDate.now(),
+): ReportDataset {
+    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+    val econUnit = state.tanks.firstOrNull()?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+    val odoById = state.odoObservations.associateBy { it.id }
+    val catById = state.costCategories.associateBy { it.id }
+    val tripCatById = state.tripCategories.associateBy { it.id }
+    val wf = WeekFields.of(Locale.getDefault())
+
+    val rangeStart: LocalDate? = when (selectedRange) {
+        ReportRangePreset.LAST_30D -> today.minusDays(29)
+        ReportRangePreset.LAST_90D -> today.minusDays(89)
+        ReportRangePreset.YTD -> LocalDate.of(today.year, 1, 1)
+        ReportRangePreset.LAST_1Y -> today.minusYears(1).plusDays(1)
+        ReportRangePreset.ALL -> null
+    }
+    val rangeLabel = when (selectedRange) {
+        ReportRangePreset.ALL -> "All Recorded History"
+        else -> "${selectedRange.label} ($rangeStart to $today)"
+    }
+
+    fun inRange(isoDatePrefix: String): Boolean {
+        val start = rangeStart ?: return true
+        val d = runCatching { LocalDate.parse(isoDatePrefix.take(10)) }.getOrNull() ?: return false
+        return d in start..today
+    }
+    val filteredFuels = state.fuels.filter { inRange(it.localDatetime) }
+    val fuelIds = filteredFuels.map { it.id }.toSet()
+    val filteredSegments = if (rangeStart == null) state.segments else state.segments.filter {
+        it.startFuelId in fuelIds && it.endFuelId in fuelIds
+    }
+    val filteredActualCosts = state.costs.filter { it.status == "ACTUAL" && inRange(it.localDatetime) }
+    val filteredTrips = state.trips.filter { inRange(it.startLocal) }
+    val filteredOdos = state.odoObservations.filter { it.valid == 1 && inRange(it.localDatetime) }.map { it.logicalM }
+    val odoSpanM = if (filteredOdos.size >= 2) (filteredOdos.max() - filteredOdos.min()).takeIf { it > 0L } else null
+
+    return ReportDataset(
+        vehicleName = active.name,
+        makeModelYear = listOfNotNull(active.make, active.model, active.modelYear?.toString()).joinToString(" ").ifEmpty { null },
+        vin = active.vin,
+        plate = active.plate,
+        insuranceRef = active.insuranceRef,
+        currency = active.currency,
+        distanceUnit = distUnit,
+        economyUnit = econUnit,
+        dateRangeLabel = rangeLabel,
+        generatedOn = today,
+        fuels = filteredFuels.map { f ->
+            ReportFuelItem(
+                date = f.localDatetime.take(10),
+                odoDisplay = odoById[f.odoId]?.let { formatDistance(it.logicalM, distUnit) } ?: "-",
+                quantity = f.originalQuantity.toDecimalOrNull() ?: BigDecimal.ZERO,
+                unit = runCatching { QuantityUnit.valueOf(f.originalUnit) }.getOrDefault(QuantityUnit.L),
+                paid = f.paidDecimal?.toDecimalOrNull(),
+                currency = f.currency,
+                fillKind = f.fillKind,
+                station = f.stationLabel,
+                notes = f.notes,
+            )
+        },
+        segments = filteredSegments.map { s ->
+            ConsumptionSegment(s.startFuelId, s.endFuelId, 0, s.distanceM, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.valueOf(s.quality), s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
+        },
+        costs = filteredActualCosts.map { c ->
+            ReportCostItem(
+                date = c.localDatetime.take(10),
+                title = c.title,
+                category = catById[c.categoryId]?.name ?: "Other",
+                amount = c.amountDecimal?.toDecimalOrNull(),
+                currency = c.currency,
+                direction = Direction.valueOf(c.direction),
+                odoDisplay = c.odoId?.let { odoById[it] }?.let { formatDistance(it.logicalM, distUnit) },
+                notes = c.notes,
+            )
+        },
+        trips = filteredTrips.map { t ->
+            val d = runCatching { LocalDate.parse(t.startLocal.take(10)) }.getOrNull()
+            val wk = d?.let { "${it.get(wf.weekBasedYear())}-W${"%02d".format(it.get(wf.weekOfWeekBasedYear()))}" } ?: "Unknown"
+            ReportTripItem(
+                date = t.startLocal.take(10),
+                weekKey = wk,
+                category = t.categoryId?.let { tripCatById[it]?.name } ?: "Unclassified",
+                distanceM = t.distanceM,
+                activeDurationMs = t.activeDurationMs,
+                startLabel = t.startLabel,
+                endLabel = t.endLabel,
+                estimateAmount = t.estimateDecimal?.toDecimalOrNull(),
+                currency = t.currency,
+                notes = t.notes,
+            )
+        },
+        fuelRecordsForAnalytics = filteredFuels.mapNotNull { f ->
+            val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
+            FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
+        },
+        costRecordsForAnalytics = filteredActualCosts.mapNotNull { c ->
+            val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
+            CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), catById[c.categoryId]?.name ?: "Other")
+        },
+        totalDistanceM = odoSpanM,
+        periodStart = rangeStart,
+        periodEnd = if (rangeStart != null) today else null,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
+fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
     val context = LocalContext.current
     var selectedType by remember { mutableStateOf(ReportType.SELLER) }
@@ -1099,6 +1233,16 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Reports") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = onSelectVehicle,
+                            compact = true,
+                        )
+                    }
+                },
             )
         }
     ) { pad ->
@@ -1106,107 +1250,9 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             Box(Modifier.padding(pad).fillMaxSize().padding(16.dp)) { EmptyStateCard("No Active Vehicle", "Select a vehicle to generate reports.") }
             return@Scaffold
         }
-        val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-        val econUnit = state.tanks.firstOrNull()?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
-        val odoById = remember(state.odoObservations) { state.odoObservations.associateBy { it.id } }
-        val catById = remember(state.costCategories) { state.costCategories.associateBy { it.id } }
-        val tripCatById = remember(state.tripCategories) { state.tripCategories.associateBy { it.id } }
-        val wf = WeekFields.of(Locale.getDefault())
-
-        val today = remember { LocalDate.now() }
-        val rangeStart: LocalDate? = remember(selectedRange, today) {
-            when (selectedRange) {
-                ReportRangePreset.LAST_30D -> today.minusDays(29)
-                ReportRangePreset.LAST_90D -> today.minusDays(89)
-                ReportRangePreset.YTD -> LocalDate.of(today.year, 1, 1)
-                ReportRangePreset.LAST_1Y -> today.minusYears(1).plusDays(1)
-                ReportRangePreset.ALL -> null
-            }
-        }
-        val rangeLabel = when (selectedRange) {
-            ReportRangePreset.ALL -> "All Recorded History"
-            else -> "${selectedRange.label} ($rangeStart to $today)"
-        }
-
-        val dataset = remember(state, active, selectedRange, rangeStart) {
-            fun inRange(isoDatePrefix: String): Boolean {
-                val start = rangeStart ?: return true
-                val d = runCatching { LocalDate.parse(isoDatePrefix.take(10)) }.getOrNull() ?: return true
-                return !d.isBefore(start)
-            }
-            val filteredFuels = state.fuels.filter { inRange(it.localDatetime) }
-            val filteredActualCosts = state.costs.filter { it.status == "ACTUAL" && inRange(it.localDatetime) }
-            val filteredTrips = state.trips.filter { inRange(it.startLocal) }
-            val filteredOdos = state.odoObservations.filter { inRange(it.localDatetime) }.map { it.logicalM }
-            val odoSpanM = if (filteredOdos.size >= 2) (filteredOdos.max() - filteredOdos.min()).takeIf { it > 0L } else null
-
-            ReportDataset(
-                vehicleName = active.name,
-                makeModelYear = listOfNotNull(active.make, active.model, active.modelYear?.toString()).joinToString(" ").ifEmpty { null },
-                vin = active.vin,
-                plate = active.plate,
-                insuranceRef = active.insuranceRef,
-                currency = active.currency,
-                distanceUnit = distUnit,
-                economyUnit = econUnit,
-                dateRangeLabel = rangeLabel,
-                generatedOn = today,
-                fuels = filteredFuels.map { f ->
-                    ReportFuelItem(
-                        date = f.localDatetime.take(10),
-                        odoDisplay = odoById[f.odoId]?.let { formatDistance(it.logicalM, distUnit) } ?: "-",
-                        quantity = f.originalQuantity.toDecimalOrNull() ?: BigDecimal.ZERO,
-                        unit = runCatching { QuantityUnit.valueOf(f.originalUnit) }.getOrDefault(QuantityUnit.L),
-                        paid = f.paidDecimal?.toDecimalOrNull(),
-                        currency = f.currency,
-                        fillKind = f.fillKind,
-                        station = f.stationLabel,
-                        notes = f.notes,
-                    )
-                },
-                segments = state.segments.map { s ->
-                    ConsumptionSegment(s.startFuelId, s.endFuelId, 0, s.distanceM, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.valueOf(s.quality), s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
-                },
-                costs = filteredActualCosts.map { c ->
-                    ReportCostItem(
-                        date = c.localDatetime.take(10),
-                        title = c.title,
-                        category = catById[c.categoryId]?.name ?: "Other",
-                        amount = c.amountDecimal?.toDecimalOrNull(),
-                        currency = c.currency,
-                        direction = Direction.valueOf(c.direction),
-                        odoDisplay = c.odoId?.let { odoById[it] }?.let { formatDistance(it.logicalM, distUnit) },
-                        notes = c.notes,
-                    )
-                },
-                trips = filteredTrips.map { t ->
-                    val d = runCatching { LocalDate.parse(t.startLocal.take(10)) }.getOrNull()
-                    val wk = d?.let { "${it.get(wf.weekBasedYear())}-W${"%02d".format(it.get(wf.weekOfWeekBasedYear()))}" } ?: "Unknown"
-                    ReportTripItem(
-                        date = t.startLocal.take(10),
-                        weekKey = wk,
-                        category = t.categoryId?.let { tripCatById[it]?.name } ?: "Unclassified",
-                        distanceM = t.distanceM,
-                        activeDurationMs = t.activeDurationMs,
-                        startLabel = t.startLabel,
-                        endLabel = t.endLabel,
-                        estimateAmount = t.estimateDecimal?.toDecimalOrNull(),
-                        currency = t.currency,
-                        notes = t.notes,
-                    )
-                },
-                fuelRecordsForAnalytics = filteredFuels.mapNotNull { f ->
-                    val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-                    FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
-                },
-                costRecordsForAnalytics = filteredActualCosts.mapNotNull { c ->
-                    val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-                    CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), catById[c.categoryId]?.name ?: "Other")
-                },
-                totalDistanceM = odoSpanM,
-                periodStart = rangeStart,
-                periodEnd = if (rangeStart != null) today else null,
-            )
+        val today = LocalDate.now()
+        val dataset = remember(state, active, selectedRange, today) {
+            buildReportDataset(state, active, selectedRange, today)
         }
 
         val doc = remember(selectedType, dataset, sellerIncludeVin, sellerIncludePrices) {
@@ -1229,7 +1275,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             ReportType.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { rt ->
-                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(rt.title, maxLines = 1) }, modifier = Modifier.weight(1f))
+                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(if (rt == ReportType.COST_OF_OWNERSHIP) "Operating Cost" else rt.title, maxLines = 1) }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1246,7 +1292,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
             doc.tcoSummary?.let { tco ->
                 TcoDonutChart(
                     slices = tco.slices,
-                    totalAmount = tco.trueTcoNet,
+                    totalAmount = tco.slices.fold(BigDecimal.ZERO) { total, slice -> total.add(slice.amount, MC) },
                     currency = tco.currency,
                     privacyMode = state.prefs.privacyMode,
                 )
@@ -1297,7 +1343,7 @@ fun ReportsScreen(state: MainUiState, onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalculatorScreen(state: MainUiState, onBack: () -> Unit) {
+fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
     val tank = state.tanks.firstOrNull()
     val currency = active?.currency ?: state.prefs.defaultCurrency
@@ -1316,6 +1362,16 @@ fun CalculatorScreen(state: MainUiState, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Fuel Calculator") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    if (state.vehicles.count { it.archived == 0 } > 1) {
+                        VehicleSwitcherBar(
+                            vehicles = state.vehicles,
+                            activeVehicle = active,
+                            onSelectVehicle = onSelectVehicle,
+                            compact = true,
+                        )
+                    }
+                },
             )
         }
     ) { pad ->
