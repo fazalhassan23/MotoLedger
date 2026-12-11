@@ -1,5 +1,68 @@
 # Test & Verification Report
 
+## Machine handoff verification (2026-12-11)
+
+**Branch/base:** `fix/6-report-cloud-release`; pull from `origin` reported `Already up to date.` at `4908462`. Reviewed the seven incoming commits (inclusive): `e9d67ef`, `1adac4a`, `91f0c75`, `9750fc8`, `5a7246a`, `38d27c6`, `4908462`, with `AGENTS.md` and the 2026-12-11 handoff.
+
+**Environment:** Windows, repository-local Microsoft OpenJDK `17.0.21.1+2`, Android SDK 34, Gradle 8.9. `JAVA_HOME=.toolchain/jdk-17.0.21.1+2`; `ANDROID_HOME=.toolchain/android-sdk` (resolved to absolute paths).
+
+### Regression coverage and fixes
+
+- Migration: creates all 33 v1 tables and indexes from the exported Room schema, inserts synthetic vehicle/tank data, opens through the production v2 builder (validating the migrated schema), and checks preserved values, null capital defaults, capital writes, foreign keys and partial index retention. The database open callback now configures foreign keys across Android's connection pool, including WAL readers.
+- Legacy backups: restores plaintext and encrypted schema-v1 `.pvl.zip` archives containing literal legacy vehicle/tank JSON without v2 capital fields. Checks replacement, preserved values, null capital defaults and FK integrity. Uses only synthetic data.
+- Capital/quick logging: exact decimal persistence and unknown capital checks; tank-isolated fuel-price defaults, existing-price precedence and preservation of unknown prices while editing. Existing `TcoEngineTest` covers full capital TCO/depreciation and unknown capital.
+- Service: actual-cost linkage, schedule advancement/undo, rejected input and injected SQL-failure rollback of cost, odometer and reminder changes. Service completion now uses one repository transaction and handles validation errors.
+- Compilation fixes: removed duplicate `LocalAutoBackupWorker`, fixed delegated `heroBitmap` smart cast and added the fuel form's Material API opt-in.
+- PDF TCO totals/ratios now use `BigDecimal`/`DECIMAL128` until drawing conversion; removed minimum donut sweep distortion. Existing trip lifecycle test now joins action coroutines instead of polling notifications for one second.
+
+### Verification invocation and observed failures
+
+No tests ran between individual planned edits. One combined mandatory pass was started after those edits:
+
+```powershell
+./gradlew.bat :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed: domain tests/JaCoCo `FROM-CACHE`; app compilation failed with duplicate worker, delegated image smart-cast and experimental Material API errors. `BUILD FAILED in 43s`; `42 actionable tasks: 6 executed, 2 from cache, 34 up-to-date`.
+
+After compilation fixes, only the blocked app gates were retried:
+
+```powershell
+./gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed: `33 tests completed, 2 failed`: migration foreign-key query expected `1`, saw `0`; existing lifecycle paused notification expected `3` actions, saw `2`. Lint and APK assembly passed. `BUILD FAILED in 3m 25s`; `60 actionable tasks: 21 executed, 39 up-to-date`. After fixing both failures, the same app-only command verified the affected code. Domain tests were not repeated.
+
+### Final domain tests and JaCoCo
+
+**PASS, FROM-CACHE**: restored XML contains `59` tests, `0` failures, `0` errors, `0` skipped. Lines `2166/2355` (`92.0%`); instructions `23841/28780` (`82.8%`); branches `1626/2751` (`59.1%`); classes `140/153` (`91.5%`). These are cached results, not fresh domain test execution.
+
+### Final app unit/Robolectric tests
+
+**PASS**: `33` tests, `0` failures, `0` errors, `0` skipped. Classes: `CloudBackupTest` 5, `DatabaseAndLedgerTest` 14, `ImportAndBackupIntegrationTest` 4, `LiveTripNotificationTest` 6, `MigrationCompatibilityTest` 1, `PdfAndProviderTest` 3. Evidence: `app/build/test-results/testDebugUnitTest/TEST-*.xml`.
+
+### Final lint
+
+`:app:lintDebug`: **PASS**, `0` errors, `22` warnings, `1` informational finding. Evidence: `app/build/reports/lint-results-debug.xml` and `.html`. The SDK XML-version warning is a nonfatal SDK/tooling mismatch. Remaining lint warnings include dependency/custom-check age, unused attributes/resources and platform/shortcut recommendations; no lint errors remain.
+
+### Final debug assembly
+
+`:app:assembleDebug`: **PASS**. Final app-only invocation exited `0`: `BUILD SUCCESSFUL in 2m 7s`; `60 actionable tasks: 17 executed, 43 up-to-date`.
+
+- APK: `app/build/outputs/apk/debug/app-debug.apk`, `73021679` bytes.
+- SHA-256: `4d45bd91410972c04b10733f8e202971b373e9f6857dee78a44c449fd28f2be7`.
+- Output metadata: application ID `com.personal.vehicleledger.debug`, version code `2`, version name `1.1.0-debug`.
+- `keystore.properties` is absent: release signing is not configured, so conditional signed-release assembly/signature verification was not applicable.
+- Raw build transcripts retained locally under ignored `app/build/verification/`.
+
+### Pixel 7 ADB installation
+
+**SKIPPED: no connected devices.** Both initial and final `adb devices -l` returned only `List of devices attached` with no device rows. No install, uninstall, launch or device-data change was attempted.
+
+### Git hygiene
+
+`git diff --check`: **PASS**, no output. Commit contains source, synthetic regression tests and this report; build logs/APKs, secrets, signing material and personal backups are excluded.
+
 ## Issue #6 verification (2026-12-08)
 
 **Environment:** Windows 11 x64 (`Build 26100`), Microsoft OpenJDK `17.0.21.1+2`, Android SDK 34 (`platform-tools`, `platforms;android-34`, `build-tools;34.0.0`, `emulator` 37.3.10.0 with `WHPX` acceleration), Gradle 8.9, AGP 8.5.2, Kotlin 2.0.20, Android 14 AVD `pvl_api34` (`pixel_6`, `system-images;android-34;google_apis;x86_64`, `hw.ramSize=1536`, SwiftShader).

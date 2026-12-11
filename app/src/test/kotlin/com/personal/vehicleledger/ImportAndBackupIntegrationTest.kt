@@ -226,4 +226,34 @@ class ImportAndBackupIntegrationTest {
         prefs.setActiveVehicle(scooter.id)
         assertEquals(scooter.id, prefs.current().activeVehicleId)
     }
+    @Test
+    fun `v1 pvl zip without capital fields restores legacy vehicle and tank`() = runBlocking {
+        // Literal pre-v2 payloads ensure newly added serializer defaults cannot mask missing fields.
+        val files = mapOf(
+            "data/vehicles.jsonl" to """{"id":"legacy","name":"Legacy car","kind":"CAR","currency":"BDT","distanceUnit":"KM","timezone":"Asia/Dhaka","createdMs":1000,"updatedMs":2000}""".toByteArray(),
+            "data/tanks.jsonl" to """{"id":"legacy-tank","vehicleId":"legacy","slot":1,"name":"Petrol","fuelFamily":"PETROL","dimension":"VOLUME","canonicalUnit":"L","displayUnit":"L","economyUnit":"KM_PER_L"}""".toByteArray(),
+        )
+        for (password in listOf(null, "synthetic-test-password")) {
+            val archive = ByteArrayOutputStream()
+            val manifest = com.pvl.domain.backup.NativeArchiveCodec.write(
+                output = archive, appVersion = "1.0.0", exportedAt = "2026-01-01T00:00:00Z",
+                algorithmVersion = 1, counts = mapOf("vehicles" to 1, "tanks" to 1),
+                files = files, password = password,
+            )
+            assertEquals(1, manifest.schemaVersion)
+            repo.createVehicleWithDefaultTank("Replaced by restore")
+            val result = backupEngine.restoreFromStream(ByteArrayInputStream(archive.toByteArray()), password)
+            assertTrue("Expected legacy restore success: $result", result is DomainResult.Ok)
+            val vehicle = db.vehicleDao().getAll().single()
+            assertEquals("legacy", vehicle.id)
+            assertEquals("Legacy car", vehicle.name)
+            assertEquals(1000L, vehicle.createdMs)
+            org.junit.Assert.assertNull(vehicle.purchasePriceDecimal)
+            org.junit.Assert.assertNull(vehicle.purchaseDate)
+            org.junit.Assert.assertNull(vehicle.resaleValueDecimal)
+            assertEquals("legacy-tank", db.vehicleDao().getTanks(vehicle.id).single().id)
+            db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { assertTrue(!it.moveToFirst()) }
+        }
+    }
+
 }

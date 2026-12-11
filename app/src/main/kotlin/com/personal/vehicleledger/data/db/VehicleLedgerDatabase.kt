@@ -136,6 +136,8 @@ abstract class VehicleLedgerDatabase : RoomDatabase() {
 
         override fun onOpen(db: SupportSQLiteDatabase) {
             super.onOpen(db)
+            // Configure the entire Android connection pool, including WAL reader connections.
+            db.setForeignKeyConstraintsEnabled(true)
             ensurePartialIndexesAndSeeds(db)
         }
     }

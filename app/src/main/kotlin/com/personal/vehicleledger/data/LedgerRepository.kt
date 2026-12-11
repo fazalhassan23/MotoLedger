@@ -586,6 +586,7 @@ class LedgerRepository(
         completedDate: LocalDate,
         completedOdoM: Long?,
         createCostDraft: Boolean = false,
+        actualCost: SaveCostCommand? = null,
     ): DomainResult<String?> {
         val now = clockMillis()
         return db.withTransaction {
@@ -606,7 +607,16 @@ class LedgerRepository(
             )
             val next = Reminders.next(spec, completedDate, completedOdoM)
 
+            if (actualCost != null && (createCostDraft || actualCost.vehicleId != r.vehicleId)) {
+                return@withTransaction DomainResult.Err(DomainError.Validation("cost", "INVALID_SERVICE_COST"))
+            }
             var costId: String? = null
+            if (actualCost != null) {
+                when (val saved = saveCostEntry(actualCost.copy(id = null, status = "ACTUAL"))) {
+                    is DomainResult.Err -> return@withTransaction saved
+                    is DomainResult.Ok -> costId = saved.value
+                }
+            }
             if (createCostDraft) {
                 val srcCost = r.sourceCostId?.let { costDao.getById(it) }
                 val v = vehicleDao.getById(r.vehicleId)

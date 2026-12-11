@@ -7,6 +7,9 @@ import android.content.Context
 import android.location.Location
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.tracking.LiveTripNotification
 import com.personal.vehicleledger.tracking.LiveTripSessionContext
@@ -323,28 +326,14 @@ class LiveTripNotificationTest {
 
         // Pause -> Discard via service actions
         service.onStartCommand(android.content.Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE), 0, 2)
-        attempts = 0
-        while (app.container.db.tripDao().getActiveSession()?.status != "PAUSED" && attempts < 40) {
-            Thread.sleep(25)
-            attempts++
-        }
+        service.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
         assertEquals("PAUSED", app.container.db.tripDao().getActiveSession()?.status)
-        attempts = 0
-        while ((shadowNm.getNotification(TripTrackingService.NOTIF_ID)?.actions?.size ?: 0) != 3 && attempts < 40) {
-            Thread.sleep(25)
-            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            attempts++
-        }
         val pausedNotif = shadowNm.getNotification(TripTrackingService.NOTIF_ID)
         assertEquals(3, pausedNotif.actions?.size ?: 0)
         assertEquals(listOf("Resume", "Stop", "Discard"), pausedNotif.actions.map { it.title.toString() })
 
         service.onStartCommand(android.content.Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_DISCARD), 0, 3)
-        attempts = 0
-        while (app.container.db.tripDao().getActiveSession() != null && attempts < 40) {
-            Thread.sleep(25)
-            attempts++
-        }
+        service.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
         assertNull(app.container.db.tripDao().getActiveSession())
         assertNull(app.container.db.tripDao().getById(tripId))
         } finally {

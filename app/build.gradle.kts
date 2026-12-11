@@ -79,6 +79,8 @@ android {
         }
     }
 
+    sourceSets.getByName("test").resources.srcDir("schemas")
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }

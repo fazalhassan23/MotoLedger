@@ -722,9 +722,9 @@ private fun GarageHomeContent(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp),
             ) {
                 Box(modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp)) {
-                    if (heroBitmap != null) {
+                    heroBitmap?.let { bitmap ->
                         Image(
-                            bitmap = heroBitmap,
+                            bitmap = bitmap,
                             contentDescription = active.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.matchParentSize(),

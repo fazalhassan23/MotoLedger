@@ -422,6 +422,10 @@ fun LogsScreen(
     }
 }
 
+internal fun fuelUnitPricePrefill(existing: FuelEntryEntity?, fuels: List<FuelEntryEntity>, tankId: String): String =
+    if (existing != null) existing.unitPriceDecimal.orEmpty()
+    else fuels.firstOrNull { it.tankId == tankId && it.unitPriceDecimal != null }?.unitPriceDecimal.orEmpty()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FuelFormScreen(
@@ -440,9 +444,7 @@ fun FuelFormScreen(
     val initOdo = remember(existingOdo) { existingOdo?.rawDecimal ?: "" }
     val initQty = remember(existing) { existing?.originalQuantity ?: "" }
     val initUnitPrice = remember(existing, selectedTankId, state.fuels) {
-        existing?.unitPriceDecimal
-            ?: state.fuels.firstOrNull { it.tankId == selectedTankId && it.unitPriceDecimal != null }?.unitPriceDecimal
-            ?: ""
+        fuelUnitPricePrefill(existing, state.fuels, selectedTankId)
     }
     val initPaid = remember(existing) { existing?.paidDecimal ?: "" }
     val initDiscount = remember(existing) { existing?.discountInputDecimal ?: "" }

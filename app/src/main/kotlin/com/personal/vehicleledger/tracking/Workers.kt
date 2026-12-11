@@ -125,34 +125,6 @@ class RecurringCostWorker(appContext: Context, params: WorkerParameters) : Corou
     }
 }
 
-class LocalAutoBackupWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
-    override suspend fun doWork(): Result {
-        val app = applicationContext as VehicleLedgerApp
-        val c = app.container
-        val prefs = c.prefs.current()
-        val treeStr = prefs.localAutoBackupTreeUri ?: return Result.success()
-        if (!prefs.localAutoBackupEnabled) return Result.success()
-        runCatching {
-            val treeUri = Uri.parse(treeStr)
-            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
-                treeUri,
-                DocumentsContract.getTreeDocumentId(treeUri),
-            )
-            val filename = "motoledger-auto-${LocalDate.now()}.pvl.zip"
-            val docUri = DocumentsContract.createDocument(
-                applicationContext.contentResolver,
-                parentDocUri,
-                "application/zip",
-                filename,
-            )
-            if (docUri != null) {
-                c.backupEngine.exportToUri(docUri, password = null)
-            }
-        }
-        return Result.success()
-    }
-}
-
 class CloudBackupWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as VehicleLedgerApp

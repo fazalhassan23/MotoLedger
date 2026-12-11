@@ -17,6 +17,8 @@ import com.pvl.domain.gpx.GpxPoint
 import com.pvl.domain.plain
 import com.pvl.domain.report.ReportChartSeries
 import com.pvl.domain.report.ReportDocument
+import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -187,10 +189,11 @@ object PdfReportRenderer {
                 val r = 40f
                 val arcRect = RectF(cx - r, cy - r, cx + r, cy + r)
                 val arcPaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 18f; isAntiAlias = true }
-                val totalF = tco.slices.sumOf { it.amount.toDouble() }.coerceAtLeast(0.0001)
+                val total = tco.slices.fold(BigDecimal.ZERO) { sum, slice -> sum.add(slice.amount, MathContext.DECIMAL128) }
                 var startAngle = -90f
                 tco.slices.forEach { s ->
-                    val sweep = (s.amount.toDouble() / totalF * 360.0).toFloat().coerceAtLeast(2f)
+                    val sweep = if (total.signum() > 0) s.amount.divide(total, MathContext.DECIMAL128)
+                        .multiply(BigDecimal("360"), MathContext.DECIMAL128).toFloat() else 0f
                     arcPaint.color = colorFor(s.costClass)
                     canvas.drawArc(arcRect, startAngle, sweep, false, arcPaint)
                     startAngle += sweep
@@ -222,7 +225,7 @@ object PdfReportRenderer {
                 val plotBottom = y + 120f
                 val plotW = (plotRight - plotLeft).coerceAtLeast(40f)
                 val plotH = (plotBottom - plotTop).coerceAtLeast(30f)
-                val maxVal = visible.maxOf { it.gross.toDouble() }.coerceAtLeast(1.0)
+                val maxVal = visible.maxOf { it.gross }.max(BigDecimal.ONE)
                 val slotW = plotW / visible.size
                 val barW = (slotW * 0.56f).coerceIn(6f, 24f)
                 val segPaint = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
@@ -231,9 +234,9 @@ object PdfReportRenderer {
                 visible.forEachIndexed { idx, pt ->
                     val bx = plotLeft + idx * slotW + (slotW - barW) / 2f
                     var curBot = plotBottom
-                    val fH = (pt.fuel.toDouble() / maxVal * plotH).toFloat()
-                    val vH = (pt.variable.toDouble() / maxVal * plotH).toFloat()
-                    val fxH = (pt.fixed.toDouble() / maxVal * plotH).toFloat()
+                    val fH = pt.fuel.divide(maxVal, MathContext.DECIMAL128).toFloat() * plotH
+                    val vH = pt.variable.divide(maxVal, MathContext.DECIMAL128).toFloat() * plotH
+                    val fxH = pt.fixed.divide(maxVal, MathContext.DECIMAL128).toFloat() * plotH
                     if (fH > 0.5f) {
                         segPaint.color = colorFor(CostClass.FUEL)
                         canvas.drawRect(bx, curBot - fH, bx + barW, curBot, segPaint)
