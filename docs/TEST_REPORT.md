@@ -1,5 +1,40 @@
 # Test & Verification Report
 
+## Pixel launch and native-SQLite migration repair (2026-12-11)
+
+### Actual-device diagnosis
+
+The first unlocked cold-launch attempt returned `Status: ok`, `LaunchState: COLD`, `TotalTime: 985`, but the UI returned to the launcher and the process exited. The crash buffer and `dumpsys activity exit-info` confirmed `APP CRASH(EXCEPTION)` at `18:20:10`: `Migration didn't properly handle: tracking_session`. The on-device v1 database contained the callback-created `only_one_active_session` partial index; Room's generated v2 schema did not list that index, so migration validation rejected the extra index. Earlier `am start` success alone did not establish a stable launch; prior processes also subsequently crashed.
+
+### Fix and regression
+
+`Migration(1, 2)` now drops only the custom index metadata inside the upgrade transaction, before Room's schema validation. The existing database `onOpen` callback recreates the partial unique index before use. Existing tables, ledger rows and tracking sessions are retained; no destructive migration, uninstall or data clearing was introduced.
+
+The migration regression now uses Robolectric `SQLiteMode.NATIVE`. It explicitly checks that Room can read the v1 custom index, opens through the production migration path, checks existing vehicle/tank/paused-session data and null capital defaults, and verifies that the recreated partial index rejects a second active session while allowing an ended session. Legacy SQLite coverage had not exposed the on-device index-validation failure.
+
+### Mandatory verification
+
+Ran once after the source/test edits (repository-local JDK 17, Android SDK 34):
+
+```powershell
+./gradlew.bat :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed exit `0`: `BUILD SUCCESSFUL in 2m 4s`; `64 actionable tasks: 17 executed, 47 up-to-date`. Transcript retained under ignored `app/build/verification/room-device-migration.log`.
+
+- Domain tests and JaCoCo: `UP-TO-DATE`; XML reports retain `59` tests, `0` failures/errors/skipped, line coverage `2166/2355` (`92.0%`). Not a fresh domain execution.
+- App tests: `33` tests, `0` failures/errors/skipped, including the native SQLite migration regression.
+- Lint: `0` errors, `22` warnings, `1` informational finding.
+- Debug assembly: PASS. APK `84664223` bytes; SHA-256 `3b4b02ef43374619b0161d69f4520c5181624955661f95abac8b46aea1cca935`.
+- APK static alignment: `python tools/check_apk_16kb.py app/build/outputs/apk/debug/app-debug.apk` -> `PASS: 10 64-bit libraries, 0 alignment failures`.
+- Release signing is not configured (`keystore.properties` absent); conditional signed-release checks do not apply.
+
+### Pixel installation and stable process check
+
+`adb install -r -t app/build/outputs/apk/debug/app-debug.apk` -> `Success`. `am start -W -n com.personal.vehicleledger.debug/com.personal.vehicleledger.MainActivity` -> `Status: ok`, `WaitTime: 3033`. Subsequent `pidof` returned `15497`; the current process was absent from the crash buffer. The upgraded app stayed running, unlike the initial failing launch. No device user data was wiped.
+
+The screen auto-locked during verification (`showing=true`, `inputRestricted=true`); an unlock was requested for the visible-dialog check. After the user unlocked the Pixel, `showing=false` and `inputRestricted=false`. Relaunch delivered the intent to the already-running top activity (`Status: ok`, `WaitTime: 18`). UIAutomator reported 94 nodes belonging to `com.personal.vehicleledger.debug`, with no Android App Compatibility/16 KB warning text. PID remained `15497` across the waiting period and final visible check: stable MotoLedger UI confirmed, compatibility warning absent.
+
 ## 16 KB native compatibility repair (2026-12-11)
 
 ### Diagnosis and change

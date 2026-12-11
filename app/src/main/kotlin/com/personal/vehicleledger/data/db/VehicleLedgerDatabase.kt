@@ -63,6 +63,9 @@ abstract class VehicleLedgerDatabase : RoomDatabase() {
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                // Room validates indexes before onOpen and cannot model this partial index.
+                // Drop only its metadata during the upgrade; onOpen recreates it before use.
+                db.execSQL("DROP INDEX IF EXISTS only_one_active_session")
                 db.execSQL("ALTER TABLE vehicle ADD COLUMN purchase_price_decimal TEXT")
                 db.execSQL("ALTER TABLE vehicle ADD COLUMN purchase_date TEXT")
                 db.execSQL("ALTER TABLE vehicle ADD COLUMN resale_value_decimal TEXT")

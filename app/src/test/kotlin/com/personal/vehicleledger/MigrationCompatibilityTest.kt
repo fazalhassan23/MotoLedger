@@ -1,6 +1,7 @@
 package com.personal.vehicleledger
 
 import android.content.Context
+import androidx.room.util.TableInfo
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
@@ -15,8 +16,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.SQLiteMode
 
 @org.robolectric.annotation.Config(application = android.app.Application::class)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
 class MigrationCompatibilityTest {
     @Test
@@ -53,6 +56,13 @@ class MigrationCompatibilityTest {
                 "INSERT INTO vehicle (id,name,kind,currency,distance_unit,timezone,archived,sort_order,created_ms,updated_ms) " +
                     "VALUES ('legacy','Legacy car','CAR','BDT','KM','Asia/Dhaka',0,0,1000,2000)"
             )
+            val legacyIndexes = TableInfo.read(helper.writableDatabase, "tracking_session").indices
+            assertTrue("Native SQLite must expose the custom index to Room validation",
+                legacyIndexes != null && legacyIndexes.any { it.name == "only_one_active_session" })
+            helper.writableDatabase.execSQL(
+                "INSERT INTO tracking_session (id,vehicle_id,singleton,status,started_ms,segment_no,trigger) " +
+                    "VALUES ('legacy-session','legacy',1,'PAUSED',1000,0,'MANUAL')"
+            )
             helper.writableDatabase.execSQL(
                 "INSERT INTO tank (id,vehicle_id,slot,name,fuel_family,dimension,canonical_unit,display_unit,economy_unit,active) " +
                     "VALUES ('legacy-tank','legacy',1,'Petrol','PETROL','VOLUME','L','L','KM_PER_L',1)"
@@ -82,6 +92,20 @@ class MigrationCompatibilityTest {
             db.openHelper.writableDatabase.query("SELECT name FROM sqlite_master WHERE name='only_one_active_session'").use {
                 assertTrue(it.moveToFirst())
             }
+            assertEquals("legacy-session", db.tripDao().getActiveSession()!!.id)
+            var duplicateRejected = false
+            try {
+                db.tripDao().insertSession(com.personal.vehicleledger.data.db.TrackingSessionEntity(
+                    "second-session", "legacy", null, 1, "RECORDING", 2000L, 2000L, 0, "MANUAL",
+                ))
+            } catch (_: android.database.sqlite.SQLiteConstraintException) {
+                duplicateRejected = true
+            }
+            assertTrue("Migrated partial index must still reject a second active session", duplicateRejected)
+            db.tripDao().insertSession(com.personal.vehicleledger.data.db.TrackingSessionEntity(
+                "ended-session", "legacy", null, 1, "ENDED", 2000L, 2000L, 0, "MANUAL",
+            ))
+            assertEquals("legacy-session", db.tripDao().getActiveSession()!!.id)
         } finally {
             db.close()
             context.deleteDatabase(VehicleLedgerDatabase.DB_NAME)
