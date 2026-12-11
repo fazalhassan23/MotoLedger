@@ -640,6 +640,10 @@ private fun LiveTelemetryMapCard(
                 }
             }
     ) {
+        OpenStreetMapTrailBackground(
+            points = acceptedPoints,
+            modifier = Modifier.matchParentSize(),
+        )
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height

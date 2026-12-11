@@ -1,5 +1,13 @@
 # Test & Verification Report
 
+## Free OpenStreetMap background map (2026-12-11)
+
+The live-trip and trip-detail trail views now render an OpenStreetMap background through the open-source `osmdroid` viewer (`6.1.20`). The existing Canvas trail, pins, stops, scrubber and controls remain in place above the map. Tiles use HTTPS, carry the app package as the user agent, show OSM attribution, and are cached locally by osmdroid. No Google Maps SDK, API key, billing account or paid provider was added.
+
+The map is an optional network-backed visual layer. When the device is offline or tiles are unavailable, the existing trail/grid rendering still works and no fabricated map data is shown. OpenStreetMap's public tile service is suitable for development and small personal use when attribution and usage policy are respected; before substantial production traffic, configure a hosted OSM-compatible tile provider or self-host tiles to avoid overloading the public service.
+
+Verification after this change: `:core:domain:test` and JaCoCo retained `59` passing tests; `:app:testDebugUnitTest` reported `33` passing tests; `:app:lintDebug` passed with `0` errors, `22` warnings and `1` informational finding; `:app:assembleDebug` completed successfully (`BUILD SUCCESSFUL in 6m 59s`). The rebuilt APK installed in place on the connected Pixel 7 with `adb install -r -t` and MotoLedger relaunched with a live process (`pidof` returned `17705`); no crash was added to the device crash buffer. The app was not uninstalled and device data was not cleared.
+
 ## Pixel launch and native-SQLite migration repair (2026-12-11)
 
 ### Actual-device diagnosis

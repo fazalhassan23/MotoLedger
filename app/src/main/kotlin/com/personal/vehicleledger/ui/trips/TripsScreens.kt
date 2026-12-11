@@ -747,6 +747,10 @@ private fun RouteCanvas(
                 }
             }
     ) {
+        OpenStreetMapTrailBackground(
+            points = points,
+            modifier = Modifier.matchParentSize(),
+        )
         Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
             val w = size.width
             val h = size.height
