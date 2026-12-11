@@ -26,7 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -634,9 +637,11 @@ private fun GarageHomeContent(
     val curB = byMonth[curMonth] ?: MoneyBucket.ZERO
     val prevB = byMonth[prevMonth] ?: MoneyBucket.ZERO
 
-    val heroBitmap = remember(active.id, state.activeHeroPhotoPath) {
-        val path = state.activeHeroPhotoPath ?: return@remember null
-        runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+    val heroBitmap by produceState<ImageBitmap?>(initialValue = null, active.id, state.activeHeroPhotoPath) {
+        val path = state.activeHeroPhotoPath
+        value = if (path == null) null else withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+        }
     }
 
     LazyColumn(

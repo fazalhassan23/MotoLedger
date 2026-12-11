@@ -9,11 +9,15 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
+import com.pvl.domain.CostClass
+import com.pvl.domain.TcoSummary
 import com.pvl.domain.csv.CsvParser
 import com.pvl.domain.gpx.GpxCodec
 import com.pvl.domain.gpx.GpxPoint
+import com.pvl.domain.plain
 import com.pvl.domain.report.ReportChartSeries
 import com.pvl.domain.report.ReportDocument
+import java.math.RoundingMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -165,6 +169,91 @@ object PdfReportRenderer {
             y += 152f
         }
 
+        fun drawTcoCharts(tco: TcoSummary) {
+            fun colorFor(cls: CostClass): Int = when (cls) {
+                CostClass.FUEL -> Color.rgb(230, 126, 34)
+                CostClass.VARIABLE -> Color.rgb(22, 160, 133)
+                CostClass.FIXED -> Color.rgb(79, 70, 229)
+                CostClass.DEPRECIATION -> Color.rgb(225, 29, 72)
+            }
+            if (tco.slices.isNotEmpty()) {
+                ensureSpace(158f)
+                val cardRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 144f)
+                canvas.drawRoundRect(cardRect, 8f, 8f, cardFillPaint)
+                canvas.drawText("Cost Breakdown (${tco.currency})", MARGIN + 10f, y + 16f, headerRowPaint)
+
+                val cx = MARGIN + 72f
+                val cy = y + 80f
+                val r = 40f
+                val arcRect = RectF(cx - r, cy - r, cx + r, cy + r)
+                val arcPaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 18f; isAntiAlias = true }
+                val totalF = tco.slices.sumOf { it.amount.toDouble() }.coerceAtLeast(0.0001)
+                var startAngle = -90f
+                tco.slices.forEach { s ->
+                    val sweep = (s.amount.toDouble() / totalF * 360.0).toFloat().coerceAtLeast(2f)
+                    arcPaint.color = colorFor(s.costClass)
+                    canvas.drawArc(arcRect, startAngle, sweep, false, arcPaint)
+                    startAngle += sweep
+                }
+
+                var ly = y + 40f
+                val lx = MARGIN + 140f
+                val swatchPaint = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
+                tco.slices.forEach { s ->
+                    swatchPaint.color = colorFor(s.costClass)
+                    canvas.drawCircle(lx, ly - 3f, 4f, swatchPaint)
+                    val amt = s.amount.setScale(2, RoundingMode.HALF_EVEN).plain()
+                    canvas.drawText("${s.label}: $amt ${tco.currency} (${s.sharePercent.plain()}%)", lx + 10f, ly, bodyPaint)
+                    ly += 16f
+                }
+                y += 154f
+            }
+
+            val visible = tco.monthlySeries.takeLast(12)
+            if (visible.isNotEmpty()) {
+                ensureSpace(158f)
+                val cardRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 144f)
+                canvas.drawRoundRect(cardRect, 8f, 8f, cardFillPaint)
+                canvas.drawText("Monthly Spend (Stacked ${tco.currency})", MARGIN + 10f, y + 16f, headerRowPaint)
+
+                val plotLeft = MARGIN + 38f
+                val plotRight = PAGE_WIDTH - MARGIN - 14f
+                val plotTop = y + 32f
+                val plotBottom = y + 120f
+                val plotW = (plotRight - plotLeft).coerceAtLeast(40f)
+                val plotH = (plotBottom - plotTop).coerceAtLeast(30f)
+                val maxVal = visible.maxOf { it.gross.toDouble() }.coerceAtLeast(1.0)
+                val slotW = plotW / visible.size
+                val barW = (slotW * 0.56f).coerceIn(6f, 24f)
+                val segPaint = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
+
+                canvas.drawLine(plotLeft, plotBottom, plotRight, plotBottom, linePaint)
+                visible.forEachIndexed { idx, pt ->
+                    val bx = plotLeft + idx * slotW + (slotW - barW) / 2f
+                    var curBot = plotBottom
+                    val fH = (pt.fuel.toDouble() / maxVal * plotH).toFloat()
+                    val vH = (pt.variable.toDouble() / maxVal * plotH).toFloat()
+                    val fxH = (pt.fixed.toDouble() / maxVal * plotH).toFloat()
+                    if (fH > 0.5f) {
+                        segPaint.color = colorFor(CostClass.FUEL)
+                        canvas.drawRect(bx, curBot - fH, bx + barW, curBot, segPaint)
+                        curBot -= fH
+                    }
+                    if (vH > 0.5f) {
+                        segPaint.color = colorFor(CostClass.VARIABLE)
+                        canvas.drawRect(bx, curBot - vH, bx + barW, curBot, segPaint)
+                        curBot -= vH
+                    }
+                    if (fxH > 0.5f) {
+                        segPaint.color = colorFor(CostClass.FIXED)
+                        canvas.drawRect(bx, curBot - fxH, bx + barW, curBot, segPaint)
+                    }
+                }
+                canvas.drawText("Fuel (Orange) • Variable (Teal) • Fixed (Indigo)", plotLeft, y + 135f, smallLabelPaint)
+                y += 154f
+            }
+        }
+
         // Page 1 Branded Header Banner
         val bannerRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 52f)
         canvas.drawRoundRect(bannerRect, 10f, 10f, bannerPaint)
@@ -185,6 +274,7 @@ object PdfReportRenderer {
             canvas.drawText("No records available for the selected filters.", MARGIN, y, bodyPaint)
             y += 16f
         } else {
+            doc.tcoSummary?.let { drawTcoCharts(it) }
             doc.charts.forEach { ch -> drawChartCard(ch) }
             for (sec in doc.sections) {
                 ensureSpace(34f)
@@ -235,6 +325,11 @@ object PdfReportRenderer {
         if (doc.isEmpty) {
             lines += false to "No records available for the selected filters."
         } else {
+            doc.tcoSummary?.let { tco ->
+                if (tco.slices.isNotEmpty()) {
+                    lines += true to "[TCO Breakdown] " + tco.slices.joinToString(", ") { "${it.label}: ${it.sharePercent.plain()}%" }
+                }
+            }
             doc.charts.forEach { ch ->
                 val summary = ch.points.joinToString(", ") { "${it.first}:${"%.1f".format(it.second)}" }.take(70)
                 lines += true to "[Chart] ${ch.title} (${ch.unit}): $summary"

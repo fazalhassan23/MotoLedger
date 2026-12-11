@@ -342,6 +342,36 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             }
         }
 
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                scope.launch {
+                    vm.container.prefs.update { it.copy(localAutoBackupTreeUri = uri.toString(), localAutoBackupEnabled = true) }
+                    statusMsg = "Local auto-backup folder configured"
+                }
+            }
+        }
+        PremiumCard {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Automatic Local Folder Backup (SAF)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text("Writes daily unencrypted .pvl.zip snapshots to a chosen folder offline.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { folderPicker.launch(null) }) { Text(if (state.prefs.localAutoBackupTreeUri == null) "Pick Folder" else "Change Folder") }
+                    Switch(
+                        checked = state.prefs.localAutoBackupEnabled,
+                        enabled = state.prefs.localAutoBackupTreeUri != null,
+                        onCheckedChange = { en -> scope.launch { vm.container.prefs.update { it.copy(localAutoBackupEnabled = en) } } },
+                    )
+                    Text(if (state.prefs.localAutoBackupEnabled) "Daily ON" else "OFF", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
         statusMsg?.let {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Text(it, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)

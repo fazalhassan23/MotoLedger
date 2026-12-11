@@ -54,6 +54,8 @@ data class AppPreferences(
     val onboardingCompleted: Boolean = false,
     val pinnedWidgetVehicleId: String? = null,
     val autoOdoOnTrip: Boolean = false,
+    val localAutoBackupEnabled: Boolean = false,
+    val localAutoBackupTreeUri: String? = null,
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -83,6 +85,8 @@ class PreferencesRepository(private val context: Context) {
         val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
         val pinnedWidgetVehicleId = stringPreferencesKey("pinned_widget_vehicle_id")
         val autoOdoOnTrip = booleanPreferencesKey("auto_odo_on_trip")
+        val localAutoBackupEnabled = booleanPreferencesKey("local_auto_backup_enabled")
+        val localAutoBackupTreeUri = stringPreferencesKey("local_auto_backup_tree_uri")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -120,6 +124,8 @@ class PreferencesRepository(private val context: Context) {
             onboardingCompleted = p[Keys.onboardingCompleted] ?: false,
             pinnedWidgetVehicleId = p[Keys.pinnedWidgetVehicleId],
             autoOdoOnTrip = p[Keys.autoOdoOnTrip] ?: false,
+            localAutoBackupEnabled = p[Keys.localAutoBackupEnabled] ?: false,
+            localAutoBackupTreeUri = p[Keys.localAutoBackupTreeUri],
         )
     }.onEach { latestSnapshot = it }
 
@@ -173,6 +179,8 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.onboardingCompleted] = s.onboardingCompleted
             if (s.pinnedWidgetVehicleId != null) p[Keys.pinnedWidgetVehicleId] = s.pinnedWidgetVehicleId else p.remove(Keys.pinnedWidgetVehicleId)
             p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
+            p[Keys.localAutoBackupEnabled] = s.localAutoBackupEnabled
+            if (s.localAutoBackupTreeUri != null) p[Keys.localAutoBackupTreeUri] = s.localAutoBackupTreeUri else p.remove(Keys.localAutoBackupTreeUri)
         }
         latestSnapshot = s.copy(homeLayout = HomeLayout.fromStored(s.homeLayout).id)
     }
