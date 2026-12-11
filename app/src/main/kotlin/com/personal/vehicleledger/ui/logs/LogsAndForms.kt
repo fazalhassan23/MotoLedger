@@ -76,6 +76,7 @@ fun LogsScreen(
     onAddCost: () -> Unit,
     onEditCost: (String) -> Unit,
     onDeleteCost: (String) -> Unit,
+    onOpenTrip: (String) -> Unit = {},
 ) {
     var tab by remember { mutableIntStateOf(0) } // 0=Fuel, 1=Costs, 2=Timeline
     var query by remember { mutableStateOf("") }
@@ -331,7 +332,16 @@ fun LogsScreen(
                                 1 -> Triple(Icons.Default.Receipt, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg)
                                 else -> Triple(Icons.Default.Route, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
                             }
-                            PremiumCard {
+                            PremiumCard(
+                                onClick = {
+                                    val rawId = item.key.substringAfter('_')
+                                    when (item.kind) {
+                                        0 -> onEditFuel(rawId)
+                                        1 -> onEditCost(rawId)
+                                        else -> onOpenTrip(rawId)
+                                    }
+                                },
+                            ) {
                                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     IconSquircle(icon, bg, fg, size = 32.dp, iconSize = 16.dp, cornerRadius = 9.dp)
                                     Spacer(Modifier.width(10.dp))
@@ -355,14 +365,37 @@ fun LogsScreen(
                 }
             }
 
-            FloatingActionButton(
-                onClick = { if (tab == 1) onAddCost() else onAddFuel() },
-                containerColor = MaterialTheme.colorScheme.secondary,
-                contentColor = MaterialTheme.colorScheme.onSecondary,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add entry")
+            var showTimelineAddMenu by remember { mutableStateOf(false) }
+            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                FloatingActionButton(
+                    onClick = {
+                        when (tab) {
+                            0 -> onAddFuel()
+                            1 -> onAddCost()
+                            else -> showTimelineAddMenu = true
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add entry")
+                }
+                DropdownMenu(
+                    expanded = showTimelineAddMenu,
+                    onDismissRequest = { showTimelineAddMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Default.LocalGasStation, contentDescription = null) },
+                        text = { Text("+ Fuel") },
+                        onClick = { showTimelineAddMenu = false; onAddFuel() },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Default.Receipt, contentDescription = null) },
+                        text = { Text("+ Cost") },
+                        onClick = { showTimelineAddMenu = false; onAddCost() },
+                    )
+                }
             }
         }
     }
@@ -402,9 +435,15 @@ fun FuelFormScreen(
     val existingOdo = remember(existing, state.odoObservations) { existing?.let { f -> state.odoObservations.firstOrNull { it.id == f.odoId } } }
     val scope = rememberCoroutineScope()
 
+    var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
+    val selectedTankObj = remember(selectedTankId, state.tanks) { state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull() }
     val initOdo = remember(existingOdo) { existingOdo?.rawDecimal ?: "" }
     val initQty = remember(existing) { existing?.originalQuantity ?: "" }
-    val initUnitPrice = remember(existing) { existing?.unitPriceDecimal ?: "" }
+    val initUnitPrice = remember(existing, selectedTankId, state.fuels) {
+        existing?.unitPriceDecimal
+            ?: state.fuels.firstOrNull { it.tankId == selectedTankId && it.unitPriceDecimal != null }?.unitPriceDecimal
+            ?: ""
+    }
     val initPaid = remember(existing) { existing?.paidDecimal ?: "" }
     val initDiscount = remember(existing) { existing?.discountInputDecimal ?: "" }
     val initFillKind = remember(existing) { existing?.let { runCatching { FillKind.valueOf(it.fillKind) }.getOrNull() } ?: FillKind.FULL }
@@ -418,8 +457,24 @@ fun FuelFormScreen(
             ?: LocalDateTime.now(ZoneId.of(active.timezone))
     }
 
-    var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
-    var fuelFamily by remember(existing) { mutableStateOf(existing?.let { runCatching { FuelFamily.valueOf(it.fuelType) }.getOrNull() } ?: FuelFamily.PETROL) }
+    var fuelFamily by remember(existing, selectedTankObj) {
+        mutableStateOf(
+            existing?.let { runCatching { FuelFamily.valueOf(it.fuelType) }.getOrNull() }
+                ?: selectedTankObj?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() }
+                ?: FuelFamily.PETROL
+        )
+    }
+    var showMoreDetails by remember(existing) {
+        mutableStateOf(
+            existing != null && (
+                !existing.discountInputDecimal.isNullOrBlank() ||
+                    existing.missedPrevious == 1 ||
+                    existing.excludedDistanceM > 0L ||
+                    !existing.city.isNullOrBlank() ||
+                    existing.weatherId != null
+                )
+        )
+    }
     var entryDateTime by remember(initDateTime) { mutableStateOf(initDateTime) }
     var odoText by remember(initOdo) { mutableStateOf(initOdo) }
     var qtyText by remember(initQty) { mutableStateOf(initQty) }
@@ -557,15 +612,7 @@ fun FuelFormScreen(
                     placeholder = priceResolution.paid?.let { { Text(it.plain()) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = discountText,
-                    onValueChange = { discountText = it },
-                    label = { Text("Discount (${active.currency})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
@@ -584,11 +631,6 @@ fun FuelFormScreen(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = missedPrevious, onCheckedChange = { missedPrevious = it })
-                Text("Missed previous fill-up (break interval)")
-            }
-
             if (fillKind == FillKind.VIRTUAL) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = beforePctText, onValueChange = { beforePctText = it }, label = { Text("Before level (${qtyUnit.label})") }, modifier = Modifier.weight(1f))
@@ -596,41 +638,85 @@ fun FuelFormScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = stationText, onValueChange = { stationText = it }, label = { Text("Station (optional)") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = cityText, onValueChange = { cityText = it }, label = { Text("City (optional)") }, modifier = Modifier.weight(1f))
+            val quickStations = remember(state.favorites, state.stations, state.fuels) {
+                val favNames = state.favorites.mapNotNull { fav -> state.stations.firstOrNull { it.id == fav.stationId }?.name }
+                val recentNames = state.fuels.mapNotNull { it.stationLabel?.trim()?.takeIf(String::isNotEmpty) }
+                (favNames + recentNames).distinct().take(5)
             }
-
-            OutlinedTextField(
-                value = excludedKmText,
-                onValueChange = { excludedKmText = it },
-                label = { Text("Excluded distance (${distUnit.label}, optional)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = weatherText, onValueChange = { weatherText = it }, label = { Text("Weather (manual or opt-in)") }, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        val loc = vm.resolveReferenceLocation()
-                        val inst = entryDateTime.atZone(ZoneId.of(active.timezone)).toInstant()
-                        when (val r = vm.container.weatherProvider.fetchAt(loc, inst, state.prefs.weatherOptIn)) {
-                            is ProviderResult.Ok -> {
-                                weatherText = "${r.value.temperatureC}°C ${r.value.condition}"
-                                val wid = UUID.randomUUID().toString()
-                                vm.container.db.fuelDao().upsertWeather(
-                                    WeatherObservationEntity(wid, r.value.observedMs, r.value.temperatureC, r.value.condition, r.value.humidityPercent, r.value.source, "OK", r.value.rawJson)
-                                )
-                                weatherId = wid
-                            }
-                            is ProviderResult.Err -> weatherText = r.error.describe()
-                        }
+            if (quickStations.isNotEmpty()) {
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    quickStations.forEach { stName ->
+                        FilterChip(
+                            selected = stationText.equals(stName, ignoreCase = true),
+                            onClick = {
+                                stationText = stName
+                                if (unitPriceText.isBlank()) {
+                                    val stObj = state.stations.firstOrNull { it.name.equals(stName, ignoreCase = true) }
+                                    val stPrice = stObj?.let { s ->
+                                        state.stationPrices.firstOrNull { it.stationId == s.id && it.currency == active.currency }?.priceDecimal
+                                    }
+                                    if (!stPrice.isNullOrBlank()) unitPriceText = stPrice
+                                }
+                            },
+                            label = { Text(stName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
                     }
-                }) { Text("Fetch") }
+                }
             }
 
+            OutlinedTextField(value = stationText, onValueChange = { stationText = it }, label = { Text("Station (optional)") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = notesText, onValueChange = { notesText = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+
+            TextButton(onClick = { showMoreDetails = !showMoreDetails }) {
+                Icon(if (showMoreDetails) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (showMoreDetails) "Hide extra details" else "More details (discount, weather, excluded distance)")
+            }
+
+            if (showMoreDetails) {
+                OutlinedTextField(
+                    value = discountText,
+                    onValueChange = { discountText = it },
+                    label = { Text("Discount (${active.currency})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = missedPrevious, onCheckedChange = { missedPrevious = it })
+                    Text("Missed previous fill-up (break interval)")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = cityText, onValueChange = { cityText = it }, label = { Text("City (optional)") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = excludedKmText,
+                        onValueChange = { excludedKmText = it },
+                        label = { Text("Excluded (${distUnit.label})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = weatherText, onValueChange = { weatherText = it }, label = { Text("Weather (manual or opt-in)") }, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            val loc = vm.resolveReferenceLocation()
+                            val inst = entryDateTime.atZone(ZoneId.of(active.timezone)).toInstant()
+                            when (val r = vm.container.weatherProvider.fetchAt(loc, inst, state.prefs.weatherOptIn)) {
+                                is ProviderResult.Ok -> {
+                                    weatherText = "${r.value.temperatureC}°C ${r.value.condition}"
+                                    val wid = UUID.randomUUID().toString()
+                                    vm.container.db.fuelDao().upsertWeather(
+                                        WeatherObservationEntity(wid, r.value.observedMs, r.value.temperatureC, r.value.condition, r.value.humidityPercent, r.value.source, "OK", r.value.rawJson)
+                                    )
+                                    weatherId = wid
+                                }
+                                is ProviderResult.Err -> weatherText = r.error.describe()
+                            }
+                        }
+                    }) { Text("Fetch") }
+                }
+            }
 
             if (attachUri != null) {
                 Text("Receipt image attached", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -870,6 +956,45 @@ fun CostFormScreen(
                 FilterChip(selected = direction == Direction.INCOME, onClick = { direction = Direction.INCOME }, label = { Text("Income") })
             }
 
+            if (existing == null) {
+                val quickPresets = remember {
+                    listOf(
+                        "Engine Oil" to "cat_oil",
+                        "Parking" to "cat_parking",
+                        "Toll" to "cat_toll",
+                        "Wash" to "cat_wash",
+                        "Service" to "cat_service",
+                        "Insurance" to "cat_insurance",
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    state.templates.filter { it.status == "ACTIVE" }.forEach { tmpl ->
+                        AssistChip(
+                            onClick = {
+                                title = tmpl.title
+                                categoryId = tmpl.categoryId
+                                direction = runCatching { Direction.valueOf(tmpl.direction) }.getOrDefault(Direction.EXPENSE)
+                                tmpl.amountDecimal?.let { amountText = it }
+                            },
+                            label = { Text(tmpl.title) },
+                        )
+                    }
+                    quickPresets.forEach { (presetTitle, presetCat) ->
+                        AssistChip(
+                            onClick = {
+                                title = presetTitle
+                                if (state.costCategories.any { it.id == presetCat }) categoryId = presetCat
+                                direction = Direction.EXPENSE
+                            },
+                            label = { Text(presetTitle) },
+                        )
+                    }
+                }
+            }
+
             DateTimeSelectorRow(dateTime = entryDateTime, onDateTimeChange = { entryDateTime = it })
 
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -888,8 +1013,8 @@ fun CostFormScreen(
             )
 
             Text("Category", style = MaterialTheme.typography.labelMedium)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.costCategories.filter { it.archived == 0 }.take(5).forEach { cat ->
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.costCategories.filter { it.archived == 0 }.forEach { cat ->
                     FilterChip(selected = cat.id == categoryId, onClick = { categoryId = cat.id }, label = { Text(cat.name) })
                 }
             }

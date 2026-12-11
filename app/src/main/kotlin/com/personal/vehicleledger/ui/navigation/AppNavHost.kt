@@ -71,6 +71,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
         val host = initialDeepLink?.let { android.net.Uri.parse(it).host }
         when (host) {
             "add-fuel" -> { navController.navigate("fuel_form"); onDeepLinkHandled() }
+            "add-cost" -> { navController.navigate("cost_form"); onDeepLinkHandled() }
             "trips" -> { navController.navigate(Routes.TRIPS); onDeepLinkHandled() }
             "live-trip" -> {
                 navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true }
@@ -178,6 +179,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onAddCost = { navController.navigate("cost_form") },
                             onEditCost = { id -> navController.navigate("cost_form?id=$id") },
                             onDeleteCost = vm::deleteCost,
+                            onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
                         )
                     }
                     composable(Routes.TRIPS) {
