@@ -26,6 +26,9 @@ data class VehicleEntity(
     val archived: Int = 0,
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "acquired_date") val acquiredDate: String? = null,
+    @ColumnInfo(name = "purchase_price_decimal") val purchasePriceDecimal: String? = null,
+    @ColumnInfo(name = "purchase_date") val purchaseDate: String? = null,
+    @ColumnInfo(name = "resale_value_decimal") val resaleValueDecimal: String? = null,
     @ColumnInfo(name = "created_ms") val createdMs: Long,
     @ColumnInfo(name = "updated_ms") val updatedMs: Long,
 )

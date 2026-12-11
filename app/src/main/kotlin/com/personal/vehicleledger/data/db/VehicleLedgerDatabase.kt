@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -42,7 +43,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecoveryJournalEntity::class,
         NotificationDeliveryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class VehicleLedgerDatabase : RoomDatabase() {
@@ -60,6 +61,14 @@ abstract class VehicleLedgerDatabase : RoomDatabase() {
     companion object {
         const val DB_NAME = "vehicle_ledger.db"
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vehicle ADD COLUMN purchase_price_decimal TEXT")
+                db.execSQL("ALTER TABLE vehicle ADD COLUMN purchase_date TEXT")
+                db.execSQL("ALTER TABLE vehicle ADD COLUMN resale_value_decimal TEXT")
+            }
+        }
+
         fun create(context: Context, inMemory: Boolean = false): VehicleLedgerDatabase {
             val builder = if (inMemory) {
                 Room.inMemoryDatabaseBuilder(context.applicationContext, VehicleLedgerDatabase::class.java)
@@ -68,6 +77,7 @@ abstract class VehicleLedgerDatabase : RoomDatabase() {
                 Room.databaseBuilder(context.applicationContext, VehicleLedgerDatabase::class.java, DB_NAME)
             }
             return builder
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(DatabaseCallback())
                 .build()
         }

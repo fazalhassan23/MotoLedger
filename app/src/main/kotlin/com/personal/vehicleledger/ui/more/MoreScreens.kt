@@ -248,14 +248,19 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
     if (showAdd) {
         var name by remember { mutableStateOf("") }
+        var kind by remember { mutableStateOf("CAR") }
         var make by remember { mutableStateOf("") }
         var model by remember { mutableStateOf("") }
         var currency by remember { mutableStateOf(state.prefs.defaultCurrency) }
         var distUnit by remember { mutableStateOf(DistanceUnit.valueOf(state.prefs.defaultDistanceUnit)) }
         var fuelFam by remember { mutableStateOf(FuelFamily.PETROL) }
         var capText by remember { mutableStateOf("45") }
+        var capEdited by remember { mutableStateOf(false) }
         var resText by remember { mutableStateOf("5") }
         var initOdo by remember { mutableStateOf("") }
+        var purchasePriceText by remember { mutableStateOf("") }
+        var purchaseDateText by remember { mutableStateOf("") }
+        var resaleText by remember { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { showAdd = false },
@@ -263,6 +268,24 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vehicle Name") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("CAR", "MOTORCYCLE", "SCOOTER").forEach { k ->
+                            FilterChip(
+                                selected = kind == k,
+                                onClick = {
+                                    kind = k
+                                    if (!capEdited) {
+                                        capText = when (k) {
+                                            "MOTORCYCLE" -> "12"
+                                            "SCOOTER" -> "5.5"
+                                            else -> "45"
+                                        }
+                                    }
+                                },
+                                label = { Text(k) },
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = make, onValueChange = { make = it }, label = { Text("Make (opt)") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model (opt)") }, modifier = Modifier.weight(1f))
@@ -271,21 +294,30 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         OutlinedTextField(value = currency, onValueChange = { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.weight(1f))
                         FilterChip(selected = distUnit == DistanceUnit.KM, onClick = { distUnit = if (distUnit == DistanceUnit.KM) DistanceUnit.MI else DistanceUnit.KM }, label = { Text(distUnit.label) })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(FuelFamily.PETROL, FuelFamily.DIESEL, FuelFamily.CNG, FuelFamily.ELECTRIC).forEach { ff ->
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(FuelFamily.PETROL, FuelFamily.OCTANE, FuelFamily.DIESEL, FuelFamily.CNG, FuelFamily.LPG, FuelFamily.ELECTRIC).forEach { ff ->
                             FilterChip(selected = fuelFam == ff, onClick = { fuelFam = ff }, label = { Text(ff.label) })
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = capText, onValueChange = { capText = it }, label = { Text("Tank Capacity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = capText, onValueChange = { capText = it; capEdited = true }, label = { Text("Tank Capacity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                         OutlinedTextField(value = resText, onValueChange = { resText = it }, label = { Text("Reserve") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     }
                     OutlinedTextField(value = initOdo, onValueChange = { initOdo = it }, label = { Text("Initial Odometer (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = purchasePriceText, onValueChange = { purchasePriceText = it }, label = { Text("Purchase Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = resaleText, onValueChange = { resaleText = it }, label = { Text("Est. Resale") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = purchaseDateText, onValueChange = { purchaseDateText = it }, label = { Text("Purchase Date (YYYY-MM-DD, opt)") }, singleLine = true)
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    vm.addVehicle(name, "CAR", make, model, null, null, null, currency, distUnit, fuelFam, capText.toDecimalOrNull(), resText.toDecimalOrNull(), initOdo.toDecimalOrNull())
+                    vm.addVehicle(
+                        name, kind, make, model, null, null, null, currency, distUnit, fuelFam,
+                        capText.toDecimalOrNull(), resText.toDecimalOrNull(), initOdo.toDecimalOrNull(),
+                        purchasePriceText.toDecimalOrNull(), purchaseDateText.ifBlank { null }, resaleText.toDecimalOrNull(),
+                    )
                     showAdd = false
                 }) { Text("Create") }
             },
@@ -327,6 +359,9 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         var plate by remember(v) { mutableStateOf(v.plate ?: "") }
         var vin by remember(v) { mutableStateOf(v.vin ?: "") }
         var insurance by remember(v) { mutableStateOf(v.insuranceRef ?: "") }
+        var purchasePriceText by remember(v) { mutableStateOf(v.purchasePriceDecimal ?: "") }
+        var purchaseDateText by remember(v) { mutableStateOf(v.purchaseDate ?: "") }
+        var resaleText by remember(v) { mutableStateOf(v.resaleValueDecimal ?: "") }
         AlertDialog(
             onDismissRequest = { editVehicle = null },
             title = { Text("Edit Vehicle") },
@@ -348,11 +383,19 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     }
                     OutlinedTextField(value = vin, onValueChange = { vin = it }, label = { Text("VIN (optional)") })
                     OutlinedTextField(value = insurance, onValueChange = { insurance = it }, label = { Text("Insurance Ref (optional)") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = purchasePriceText, onValueChange = { purchasePriceText = it }, label = { Text("Purchase Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = resaleText, onValueChange = { resaleText = it }, label = { Text("Est. Resale") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = purchaseDateText, onValueChange = { purchaseDateText = it }, label = { Text("Purchase Date (YYYY-MM-DD, opt)") }, singleLine = true)
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    vm.updateVehicle(v, name, kind, make, model, yearText.toIntOrNull(), vin, plate, insurance)
+                    vm.updateVehicle(
+                        v, name, kind, make, model, yearText.toIntOrNull(), vin, plate, insurance,
+                        purchasePriceText.toDecimalOrNull(), purchaseDateText.ifBlank { null }, resaleText.toDecimalOrNull(),
+                    )
                     editVehicle = null
                 }) { Text("Save") }
             },
@@ -1215,6 +1258,11 @@ internal fun buildReportDataset(
         totalDistanceM = odoSpanM,
         periodStart = rangeStart,
         periodEnd = if (rangeStart != null) today else null,
+        capital = TcoCapitalProfile(
+            purchasePrice = active.purchasePriceDecimal?.toDecimalOrNull(),
+            purchaseDate = active.purchaseDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            currentResaleValue = active.resaleValueDecimal?.toDecimalOrNull(),
+        ),
     )
 }
 
@@ -1272,10 +1320,12 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
                 }
             }
 
+            val hasCapitalTco = active.purchasePriceDecimal != null && active.resaleValueDecimal != null
             ReportType.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { rt ->
-                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(if (rt == ReportType.COST_OF_OWNERSHIP) "Operating Cost" else rt.title, maxLines = 1) }, modifier = Modifier.weight(1f))
+                        val chipLabel = if (rt == ReportType.COST_OF_OWNERSHIP && !hasCapitalTco) "Operating Cost" else rt.title
+                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(chipLabel, maxLines = 1) }, modifier = Modifier.weight(1f))
                     }
                 }
             }

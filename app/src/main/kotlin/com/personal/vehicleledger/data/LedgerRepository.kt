@@ -132,6 +132,9 @@ class LedgerRepository(
         tankCapacity: BigDecimal? = null,
         tankReserve: BigDecimal? = null,
         initialOdoRaw: BigDecimal? = null,
+        purchasePrice: BigDecimal? = null,
+        purchaseDate: String? = null,
+        resaleValue: BigDecimal? = null,
     ): DomainResult<String> {
         if (name.isBlank()) return DomainResult.Err(DomainError.Validation("name", "REQUIRED", "Vehicle name is required"))
         if (currency.length != 3) return DomainResult.Err(DomainError.Validation("currency", "INVALID_ISO", "3-letter currency code required"))
@@ -165,6 +168,9 @@ class LedgerRepository(
                     distanceUnit = distanceUnit.name,
                     timezone = timezone,
                     sortOrder = order,
+                    purchasePriceDecimal = purchasePrice?.plain(),
+                    purchaseDate = purchaseDate?.trim()?.ifEmpty { null },
+                    resaleValueDecimal = resaleValue?.plain(),
                     createdMs = now,
                     updatedMs = now,
                 )

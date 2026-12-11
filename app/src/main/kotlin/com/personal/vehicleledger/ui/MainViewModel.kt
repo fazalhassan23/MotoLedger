@@ -206,6 +206,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         vin: String?,
         plate: String?,
         insuranceRef: String?,
+        purchasePrice: BigDecimal? = existing.purchasePriceDecimal?.toDecimalOrNull(),
+        purchaseDate: String? = existing.purchaseDate,
+        resaleValue: BigDecimal? = existing.resaleValueDecimal?.toDecimalOrNull(),
     ) = viewModelScope.launch {
         if (name.isBlank()) {
             notify("Vehicle name is required")
@@ -221,6 +224,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 vin = vin?.trim()?.ifEmpty { null },
                 plate = plate?.trim()?.ifEmpty { null },
                 insuranceRef = insuranceRef?.trim()?.ifEmpty { null },
+                purchasePriceDecimal = purchasePrice?.plain(),
+                purchaseDate = purchaseDate?.trim()?.ifEmpty { null },
+                resaleValueDecimal = resaleValue?.plain(),
                 updatedMs = System.currentTimeMillis(),
             )
         )
@@ -272,12 +278,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         capacity: BigDecimal?,
         reserve: BigDecimal?,
         initialOdo: BigDecimal?,
+        purchasePrice: BigDecimal? = null,
+        purchaseDate: String? = null,
+        resaleValue: BigDecimal? = null,
     ) = viewModelScope.launch {
         when (val res = repo.createVehicleWithDefaultTank(
             name = name, kind = kind, make = make, model = model, modelYear = year,
             vin = vin, plate = plate, currency = currency, distanceUnit = distanceUnit,
             timezone = prefsFlow.value.defaultTimezone, fuelFamily = fuelFamily,
             tankCapacity = capacity, tankReserve = reserve, initialOdoRaw = initialOdo,
+            purchasePrice = purchasePrice, purchaseDate = purchaseDate, resaleValue = resaleValue,
         )) {
             is DomainResult.Ok -> {
                 container.prefs.setActiveVehicle(res.value)
