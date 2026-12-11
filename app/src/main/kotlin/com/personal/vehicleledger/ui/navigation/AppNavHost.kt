@@ -28,6 +28,7 @@ import com.personal.vehicleledger.ui.logs.CostFormScreen
 import com.personal.vehicleledger.ui.logs.FuelFormScreen
 import com.personal.vehicleledger.ui.logs.LogsScreen
 import com.personal.vehicleledger.ui.more.*
+import com.personal.vehicleledger.ui.trips.LiveTripTrackerScreen
 import com.personal.vehicleledger.ui.trips.TripDetailScreen
 import com.personal.vehicleledger.ui.trips.TripsScreen
 
@@ -35,6 +36,7 @@ object Routes {
     const val HOME = "home"
     const val LOGS = "logs"
     const val TRIPS = "trips"
+    const val LIVE_TRIP = "live_trip"
     const val EXPLORE = "explore"
     const val MORE = "more"
     const val FUEL_FORM = "fuel_form?id={id}"
@@ -70,6 +72,10 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
         when (host) {
             "add-fuel" -> { navController.navigate("fuel_form"); onDeepLinkHandled() }
             "trips" -> { navController.navigate(Routes.TRIPS); onDeepLinkHandled() }
+            "live-trip" -> {
+                navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true }
+                onDeepLinkHandled()
+            }
             "reminders" -> { navController.navigate(Routes.REMINDERS); onDeepLinkHandled() }
             "oauth2redirect" -> {
                 vm.handleOAuthRedirect(initialDeepLink)
@@ -154,6 +160,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onAddFuel = { navController.navigate("fuel_form") },
                             onAddCost = { navController.navigate("cost_form") },
                             onOpenTrips = { navController.navigate(Routes.TRIPS) },
+                            onOpenLiveTrip = { navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true } },
                             onOpenGarage = { navController.navigate(Routes.GARAGE) },
                             onOpenReminders = { navController.navigate(Routes.REMINDERS) },
                             onOpenImport = { navController.navigate(Routes.BACKUP_IMPORT) },
@@ -178,6 +185,19 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             vm = vm,
                             state = state,
                             onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
+                            onOpenLiveTracker = { navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true } },
+                        )
+                    }
+                    composable(Routes.LIVE_TRIP) {
+                        LiveTripTrackerScreen(
+                            vm = vm,
+                            state = state,
+                            onBack = { navController.popBackStack() },
+                            onOpenFinishedTrip = { tripId ->
+                                navController.navigate("trip_detail/$tripId") {
+                                    popUpTo(Routes.LIVE_TRIP) { inclusive = true }
+                                }
+                            },
                         )
                     }
                     composable(Routes.EXPLORE) { ExploreScreen(vm, state) }

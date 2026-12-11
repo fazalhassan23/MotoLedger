@@ -46,7 +46,11 @@ import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.TripPointEntity
 import com.personal.vehicleledger.data.db.TripStopEntity
 import com.personal.vehicleledger.importexport.SelectiveExporter
+import com.personal.vehicleledger.tracking.LiveTripNotification
+import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
 import com.personal.vehicleledger.tracking.TripTrackingService
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChartPoint
@@ -78,6 +82,7 @@ fun TripsScreen(
     vm: MainViewModel,
     state: MainUiState,
     onOpenTrip: (String) -> Unit,
+    onOpenLiveTracker: () -> Unit = {},
 ) {
     val active = state.activeVehicle
     val context = LocalContext.current
@@ -91,6 +96,7 @@ fun TripsScreen(
         val coarse = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if ((fine || coarse) && active != null) {
             ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
+            onOpenLiveTracker()
         } else {
             vm.notify("Location permission denied; manual trip entry remains available.")
         }
@@ -127,7 +133,7 @@ fun TripsScreen(
             )
         }
         // Active Session / Controls
-        PremiumCard {
+        PremiumCard(onClick = if (state.activeSession != null) onOpenLiveTracker else null) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     IconSquircle(Icons.Default.GpsFixed, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, size = 34.dp, iconSize = 18.dp)
@@ -145,6 +151,7 @@ fun TripsScreen(
                                 val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                 if (hasLoc) {
                                     ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
+                                    onOpenLiveTracker()
                                 } else {
                                     val perms = buildList {
                                         add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -173,7 +180,54 @@ fun TripsScreen(
                         }
                     }
                 } else {
-                    Text("Session status: ${sess.status} (${sess.trigger})", fontWeight = FontWeight.Medium)
+                    val rt = remember(sess.stateJson) { LiveTripNotification.parseRuntimeState(sess.stateJson) }
+                    val nowMs by produceState(initialValue = System.currentTimeMillis(), sess.status, sess.startedMs) {
+                        value = System.currentTimeMillis()
+                        while (sess.status == "RECORDING") {
+                            delay(1_000L)
+                            value = System.currentTimeMillis()
+                        }
+                    }
+                    val activeMs = (rt ?: TrackingSessionRuntimeState()).activeElapsedMs(
+                        nowMs = nowMs,
+                        fallbackStartedMs = sess.startedMs,
+                        paused = sess.status == "PAUSED",
+                    )
+                    val elapsedText = LiveTripNotification.formatDuration(activeMs)
+                    val liveDistText = formatDistance(rt?.distanceM ?: 0L, distUnit)
+                    val speedText = if (sess.status == "RECORDING") {
+                        rt?.currentSpeedMps?.let { LiveTripNotification.formatSpeed(it, distUnit) }
+                    } else {
+                        null
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusPill(
+                            text = "${sess.status} • ${sess.trigger}",
+                            backgroundColor = if (sess.status == "RECORDING") PvlBrandColors.EconGreenBg else PvlBrandColors.ServiceStoneBg,
+                            textColor = if (sess.status == "RECORDING") PvlBrandColors.EconGreenFg else PvlBrandColors.ServiceStoneFg,
+                        )
+                        Text(
+                            text = listOfNotNull(elapsedText, liveDistText, speedText).joinToString(" • "),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    val subTelemetry = listOfNotNull(
+                        rt?.let { "${it.acceptedPoints} pts" },
+                        rt?.movingAvgSpeedMps?.let { "Avg ${LiveTripNotification.formatSpeed(it, distUnit)}" },
+                        rt?.lastAccuracyM?.let { "GPS ±${it.roundToInt()} m" },
+                    ).joinToString(" • ")
+                    if (subTelemetry.isNotEmpty()) {
+                        Text(
+                            text = subTelemetry,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (sess.status == "RECORDING") {
                             OutlinedButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE)) }) { Text("Pause") }
@@ -182,6 +236,15 @@ fun TripsScreen(
                         }
                         Button(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP)) }) { Text("Stop & Save") }
                         TextButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_DISCARD)) }) { Text("Discard") }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenLiveTracker,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.trips_open_live_tracker))
                     }
                 }
             }

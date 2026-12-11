@@ -19,8 +19,8 @@ import androidx.work.WorkManager
 import com.personal.vehicleledger.support.CrashReportStore
 import com.personal.vehicleledger.tracking.WorkScheduler
 
-class AppContainer(context: Context) {
-    val db: VehicleLedgerDatabase = VehicleLedgerDatabase.create(context)
+class AppContainer(context: Context, inMemoryDb: Boolean = false) {
+    val db: VehicleLedgerDatabase = VehicleLedgerDatabase.create(context, inMemory = inMemoryDb)
     val prefs: PreferencesRepository = PreferencesRepository(context)
     val creds: SecureCredentialStore = SecureCredentialStore(context)
     val mediaStore: MediaStoreManager = MediaStoreManager(context)
@@ -38,6 +38,10 @@ class AppContainer(context: Context) {
 class VehicleLedgerApp : Application(), Configuration.Provider {
     lateinit var container: AppContainer
         private set
+
+    internal fun replaceContainerForTest(testContainer: AppContainer) {
+        container = testContainer
+    }
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()

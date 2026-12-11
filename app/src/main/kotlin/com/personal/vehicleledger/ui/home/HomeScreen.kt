@@ -52,6 +52,7 @@ fun HomeScreen(
     onAddFuel: () -> Unit,
     onAddCost: () -> Unit,
     onOpenTrips: () -> Unit,
+    onOpenLiveTrip: () -> Unit = onOpenTrips,
     onOpenGarage: () -> Unit,
     onOpenReminders: () -> Unit,
     onOpenImport: () -> Unit,
@@ -84,6 +85,7 @@ fun HomeScreen(
             onAddFuel = onAddFuel,
             onAddCost = onAddCost,
             onOpenTrips = onOpenTrips,
+            onOpenLiveTrip = onOpenLiveTrip,
             onOpenGarage = onOpenGarage,
             onOpenReminders = onOpenReminders,
             onChangePhotoClick = {
@@ -151,7 +153,7 @@ fun HomeScreen(
                 PremiumCard(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                    onClick = onOpenTrips,
+                    onClick = onOpenLiveTrip,
                 ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
@@ -593,6 +595,7 @@ private fun GarageHomeContent(
     onAddFuel: () -> Unit,
     onAddCost: () -> Unit,
     onOpenTrips: () -> Unit,
+    onOpenLiveTrip: () -> Unit = onOpenTrips,
     onOpenGarage: () -> Unit,
     onOpenReminders: () -> Unit,
     onChangePhotoClick: () -> Unit,
@@ -663,7 +666,7 @@ private fun GarageHomeContent(
                 PremiumCard(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                    onClick = onOpenTrips,
+                    onClick = onOpenLiveTrip,
                 ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)

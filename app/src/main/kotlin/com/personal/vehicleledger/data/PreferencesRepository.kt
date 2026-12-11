@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -86,6 +87,9 @@ class PreferencesRepository(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    @Volatile
+    private var latestSnapshot: AppPreferences? = null
+
     val preferences: Flow<AppPreferences> = context.pvlDataStore.data.map { p ->
         val muted = p[Keys.mutedVehicles]?.let {
             runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
@@ -117,9 +121,11 @@ class PreferencesRepository(private val context: Context) {
             pinnedWidgetVehicleId = p[Keys.pinnedWidgetVehicleId],
             autoOdoOnTrip = p[Keys.autoOdoOnTrip] ?: false,
         )
-    }
+    }.onEach { latestSnapshot = it }
 
-    suspend fun current(): AppPreferences = preferences.first()
+    fun cachedOrNull(): AppPreferences? = latestSnapshot
+
+    suspend fun current(): AppPreferences = latestSnapshot ?: preferences.first().also { latestSnapshot = it }
 
     suspend fun update(transform: (AppPreferences) -> AppPreferences) {
         val next = transform(current())
@@ -168,5 +174,6 @@ class PreferencesRepository(private val context: Context) {
             if (s.pinnedWidgetVehicleId != null) p[Keys.pinnedWidgetVehicleId] = s.pinnedWidgetVehicleId else p.remove(Keys.pinnedWidgetVehicleId)
             p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
         }
+        latestSnapshot = s.copy(homeLayout = HomeLayout.fromStored(s.homeLayout).id)
     }
 }

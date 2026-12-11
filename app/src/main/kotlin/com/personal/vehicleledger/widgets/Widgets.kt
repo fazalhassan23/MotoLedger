@@ -114,6 +114,7 @@ class QuickTripWidget : GlanceAppWidget() {
             "PAUSED" -> "Trip Paused"
             else -> "Start / Manage Trip"
         }
+        val deepLinkUri = if (session != null) "pvl://live-trip" else "pvl://trips"
         provideContent {
             GlanceTheme {
                 Column(
@@ -123,7 +124,7 @@ class QuickTripWidget : GlanceAppWidget() {
                         .padding(12.dp)
                         .clickable(
                             actionStartActivity(
-                                Intent(context, MainActivity::class.java).apply { data = Uri.parse("pvl://trips") }
+                                Intent(context, MainActivity::class.java).apply { data = Uri.parse(deepLinkUri) }
                             )
                         )
                 ) {

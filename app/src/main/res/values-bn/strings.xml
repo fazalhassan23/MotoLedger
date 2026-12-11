@@ -35,6 +35,8 @@
     <string name="trips_recorder_title">ট্রিপ রেকর্ডার</string>
     <string name="trips_start_gps">জিপিএস ট্রিপ শুরু</string>
     <string name="trips_manual_trip">ম্যানুয়াল ট্রিপ</string>
+    <string name="live_trip_title">লাইভ ট্রিপ ট্র্যাকার</string>
+    <string name="trips_open_live_tracker">লাইভ ট্র্যাকার খুলুন</string>
 
     <string name="explore_tab_stations">স্টেশন ও দাম</string>
     <string name="explore_tab_routes">রুট প্ল্যানার</string>
