@@ -633,6 +633,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var showAddRem by remember { mutableStateOf(false) }
     var showAddTemplate by remember { mutableStateOf(false) }
+    var logServiceReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
     val today = LocalDate.now()
 
     Scaffold(
@@ -773,14 +774,17 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     )
                                 }
                                 if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
-                                            onClick = { vm.completeReminder(r.id, createCostDraft = true) },
+                                            onClick = { logServiceReminder = r },
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                        ) { Text("Complete + Draft") }
+                                        ) { Text("Log Service") }
                                         OutlinedButton(onClick = { vm.completeReminder(r.id, createCostDraft = false) }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
                                         TextButton(onClick = { vm.snoozeReminder(r) }) { Text("Snooze 3d") }
+                                        if (r.occurrence > 0) {
+                                            TextButton(onClick = { vm.undoReminder(r.id) }) { Text("Undo") }
+                                        }
                                     }
                                 }
                             }
@@ -873,6 +877,55 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddTemplate = false }) { Text("Cancel") } },
+        )
+    }
+
+    logServiceReminder?.let { rem ->
+        val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+        val initOdo = state.latestOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
+        var odoText by remember(rem) { mutableStateOf(initOdo) }
+        var amountText by remember(rem) { mutableStateOf("") }
+        var vendorText by remember(rem) { mutableStateOf("") }
+        var notesText by remember(rem) { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { logServiceReminder = null },
+            title = { Text("Log Service: ${rem.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = odoText,
+                        onValueChange = { odoText = it },
+                        label = { Text("Odometer (${du.label})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it },
+                        label = { Text("Actual Cost (${active?.currency ?: "BDT"}, opt)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(value = vendorText, onValueChange = { vendorText = it }, label = { Text("Workshop / Vendor (opt)") }, singleLine = true)
+                    OutlinedTextField(value = notesText, onValueChange = { notesText = it }, label = { Text("Notes (opt)") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.completeReminderWithCost(
+                        reminder = rem,
+                        completedDate = today,
+                        odoRaw = odoText.toDecimalOrNull(),
+                        odoUnit = du,
+                        amount = amountText.toDecimalOrNull(),
+                        vendor = vendorText,
+                        notes = notesText,
+                    )
+                    logServiceReminder = null
+                }) { Text("Save & Complete") }
+            },
+            dismissButton = { TextButton(onClick = { logServiceReminder = null }) { Text("Cancel") } },
         )
     }
 }

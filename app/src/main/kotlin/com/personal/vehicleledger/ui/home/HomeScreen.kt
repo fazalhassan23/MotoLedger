@@ -889,6 +889,14 @@ private fun GarageHomeContent(
                     }
                     Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
                 }
+                if (nextRem != null) {
+                    nextRem.second.progress?.let { p ->
+                        LinearProgressIndicator(
+                            progress = { p.toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 12.dp).height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        )
+                    }
+                }
             }
         }
 

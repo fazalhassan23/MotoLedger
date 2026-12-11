@@ -433,6 +433,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun completeReminderWithCost(
+        reminder: ReminderEntity,
+        completedDate: LocalDate,
+        odoRaw: BigDecimal?,
+        odoUnit: DistanceUnit,
+        amount: BigDecimal?,
+        vendor: String?,
+        notes: String?,
+    ) = viewModelScope.launch {
+        val odoM = odoRaw?.let { odoUnit.toMetres(it) } ?: uiState.value.latestOdoM
+        val res = repo.completeReminder(reminder.id, completedDate, odoM, createCostDraft = false)
+        if (res is DomainResult.Err) {
+            notify(res.error.describe())
+            return@launch
+        }
+        if (amount != null || !vendor.isNullOrBlank() || !notes.isNullOrBlank()) {
+            val v = db.vehicleDao().getById(reminder.vehicleId)
+            if (v != null) {
+                repo.saveCostEntry(
+                    SaveCostCommand(
+                        vehicleId = reminder.vehicleId,
+                        categoryId = reminder.categoryId ?: "cat_service",
+                        title = reminder.title,
+                        localDateTime = completedDate.atTime(9, 0),
+                        zone = v.timezone,
+                        odoRaw = odoRaw,
+                        odoUnit = odoUnit,
+                        amount = amount,
+                        currency = v.currency,
+                        direction = Direction.EXPENSE,
+                        status = "ACTUAL",
+                        vendor = vendor,
+                        notes = notes,
+                    )
+                )
+            }
+        }
+        refreshWidgets()
+        notify("Service logged")
+    }
+
+    fun undoReminder(reminderId: String) = viewModelScope.launch {
+        val ok = repo.undoLastReminderCompletion(reminderId)
+        notify(if (ok) "Last completion undone" else "Nothing to undo")
+    }
+
     fun snoozeReminder(r: ReminderEntity, days: Long = 3) = viewModelScope.launch {
         db.reminderDao().upsert(r.copy(snoozeUntilMs = System.currentTimeMillis() + days * 86_400_000L, updatedMs = System.currentTimeMillis()))
         notify("Snoozed for $days days")
