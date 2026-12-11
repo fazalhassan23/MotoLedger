@@ -1,5 +1,51 @@
 # Test & Verification Report
 
+## 16 KB native compatibility repair (2026-12-11)
+
+### Diagnosis and change
+
+The Pixel 7 compatibility dialog named four ARM64 libraries. Direct ELF inspection showed that only CameraX `1.3.4`'s `libimage_processing_util_jni.so` had `PT_LOAD` alignment `4096` (ARM64 and x86-64). The ML Kit, DataStore and graphics-path 64-bit libraries already had `16384` alignment, and all APK native ZIP entries were correctly aligned. No unrelated dependency upgrades or warning-suppression flags were added.
+
+Updated the shared CameraX version to `1.4.2`. Its official AAR metadata requires compile SDK `34`, matching this project; both its image-processing and surface native libraries have `16384` alignment. Bundled offline OCR remains available. References: [Android 16 KB guidance](https://developer.android.com/guide/practices/page-sizes), [CameraX release notes](https://developer.android.com/jetpack/androidx/releases/camera#1.4.2).
+
+Added `tools/check_apk_16kb.py`: standard-library APK checker for every ARM64/x86-64 shared library, checking ELF LOAD alignment, virtual/file offset congruence and uncompressed ZIP data offsets. This is a static check, not a substitute for runtime testing on a 16 KB device.
+
+### Mandatory verification
+
+Ran the complete suite once after the planned edits, using repository-local JDK 17 and Android SDK 34:
+
+```powershell
+./gradlew.bat :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Domain tasks were `UP-TO-DATE`; restored reports contain `59` tests, `0` failures/errors/skipped, with unchanged JaCoCo line coverage `2166/2355` (`92.0%`). App tests reported `33 tests completed, 1 failed`: existing trip lifecycle test expected 3 paused actions but saw 2. Lint and APK assembly passed. Overall: `BUILD FAILED in 2m 42s`; `64 actionable tasks: 29 executed, 35 up-to-date`.
+
+The lifecycle test waited only for the session row, which is committed before startup finishes posting its recording notification. It now joins startup coroutines before submitting GPS samples or pausing. After that test-only repair, ran only affected app tests and lint:
+
+```powershell
+./gradlew.bat :app:testDebugUnitTest :app:lintDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed: `BUILD SUCCESSFUL in 51s`; `42 actionable tasks: 6 executed, 36 up-to-date`. Final app XML: `33` tests, `0` failures/errors/skipped. Final lint: `0` errors, `22` warnings, `1` informational finding. SDK XML mismatch and inability to strip CameraX binaries were nonfatal; packaged ELF alignment was checked directly. Raw logs: ignored `app/build/verification/16kb-verification.log` and `16kb-app-test-retry.log`. No release signing configuration (`keystore.properties`) is present, so conditional release-signing checks do not apply.
+
+### APK alignment verification
+
+```powershell
+python tools/check_apk_16kb.py app/build/outputs/apk/debug/app-debug.apk
+```
+
+Before rebuild, the checker exited `1`: `FAIL: 8 64-bit libraries, 8 alignment failures` (four LOAD segments in each CameraX image-processing binary). After rebuild, exit `0`: `PASS: 10 64-bit libraries, 0 alignment failures`; all LOAD alignments are `16384` and all ZIP offset remainders are `0`. Transcripts: ignored `16kb-before.log` and `16kb-after.log`. SDK build-tools `34.0.0`'s `zipalign` rejects the newer `-P` option; ZIP alignment was therefore validated directly by the checker rather than claimed from that unsupported command.
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`, `84664223` bytes, SHA-256 `43408b618c5158761de00292971858364c7c3c414eb98babaee709c934a70b1b`. Application ID `com.personal.vehicleledger.debug`, version `1.1.0-debug` (`2`).
+
+### Pixel 7 installation and launch
+
+`adb devices -l` identified the authorized Pixel 7. `adb install -r -t app/build/outputs/apk/debug/app-debug.apk` returned `Success`; `am start -W -n com.personal.vehicleledger.debug/com.personal.vehicleledger.MainActivity` returned `Status: ok`, `WaitTime: 3084`; `pidof` returned `9286`. No uninstall, clear-data command or user-data wipe was performed.
+
+`getconf PAGE_SIZE` returned `4096`: this is a 4 KB device runtime check. Static 16 KB alignment passed; native execution on a 16 KB device remains untested. The initial UI check was covered by the lock screen (`showing=true`, `inputRestricted=true`); user unlock was requested to confirm the warning visually. The final recheck returned `adb.exe: device not found`; the Pixel disconnected before visual confirmation.
+
+`git diff --check`: PASS, no output. No personal ledger/backup data, secrets, APKs or raw logs are included in the commit.
+
 ## Machine handoff verification (2026-12-11)
 
 **Branch/base:** `fix/6-report-cloud-release`; pull from `origin` reported `Already up to date.` at `4908462`. Reviewed the seven incoming commits (inclusive): `e9d67ef`, `1adac4a`, `91f0c75`, `9750fc8`, `5a7246a`, `38d27c6`, `4908462`, with `AGENTS.md` and the 2026-12-11 handoff.

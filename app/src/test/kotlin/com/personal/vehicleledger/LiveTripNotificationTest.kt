@@ -278,15 +278,10 @@ class LiveTripNotificationTest {
         ).create().startCommand(0, 1)
         val service = controller.get()
 
-        // Wait briefly for IO coroutine to create session
-        var active = app.container.db.tripDao().getActiveSession()
-        var attempts = 0
-        while (active == null && attempts < 40) {
-            Thread.sleep(25)
-            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            active = app.container.db.tripDao().getActiveSession()
-            attempts++
-        }
+        // A session row is committed before startRecording finishes caching context and
+        // posting its initial notification. Await startup before feeding samples or pausing.
+        service.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
+        val active = app.container.db.tripDao().getActiveSession()
         assertNotNull("Expected active tracking session", active)
         val tripId = active!!.tripId!!
 
