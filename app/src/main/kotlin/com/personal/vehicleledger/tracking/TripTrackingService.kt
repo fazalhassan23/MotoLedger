@@ -300,6 +300,19 @@ class TripTrackingService : LifecycleService() {
             } else null
 
             val distanceM = kotlin.math.round(stats.distanceM).toLong()
+            val stations = db.stationDao().getAll().filter { it.latitude != null && it.longitude != null }
+            fun resolvePlaceLabel(lat: Double, lon: Double): String? {
+                val pt = GeoPoint(lat, lon)
+                val nearestStation = stations
+                    .map { st -> st to Geo.haversine(pt, GeoPoint(st.latitude!!, st.longitude!!)) }
+                    .filter { it.second <= 250.0 }
+                    .minByOrNull { it.second }
+                    ?.first
+                return nearestStation?.let { "Near ${it.name}" }
+            }
+            val autoStartLabel = trip.startLabel ?: pts.firstOrNull()?.let { resolvePlaceLabel(it.lat, it.lon) }
+            val autoEndLabel = trip.endLabel ?: pts.lastOrNull()?.let { resolvePlaceLabel(it.lat, it.lon) }
+
             db.withTransaction {
                 db.tripDao().upsert(
                     trip.copy(
@@ -310,6 +323,8 @@ class TripTrackingService : LifecycleService() {
                         activeDurationMs = stats.activeMs,
                         movingDurationMs = stats.movingMs,
                         maxSpeedMps = stats.maxSpeedMps,
+                        startLabel = autoStartLabel,
+                        endLabel = autoEndLabel,
                         categoryId = matchedCategory ?: trip.categoryId,
                         classificationSource = if (matchedCategory != null) "WORK_RULE" else trip.classificationSource,
                         updatedMs = now,

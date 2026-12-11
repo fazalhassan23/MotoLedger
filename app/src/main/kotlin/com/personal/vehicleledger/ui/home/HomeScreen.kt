@@ -159,8 +159,15 @@ fun HomeScreen(
                         IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Trip session: ${state.activeSession.status}", fontWeight = FontWeight.Bold)
-                            Text("Tap to manage or finish active GPS recording", style = MaterialTheme.typography.bodySmall)
+                            val isRecoverable = state.activeSession.status == "RECOVERABLE"
+                            Text(
+                                if (isRecoverable) "Interrupted GPS trip detected" else "Trip session: ${state.activeSession.status}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                if (isRecoverable) "Tap to resume or save your recorded route" else "Tap to manage or finish active GPS recording",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     }
@@ -672,8 +679,15 @@ private fun GarageHomeContent(
                         IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Trip session: ${state.activeSession.status}", fontWeight = FontWeight.Bold)
-                            Text("Tap to manage or finish active GPS recording", style = MaterialTheme.typography.bodySmall)
+                            val isRecoverable = state.activeSession.status == "RECOVERABLE"
+                            Text(
+                                if (isRecoverable) "Interrupted GPS trip detected" else "Trip session: ${state.activeSession.status}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                if (isRecoverable) "Tap to resume or save your recorded route" else "Tap to manage or finish active GPS recording",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     }
