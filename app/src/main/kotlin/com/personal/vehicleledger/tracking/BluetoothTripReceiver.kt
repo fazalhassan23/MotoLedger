@@ -75,6 +75,11 @@ class BluetoothTripReceiver : BroadcastReceiver() {
                             )
                         }
                     } else if (activeSession.status == "PAUSED" && activeSession.vehicleId == binding.vehicleId) {
+                        runCatching {
+                            context.startService(
+                                Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_BT_RECONNECTED)
+                            )
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                             postActionableTripPrompt(context, deviceLabel, "Tap to resume trip tracking")
                         } else {

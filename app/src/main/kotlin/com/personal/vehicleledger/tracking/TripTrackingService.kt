@@ -90,7 +90,11 @@ class TripTrackingService : LifecycleService() {
                     lifecycleScope.launch(Dispatchers.IO) { startRecording(vehicleId, trigger) }
                 }
             }
-            ACTION_PAUSE -> lifecycleScope.launch(Dispatchers.IO) { pauseRecording() }
+            ACTION_PAUSE -> {
+                btDisconnectJob?.cancel()
+                btDisconnectJob = null
+                lifecycleScope.launch(Dispatchers.IO) { pauseRecording() }
+            }
             ACTION_RESUME -> {
                 btDisconnectJob?.cancel()
                 btDisconnectJob = null
