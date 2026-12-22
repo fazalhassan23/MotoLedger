@@ -541,10 +541,10 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        val oLat = originLat.toDoubleOrNull() ?: 0.0
-                        val oLon = originLon.toDoubleOrNull() ?: 0.0
-                        val dLat = destLat.toDoubleOrNull() ?: 0.0
-                        val dLon = destLon.toDoubleOrNull() ?: 0.0
+                        val oLat = originLat.toDoubleOrNull()
+                        val oLon = originLon.toDoubleOrNull()
+                        val dLat = destLat.toDoubleOrNull()
+                        val dLon = destLon.toDoubleOrNull()
                         val chosenAlt = routeAlts.firstOrNull()
                         OutlinedButton(
                             onClick = {
@@ -589,10 +589,10 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                             runCatching {
                                 val orig = Json.parseToJsonElement(saved.originJson).jsonObject
                                 val dest = Json.parseToJsonElement(saved.destinationJson).jsonObject
-                                orig["lat"]?.jsonPrimitive?.doubleOrNull?.let { originLat = "%.5f".format(it) }
-                                orig["lon"]?.jsonPrimitive?.doubleOrNull?.let { originLon = "%.5f".format(it) }
-                                dest["lat"]?.jsonPrimitive?.doubleOrNull?.let { destLat = "%.5f".format(it) }
-                                dest["lon"]?.jsonPrimitive?.doubleOrNull?.let { destLon = "%.5f".format(it) }
+                                originLat = orig["lat"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
+                                originLon = orig["lon"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
+                                destLat = dest["lat"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
+                                destLon = dest["lon"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
                                 saved.distanceM?.let { manualKmText = "%.1f".format(it / 1000.0) }
                             }
                             vm.notify("Loaded route plan")

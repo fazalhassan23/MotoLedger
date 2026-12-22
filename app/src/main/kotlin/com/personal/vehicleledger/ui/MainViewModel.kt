@@ -828,10 +828,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         vehicleId: String,
         tankId: String,
         title: String,
-        oLat: Double,
-        oLon: Double,
-        dLat: Double,
-        dLon: Double,
+        oLat: Double?,
+        oLon: Double?,
+        dLat: Double?,
+        dLon: Double?,
         km: Double,
         fuelNeeded: BigDecimal,
         estCost: BigDecimal?,
@@ -841,13 +841,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) = viewModelScope.launch {
         val now = System.currentTimeMillis()
         val planId = UUID.randomUUID().toString()
+        val originJson = if (oLat != null && oLon != null) Json.encodeToString(mapOf("lat" to oLat, "lon" to oLon)) else "{}"
+        val destinationJson = if (dLat != null && dLon != null) Json.encodeToString(mapOf("lat" to dLat, "lon" to dLon)) else "{}"
         val plan = RoutePlanEntity(
             id = planId,
             vehicleId = vehicleId,
             tankId = tankId,
             title = title.trim().ifEmpty { "Planned Route (${"%.1f".format(km)} km)" },
-            originJson = Json.encodeToString(mapOf("lat" to oLat, "lon" to oLon)),
-            destinationJson = Json.encodeToString(mapOf("lat" to dLat, "lon" to dLon)),
+            originJson = originJson,
+            destinationJson = destinationJson,
             optionsJson = Json.encodeToString(mapOf("km" to km.toString())),
             provider = provider ?: "OFFLINE",
             distanceM = (km * 1000.0).toLong(),

@@ -107,4 +107,25 @@ class Round2BehaviorTests {
         assertNotNull("Paused session must stay PAUSED after BT reconnect cancels timer", sess)
         assertEquals("PAUSED", sess!!.status)
     }
+
+    @Test
+    fun r11_routePlanWithEmptyCoordinatesSavesEmptyJsonNotZeroZero() = runBlocking {
+        val v = (c.repo.createVehicleWithDefaultTank("Bike") as DomainResult.Ok).value
+        val tank = c.db.vehicleDao().getTanks(v).first().id
+        val vm = com.personal.vehicleledger.ui.MainViewModel(app)
+        vm.saveRoutePlan(
+            vehicleId = v, tankId = tank, title = "Offline Distance Plan",
+            oLat = null, oLon = null, dLat = null, dLon = null,
+            km = 150.0, fuelNeeded = java.math.BigDecimal("12"), estCost = java.math.BigDecimal("1500"),
+            stops = emptyList(), provider = null, etaSeconds = null,
+        )
+        val deadline = System.nanoTime() + 1_500_000_000L
+        while (System.nanoTime() < deadline && c.db.routeDao().getAllPlans().isEmpty()) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        val saved = c.db.routeDao().getAllPlans().single()
+        assertEquals("{}", saved.originJson)
+        assertEquals("{}", saved.destinationJson)
+    }
 }
