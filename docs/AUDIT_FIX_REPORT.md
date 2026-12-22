@@ -2,7 +2,7 @@
 
 - **Branch:** `fix/audit-2026-12`
 - **Base:** `origin/claude/project-thread-cnqvx9` (`307715b` app code)
-- **Final commit:** `27b47c9` (plus this final report commit)
+- **Final commit:** `68318ee` (plus this Round 2 report commit)
 
 ## Baseline (before changes)
 
@@ -114,3 +114,73 @@ Result: **BUILD SUCCESSFUL**
 - **OpenStreetMap tiles opt-in (C8)**: Map tiles are OFF by default (100% offline telemetry trail) until explicitly enabled via consent dialog.
 - **No Dhaka fallback (D8)**: When GPS and saved station coordinates are unavailable, location is reported as unavailable instead of assuming Dhaka; historical fills without saved coordinates will not fetch weather using today's location.
 - **App Lock hardening (E1/E2)**: Enabling App Lock sets `FLAG_SECURE` (blocking recents thumbnails and screenshots) and refuses to silently unlock if the device has no screen lock set.
+
+---
+
+## Round 2 (Retest Findings R1–R11, README & `e2e_01`)
+
+### Round 2 Appendix Baseline (before Round 2 fixes)
+- Commit `edd3f16` added `app/src/test/kotlin/com/personal/vehicleledger/RetestRound2Test.kt` verbatim from `docs/audit/RETEST_ROUND2.md`.
+- Ran `:app:testDebugUnitTest --tests "com.personal.vehicleledger.RetestRound2Test"`:
+  - **9 tests completed, 8 failed, 1 passed** (`parser` passed; 8 failed: `stopDuringPointStaysStopped`, `undoFirstCompletionRestoresAnchor`, `reminderGetsTargetOnceOdometerIsLogged`, `restoreStopsWhenRecoveryCopyFails`, `liveStopCountUpdates`, `wipeRemovesRecoveryCopy`, `resumeDoesNotPostPausedMonths`, `changingIntervalDoesNotPostPast`).
+
+### Round 2 Item Status
+
+| ID | Status | Commit | Files changed | Test that proves it | Notes |
+| --- | --- | --- | --- | --- | --- |
+| R1 | Fixed | `72e59a7` | `app/.../NativeBackupEngine.kt`, `app/.../MainViewModel.kt`, `app/.../BackupAndSettingsScreens.kt` | `RetestRound2Test.wipeRemovesRecoveryCopy` | Added `NativeBackupEngine.deleteRecoveryCopy()` (removes `pre_restore_recovery.pvl.zip` and `.tmp`); called in `MainViewModel.wipeAllData()`; updated wipe dialog text |
+| R2 | Fixed | `99d17b6` | `app/.../NativeBackupEngine.kt` | `RetestRound2Test.restoreStopsWhenRecoveryCopyFails` | `restoreFromStream` aborts and returns `Err` if `savePreRestoreRecoveryCopy()` fails; `applyRestore` tracks `dbCommitted` and `postCommitStage` so post-commit failures report that DB records were replaced, which stage failed, and that Revert is available |
+| R3 | Fixed | `cd37003` | `core/domain/.../Odometer.kt`, `app/.../MainViewModel.kt`, `app/.../MoreScreens.kt` | `RetestRound2Test.resumeDoesNotPostPausedMonths`, `RetestRound2Test.changingIntervalDoesNotPostPast` | Added `Recurrence.nextOnOrAfter`; resuming a paused schedule advances `nextDate` to first occurrence on/after today; changing interval advances from today; editing anchor to a past date asks confirmation before backfilling past occurrences |
+| R4 | Fixed | `6ecc3f1` | `app/.../TripTrackingService.kt` | `RetestRound2Test.stopDuringPointStaysStopped` | Serialized `startRecording`, `pauseRecording`, `resumeRecording`, `stopAndFinalize`, and `discardRecording` under `sampleMutex.withLock` so in-flight points cannot resurrect a stopped session |
+| R5 | Fixed | `984e558` | `app/.../LedgerRepository.kt` | `RetestRound2Test.reminderGetsTargetOnceOdometerIsLogged` | Added `schedulePendingDistanceRemindersInTx` called on odometer upserts (`resolveAndUpsertOdometerInTx` and `approveTripOdometerProposal`) to set `anchorOdoM` and `dueOdoM = logicalOdoM + repeatDistanceM` on active repeating distance reminders with null `dueOdoM` |
+| R6 | Fixed | `f26b4fc` | `app/.../LedgerRepository.kt` | `RetestRound2Test.undoFirstCompletionRestoresAnchor` | Stored previous anchor (`prevAnchorDate=...\|prevAnchorOdoM=...`) in `ReminderCompletionEntity.notes` (no DB migration, legacy backups compatible); `undoLastReminderCompletion` restores it before falling back to previous completion |
+| R7 | Fixed | `184fba6` | `app/.../TripTrackingService.kt` | `RetestRound2Test.liveStopCountUpdates` | Added O(1) incremental `stopsCount` tracking (`stopAnchor`, `stopCountedForAnchor`, `incrementalStopsCount`) in `TripTrackingService` |
+| R8 | Fixed | `ca64b46` | `app/.../TripTrackingService.kt`, `app/.../BluetoothTripReceiver.kt`, `app/.../Round2BehaviorTests.kt` | `Round2BehaviorTests.r8_manualPauseCancelsPendingBluetoothDisconnectTimer`, `Round2BehaviorTests.r8_bluetoothReconnectWhilePausedCancelsPendingDisconnectTimer` | Cancelled pending `btDisconnectJob` on manual `ACTION_PAUSE` and dispatched `ACTION_BT_RECONNECTED` on Bluetooth reconnect while `PAUSED` |
+| R9 | Fixed | `9ec9222` | `app/.../LogsAndForms.kt` | Build + lint + code verification | Converted remaining `FuelFormScreen` and `CostFormScreen` state (`entryDateTime`, `fillKind`, `fuelFamily`, `direction`, `attachUri`, `showMoreDetails`, `weatherText`, `weatherId`, `errorMsg`, `needResetConfirm`, `needJumpConfirm`, `showDiscardDialog`) to `rememberSaveable` (`LocalDateTimeSaver`, `NullableUriSaver`) and removed `state.tanks.size` from `selectedTankId`'s key |
+| R10 | Fixed | `51bd4e6` | `app/.../MoreScreens.kt` | Build + lint + code verification | Replaced plain text purchase date fields in Add Vehicle and Edit Vehicle dialogs with `DatePickerField` and added `LocalDate.parse` validation error on Save |
+| R11 | Fixed | `1cdd654` | `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../Round2BehaviorTests.kt` | `Round2BehaviorTests.r11_routePlanWithEmptyCoordinatesSavesEmptyJsonNotZeroZero` | Made `saveRoutePlan` coordinates nullable (`Double?`), storing `"{}"` instead of `0.0, 0.0` when blank; `ExploreScreen` clears blank coordinates on Load |
+| README (E4) | Fixed | `dea7b54` | `README.md` | Doc review | Clarified README line 16 that the Fuelio importer reads GPX files inside a Fuelio backup |
+| `e2e_01` | Fixed | `68318ee` | `app/src/androidTest/.../EndToEndInstrumentationTest.kt` | `:app:connectedDebugAndroidTest` (6/6 passed) | Investigated on `ce94e04` and HEAD (`dea7b54`); fixed test IME click on `PARTIAL` chip and prefilled unit price replacement without weakening any assertions |
+
+### Investigation of `e2e_01_garageFuelLedgerEconomyAndOdometerResetGuard`
+
+1. **Result on `ce94e04` (in isolated git worktree, `Pixel_API_35(AVD) - 15`)**:
+   ```text
+   java.lang.AssertionError: Failed to assert count of nodes.
+   Reason: Expected '2' nodes but found '1' node that satisfies: (Text + EditableText contains '12.5' (ignoreCase: false))
+   at com.personal.vehicleledger.EndToEndInstrumentationTest.e2e_01_garageFuelLedgerEconomyAndOdometerResetGuard(EndToEndInstrumentationTest.kt:109)
+   ```
+2. **Result on HEAD before fix (`dea7b54`, `Pixel_API_35(AVD) - 15`)**:
+   ```text
+   java.lang.AssertionError: Failed to assert count of nodes.
+   Reason: Expected '2' nodes but found '1' node that satisfies: (Text + EditableText contains '12.5' (ignoreCase: false))
+   Node found:
+   Node #1377 at (l=590.0, t=960.0, r=705.0, b=1028.0)px
+   Text = '[12.5]'
+   Actions = [SetTextSubstitution, ShowTextSubstitution, ClearTextSubstitution, GetTextLayoutResult]
+   Has 4 siblings
+   at com.personal.vehicleledger.EndToEndInstrumentationTest.e2e_01_garageFuelLedgerEconomyAndOdometerResetGuard(EndToEndInstrumentationTest.kt:109)
+   ```
+3. **Root Cause**:
+   - The single `"12.5"` node at `l=590..705` was the **Weighted avg** card (right half) with a 4th sibling (`TrendingDown` icon, which only renders when `domainSegs.size >= 2`).
+   - On Fill 2, `composeRule.onNodeWithText("PARTIAL").performClick()` ran while the soft keyboard (IME) was open without hiding the IME or scrolling (`clickNode("PARTIAL")`), so Fill 2 stayed `FULL`. That created two measured segments (`20.0 km/L` and `10.0 km/L`), making `Latest = 10.0` and `Weighted avg = 12.5`.
+   - Additionally, on Fill 2 and Fill 3, `Unit Price (BDT)` is prefilled from the previous fill (`fuelUnitPricePrefill`), so `performTextInput` appended instead of replacing (`performTextReplacement`).
+4. **Fix (`68318ee`)**:
+   - Used `clickNode("PARTIAL")` + `composeRule.onNodeWithText("PARTIAL").assertIsSelected()` and `performTextReplacement(...)` for `Unit Price (BDT)` on Fill 2 and Fill 3. All assertions (`assertCountEquals(2)` for `"12.5"`, `"Fuel: 8700 BDT"`, and `"Confirm Odometer Reset?"`) remain intact.
+
+### Round 2 Final Verification Output
+
+1. **Unit Tests, Lint & Debug Build**:
+   ```sh
+   ./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
+   ```
+   Result: **BUILD SUCCESSFUL**
+   - `:core:domain:test`: **62 passed, 0 failed, 0 skipped**
+   - `:app:testDebugUnitTest`: **71 passed, 0 failed, 0 skipped** (includes **9/9** `RetestRound2Test`, **11/11** `AuditRegressionTest`, **15/15** `AuditFixTests`, **3/3** `Round2BehaviorTests`, plus all existing tests)
+   - `:app:lintDebug`: **0 errors, 23 warnings**
+   - `:app:assembleDebug`: **BUILD SUCCESSFUL**
+2. **Full Emulator E2E Suite (`Pixel_API_35(AVD) - 15`, `emulator-5554`)**:
+   ```sh
+   ./gradlew :app:connectedDebugAndroidTest --console=plain
+   ```
+   Result: **BUILD SUCCESSFUL** — **6/6 tests passed, 0 failed, 0 skipped** (`e2e_01` through `e2e_06`).
