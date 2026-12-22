@@ -1019,6 +1019,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         var anchor by remember(tpl) { mutableStateOf(tpl.anchorDate) }
         var autoPost by remember(tpl) { mutableStateOf(tpl.autoPost == 1) }
         var dialogErr by remember(tpl) { mutableStateOf<String?>(null) }
+        var confirmPastAnchor by remember(tpl) { mutableStateOf<LocalDate?>(null) }
         AlertDialog(
             onDismissRequest = { editTemplate = null },
             title = { Text("Edit Recurring Cost") },
@@ -1063,6 +1064,10 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@Button }
                     val ivVal = intervalText.toDecimalOrNull()?.toInt()
                     if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@Button }
+                    if (aDate.toString() != tpl.anchorDate && aDate.isBefore(today)) {
+                        confirmPastAnchor = aDate
+                        return@Button
+                    }
                     vm.updateRecurringTemplate(
                         tpl, categoryId, title, amtVal, direction, aDate,
                         intervalMonths = if (!useDays) ivVal else null,
@@ -1074,6 +1079,42 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { editTemplate = null }) { Text("Cancel") } },
         )
+
+        confirmPastAnchor?.let { pastDate ->
+            val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
+            val ivVal = intervalText.toDecimalOrNull()?.toInt() ?: 1
+            AlertDialog(
+                onDismissRequest = { confirmPastAnchor = null },
+                title = { Text("Post Past Occurrences?") },
+                text = { Text("You changed the start date to $pastDate (in the past). Do you want to post missed past occurrences from $pastDate, or only schedule upcoming dates from today?") },
+                confirmButton = {
+                    Button(onClick = {
+                        vm.updateRecurringTemplate(
+                            tpl, categoryId, title, amtVal, direction, pastDate,
+                            intervalMonths = if (!useDays) ivVal else null,
+                            intervalDays = if (useDays) ivVal else null,
+                            autoPost = autoPost,
+                            postPastOccurrences = true,
+                        )
+                        confirmPastAnchor = null
+                        editTemplate = null
+                    }) { Text("Post Past") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        vm.updateRecurringTemplate(
+                            tpl, categoryId, title, amtVal, direction, pastDate,
+                            intervalMonths = if (!useDays) ivVal else null,
+                            intervalDays = if (useDays) ivVal else null,
+                            autoPost = autoPost,
+                            postPastOccurrences = false,
+                        )
+                        confirmPastAnchor = null
+                        editTemplate = null
+                    }) { Text("Upcoming Only") }
+                },
+            )
+        }
     }
 
     deleteTemplate?.let { tpl ->

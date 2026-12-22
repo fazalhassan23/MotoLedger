@@ -453,12 +453,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         intervalMonths: Int?,
         intervalDays: Int?,
         autoPost: Boolean,
+        postPastOccurrences: Boolean = false,
     ) = viewModelScope.launch {
         if (title.isBlank()) return@launch
-        val nextDateStr = if (existing.anchorDate != anchorDate.toString() ||
-            existing.intervalMonths != intervalMonths ||
-            existing.intervalDays != intervalDays
-        ) anchorDate.toString() else existing.nextDate ?: anchorDate.toString()
+        val today = LocalDate.now()
+        val anchorChanged = existing.anchorDate != anchorDate.toString()
+        val intervalChanged = existing.intervalMonths != intervalMonths || existing.intervalDays != intervalDays
+        val nextDateStr = when {
+            anchorChanged && postPastOccurrences -> anchorDate.toString()
+            anchorChanged -> (Recurrence.nextOnOrAfter(anchorDate, intervalMonths, intervalDays, today) ?: anchorDate).toString()
+            intervalChanged -> (Recurrence.nextAfter(anchorDate, intervalMonths, intervalDays, today) ?: anchorDate).toString()
+            else -> existing.nextDate ?: (Recurrence.nextOnOrAfter(anchorDate, intervalMonths, intervalDays, today) ?: anchorDate).toString()
+        }
         db.costDao().upsertTemplate(
             existing.copy(
                 categoryId = categoryId,
@@ -478,7 +484,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleRecurringTemplateStatus(existing: CostTemplateEntity) = viewModelScope.launch {
         val nextStatus = if (existing.status == "ACTIVE") "PAUSED" else "ACTIVE"
-        db.costDao().upsertTemplate(existing.copy(status = nextStatus, updatedMs = System.currentTimeMillis()))
+        val updatedNextDate = if (nextStatus == "ACTIVE") {
+            val today = LocalDate.now()
+            val anchor = runCatching { LocalDate.parse(existing.anchorDate) }.getOrDefault(today)
+            (Recurrence.nextOnOrAfter(anchor, existing.intervalMonths, existing.intervalDays, today) ?: today).toString()
+        } else {
+            existing.nextDate
+        }
+        db.costDao().upsertTemplate(
+            existing.copy(
+                status = nextStatus,
+                nextDate = updatedNextDate,
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
         notify(if (nextStatus == "PAUSED") "Recurring cost paused" else "Recurring cost resumed")
     }
 

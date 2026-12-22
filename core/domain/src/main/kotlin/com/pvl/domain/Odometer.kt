@@ -166,6 +166,12 @@ object Recurrence {
         return null
     }
 
+    /** First occurrence on or after [onOrAfter], computed from [anchor]. */
+    fun nextOnOrAfter(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, onOrAfter: LocalDate): LocalDate? {
+        if (!anchor.isBefore(onOrAfter)) return anchor
+        return nextAfter(anchor, intervalMonths, intervalDays, onOrAfter.minusDays(1))
+    }
+
     /** Occurrences in [from, to] inclusive; bounded to [limit] to avoid unbounded catch-up. */
     fun occurrencesBetween(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, from: LocalDate, to: LocalDate, limit: Int = 120): List<LocalDate> {
         if ((intervalMonths ?: 0) <= 0 && (intervalDays ?: 0) <= 0) return if (!anchor.isBefore(from) && !anchor.isAfter(to)) listOf(anchor) else emptyList()
