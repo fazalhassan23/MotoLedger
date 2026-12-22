@@ -630,6 +630,7 @@ private fun VehicleGloveboxDialog(
 @Composable
 fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     val active = state.activeVehicle
+    val context = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     var showAddRem by remember { mutableStateOf(false) }
     var showAddTemplate by remember { mutableStateOf(false) }
@@ -642,6 +643,29 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var deleteTemplate by remember { mutableStateOf<com.personal.vehicleledger.data.db.CostTemplateEntity?>(null) }
     val scope = rememberCoroutineScope()
     val today = LocalDate.now()
+
+    var notifGranted by remember {
+        mutableStateOf(
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val notifPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifGranted = granted
+        if (!granted) {
+            vm.notify("Notification permission denied — reminder alerts will not appear until enabled in Settings.")
+        }
+    }
+    fun ensureNotifPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && !notifGranted) {
+            notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -687,6 +711,24 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
 
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!notifGranted) {
+                        item(key = "notif_perm_warning") {
+                            PremiumCard(containerColor = PvlBrandColors.FuelPeachBg.copy(alpha = 0.5f)) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "Notifications are off — reminder alerts won't appear.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { ensureNotifPermission() }) { Text("Enable") }
+                                }
+                            }
+                        }
+                    }
                     item(key = "quick_presets") {
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -888,6 +930,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     val rKmDec = if (repKm.isBlank()) null else repKm.toDecimalOrNull()
                     if (repKm.isNotBlank() && (rKmDec == null || rKmDec.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@Button }
                     vm.saveReminder(active.id, title, d, odoDec?.let { du.toMetres(it) }, rm, rKmDec?.let { du.toMetres(it) }, 7, 500_000L, null)
+                    ensureNotifPermission()
                     showAddRem = false
                 }) { Text("Save") }
             },
