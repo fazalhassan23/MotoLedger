@@ -209,8 +209,9 @@ object ReportBuilder {
                     costs = data.costRecordsForAnalytics,
                     totalDistanceM = effectiveDistM,
                     periodStart = data.periodStart,
-                    periodEnd = data.periodEnd,
+                    periodEnd = data.periodEnd ?: data.generatedOn,
                     capital = data.capital,
+                    valuationDate = data.generatedOn,
                 )
                 computedTco = tco
                 fun fmtMoney(v: BigDecimal?): String =
@@ -225,8 +226,10 @@ object ReportBuilder {
                     "Operating Net Cost" to "${tco.operatingNet.plain()} ${data.currency}",
                 )
                 if (tco.depreciation != null) {
-                    summary += "Depreciation (Purchase - Resale)" to "${tco.depreciation.plain()} ${data.currency}"
-                    summary += "True Net Ownership Cost (TCO)" to "${tco.trueTcoNet.plain()} ${data.currency}"
+                    summary += "Depreciation (Purchase - Resale)" to "${tco.depreciation.setScale(2, RoundingMode.HALF_EVEN).plain()} ${data.currency}"
+                    summary += "True Net Ownership Cost (TCO)" to "${tco.trueTcoNet.setScale(2, RoundingMode.HALF_EVEN).plain()} ${data.currency}"
+                } else if (data.capital.depreciationAmount() != null && data.capital.purchaseDate == null && data.periodStart != null) {
+                    disclaimers += "Operating costs exclude depreciation for this limited period because the vehicle purchase date is not set."
                 } else {
                     disclaimers += "Operating costs exclude depreciation. Purchase and resale values are unavailable."
                 }

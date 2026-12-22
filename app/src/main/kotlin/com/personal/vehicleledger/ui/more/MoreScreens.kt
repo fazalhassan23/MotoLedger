@@ -1310,7 +1310,7 @@ internal fun buildReportDataset(
         },
         totalDistanceM = odoSpanM,
         periodStart = rangeStart,
-        periodEnd = if (rangeStart != null) today else null,
+        periodEnd = today,
         capital = TcoCapitalProfile(
             purchasePrice = active.purchasePriceDecimal?.toDecimalOrNull(),
             purchaseDate = active.purchaseDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },

@@ -156,4 +156,44 @@ class TcoEngineTest {
         assertTrue(csv.contains("Operating Cost"))
         assertTrue(csv.contains("Operating costs exclude depreciation. Purchase and resale values are unavailable."))
     }
+
+    @Test
+    fun `A2 proration across limited periods, full ownership, and missing purchase date`() {
+        val capital = TcoCapitalProfile(
+            purchasePrice = BigDecimal("300000"),
+            purchaseDate = LocalDate.of(2024, 3, 30),
+            currentResaleValue = BigDecimal("200000"),
+        )
+        val today = LocalDate.of(2026, 3, 30)
+
+        // All period returns exact full depreciation and ends today
+        val all = TcoEngine.compute("BDT", DistanceUnit.KM, emptyList(), emptyList(), 1_000_000L, null, today, capital, today)
+        assertEquals(BigDecimal("100000"), all.depreciation)
+        assertEquals(731L, all.spanDays)
+
+        // 30D, 90D, YTD, 1Y are strictly proportional
+        val d30 = TcoEngine.compute("BDT", DistanceUnit.KM, emptyList(), emptyList(), 1_000_000L, today.minusDays(29), today, capital, today)
+        val d90 = TcoEngine.compute("BDT", DistanceUnit.KM, emptyList(), emptyList(), 1_000_000L, today.minusDays(89), today, capital, today)
+        val d1y = TcoEngine.compute("BDT", DistanceUnit.KM, emptyList(), emptyList(), 1_000_000L, today.minusYears(1).plusDays(1), today, capital, today)
+        assertTrue(d30.depreciation!! < d90.depreciation!!)
+        assertTrue(d90.depreciation!! < d1y.depreciation!!)
+        assertTrue(d1y.depreciation!! < all.depreciation!!)
+
+        // Limited period with no purchase date excludes depreciation and explains why in ReportBuilder
+        val noDateCap = TcoCapitalProfile(purchasePrice = BigDecimal("300000"), purchaseDate = null, currentResaleValue = BigDecimal("200000"))
+        val limitedNoDate = TcoEngine.compute("BDT", DistanceUnit.KM, emptyList(), emptyList(), 1_000_000L, today.minusDays(29), today, noDateCap, today)
+        assertNull(limitedNoDate.depreciation)
+        assertFalse(limitedNoDate.includesDepreciation)
+
+        val dataset = ReportDataset(
+            vehicleName = "Bike", makeModelYear = null, vin = null, plate = null, insuranceRef = null,
+            currency = "BDT", distanceUnit = DistanceUnit.KM, economyUnit = EconomyUnit.KM_PER_L,
+            dateRangeLabel = "30D", generatedOn = today, fuels = emptyList(), segments = emptyList(),
+            costs = emptyList(), trips = emptyList(), fuelRecordsForAnalytics = emptyList(),
+            costRecordsForAnalytics = emptyList(), totalDistanceM = 1_000_000L,
+            periodStart = today.minusDays(29), periodEnd = today, capital = noDateCap,
+        )
+        val doc = ReportBuilder.build(ReportType.COST_OF_OWNERSHIP, dataset)
+        assertTrue(doc.disclaimers.any { it.contains("purchase date is not set", ignoreCase = true) })
+    }
 }
