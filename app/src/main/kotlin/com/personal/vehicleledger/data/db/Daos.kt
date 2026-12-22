@@ -124,6 +124,9 @@ interface FuelDao {
     @Query("DELETE FROM fuel_entry WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("UPDATE fuel_entry SET station_label = :name WHERE station_id = :stationId AND (station_label IS NULL OR station_label = '')")
+    suspend fun backfillStationLabel(stationId: String, name: String)
+
     @Query("SELECT * FROM consumption_segment WHERE vehicle_id = :vehicleId")
     fun observeSegments(vehicleId: String): Flow<List<ConsumptionSegmentEntity>>
 

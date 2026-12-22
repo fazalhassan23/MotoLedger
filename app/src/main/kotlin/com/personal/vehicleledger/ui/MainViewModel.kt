@@ -1049,6 +1049,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateLocalStation(
+        existing: StationEntity,
+        name: String,
+        brand: String?,
+        address: String?,
+        lat: Double?,
+        lon: Double?,
+    ) = viewModelScope.launch {
+        if (name.isBlank()) return@launch
+        db.stationDao().upsert(
+            existing.copy(
+                name = name.trim(),
+                brand = brand?.trim()?.ifEmpty { null },
+                address = address?.trim()?.ifEmpty { null },
+                latitude = lat,
+                longitude = lon,
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
+        notify("Station updated")
+    }
+
+    fun updateStationPrice(
+        stationId: String,
+        fuelFamily: FuelFamily,
+        unit: QuantityUnit,
+        price: BigDecimal,
+        currency: String,
+    ) = viewModelScope.launch {
+        if (price.signum() < 0) {
+            notify("Price cannot be negative")
+            return@launch
+        }
+        val now = System.currentTimeMillis()
+        db.stationDao().upsertPrice(
+            StationPriceEntity(
+                id = UUID.randomUUID().toString(),
+                stationId = stationId,
+                fuelType = fuelFamily.name,
+                priceDecimal = price.plain(),
+                currency = currency,
+                unit = unit.name,
+                source = "USER",
+                observedMs = now,
+                fetchedMs = now,
+                expiresMs = now + 24 * 3600_000L,
+            )
+        )
+        notify("Station price updated")
+    }
+
+    fun deleteStation(stationId: String) = viewModelScope.launch {
+        repo.deleteStation(stationId)
+        notify("Station deleted (past fills kept their station name)")
+    }
+
     fun updatePrefs(transform: (AppPreferences) -> AppPreferences) = viewModelScope.launch {
         container.prefs.update(transform)
     }

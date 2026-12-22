@@ -957,6 +957,14 @@ class LedgerRepository(
         }
     }
 
+    suspend fun deleteStation(stationId: String) {
+        db.withTransaction {
+            val st = stationDao.getById(stationId) ?: return@withTransaction
+            fuelDao.backfillStationLabel(stationId, st.name)
+            stationDao.deleteById(stationId)
+        }
+    }
+
     suspend fun attachMediaBytesToVehicle(
         vehicleId: String,
         bytes: ByteArray,

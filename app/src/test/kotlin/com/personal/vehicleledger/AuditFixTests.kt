@@ -463,4 +463,26 @@ class AuditFixTests {
         assertNotNull("Past posted cost must survive template deletion", kept)
         assertNull(kept!!.templateId)
     }
+
+    @Test
+    fun d3_deletingStationPreservesStationNameOnPastFills() = runBlocking {
+        val v = veh()
+        val tank = db.vehicleDao().getTanks(v).first().id
+        db.stationDao().upsert(StationEntity(id = "st1", name = "Meghna Pump", createdMs = 1, updatedMs = 1))
+        val fuelId = (repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("125"),
+                paid = BigDecimal("625"), currency = "BDT", fillKind = FillKind.FULL,
+                stationId = "st1", stationLabel = null,
+            )
+        ) as DomainResult.Ok).value
+
+        repo.deleteStation("st1")
+        assertNull(db.stationDao().getById("st1"))
+        val fill = db.fuelDao().getById(fuelId)!!
+        assertNull(fill.stationId)
+        assertEquals("Meghna Pump", fill.stationLabel)
+    }
 }

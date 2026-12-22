@@ -66,6 +66,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val currency = active?.currency ?: state.prefs.defaultCurrency
     var sortByPrice by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var editStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
+    var priceStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
+    var deleteStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
     var search by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -201,6 +204,15 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                                     )
                                 }
                             }
+                            IconButton(onClick = { priceStation = st }) {
+                                Icon(Icons.Default.AttachMoney, contentDescription = "Update price")
+                            }
+                            IconButton(onClick = { editStation = st }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit station")
+                            }
+                            IconButton(onClick = { deleteStation = st }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete station", tint = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -214,7 +226,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
         var address by remember { mutableStateOf("") }
         var latText by remember { mutableStateOf("") }
         var lonText by remember { mutableStateOf("") }
+        var fuelFamily by remember { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
         var priceText by remember { mutableStateOf("") }
+        val defaultUnit = QuantityUnit.forDimension(fuelFamily.dimension).first()
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text("Add Local Station") },
@@ -227,16 +241,112 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                         OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
                     }
-                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("Petrol price ($currency/L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FuelFamily.entries.forEach { ff ->
+                            FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
+                        }
+                    }
+                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("${fuelFamily.name} price ($currency/${defaultUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    vm.addLocalStation(name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull(), FuelFamily.PETROL, priceText.toDecimalOrNull(), currency)
+                    vm.addLocalStation(name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull(), fuelFamily, priceText.toDecimalOrNull(), currency)
                     showAddDialog = false
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } },
+        )
+    }
+
+    editStation?.let { st ->
+        var name by remember(st) { mutableStateOf(st.name) }
+        var brand by remember(st) { mutableStateOf(st.brand ?: "") }
+        var address by remember(st) { mutableStateOf(st.address ?: "") }
+        var latText by remember(st) { mutableStateOf(st.latitude?.toString() ?: "") }
+        var lonText by remember(st) { mutableStateOf(st.longitude?.toString() ?: "") }
+        AlertDialog(
+            onDismissRequest = { editStation = null },
+            title = { Text("Edit Station") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Station name") })
+                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Brand (optional)") })
+                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / City") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.updateLocalStation(st, name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull())
+                    editStation = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editStation = null }) { Text("Cancel") } },
+        )
+    }
+
+    priceStation?.let { st ->
+        var fuelFamily by remember(st) { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
+        val units = QuantityUnit.forDimension(fuelFamily.dimension)
+        var unit by remember(fuelFamily) { mutableStateOf(units.first()) }
+        var priceText by remember(st, fuelFamily) { mutableStateOf("") }
+        var dialogErr by remember(st) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { priceStation = null },
+            title = { Text("Update Price: ${st.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FuelFamily.entries.forEach { ff ->
+                            FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
+                        }
+                    }
+                    if (units.size > 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            units.forEach { u ->
+                                FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u.label) })
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it; dialogErr = null },
+                        label = { Text("Price ($currency/${unit.label})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val p = priceText.toDecimalOrNull()
+                    if (p == null || p.signum() < 0) {
+                        dialogErr = "Enter a valid non-negative price."
+                        return@Button
+                    }
+                    vm.updateStationPrice(st.id, fuelFamily, unit, p, currency)
+                    priceStation = null
+                }) { Text("Update") }
+            },
+            dismissButton = { TextButton(onClick = { priceStation = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleteStation?.let { st ->
+        com.personal.vehicleledger.ui.components.ConfirmDialog(
+            title = "Delete Station?",
+            body = "Delete '${st.name}'? Past fuel entries will keep their station name.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = {
+                vm.deleteStation(st.id)
+                deleteStation = null
+            },
+            onDismiss = { deleteStation = null },
         )
     }
 }
