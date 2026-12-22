@@ -360,4 +360,18 @@ class AuditFixTests {
         assertEquals(1, db.reminderDao().getAll().size)
         assertEquals(1, db.tripDao().getAll().size)
     }
+
+    @Test
+    fun b3_retentionPruningOnlyDeletesOlderAppCreatedBackups() {
+        val files = listOf(
+            "id1" to "motoledger-auto-2026-03-01.pvl.zip",
+            "id2" to "motoledger-auto-2026-03-02.pvl.zip",
+            "id3" to "motoledger-auto-2026-03-03.pvl.zip",
+            "id4" to "motoledger-auto-2026-03-04.pvl.zip",
+            "user_file" to "my-personal-notes.zip",
+            "other_backup" to "vehicle-ledger-manual.pvl.zip",
+        )
+        val toPrune = com.personal.vehicleledger.tracking.selectAutoBackupFilesToPrune(files, "motoledger-auto-", retainCount = 2)
+        assertEquals(listOf("id2", "id1"), toPrune)
+    }
 }

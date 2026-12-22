@@ -261,6 +261,21 @@ class CloudBackupManager internal constructor(
             }
         }
 
+    suspend fun deleteBackup(provider: String, remoteId: String): ProviderResult<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isOnline()) return@withContext ProviderResult.Err(DomainError.Offline)
+            val req = when (provider) {
+                "DRIVE" -> Request.Builder()
+                    .url("https://www.googleapis.com/drive/v3/files/$remoteId")
+                    .delete().build()
+                "DROPBOX" -> Request.Builder()
+                    .url("https://api.dropboxapi.com/2/files/delete_v2")
+                    .post("""{"path":${JsonPrimitive(remoteId)}}""".toRequestBody("application/json".toMediaType())).build()
+                else -> return@withContext ProviderResult.Err(DomainError.NotConfigured("Cloud provider"))
+            }
+            authorizedRequest(provider, req) { ProviderResult.Ok(Unit) }
+        }
+
     private fun uploadDrive(filename: String, bytes: ByteArray): ProviderResult<RemoteBackupMeta> {
         val metadata = """{"name":${JsonPrimitive(filename)},"parents":["appDataFolder"]}"""
         val body = MultipartBody.Builder()

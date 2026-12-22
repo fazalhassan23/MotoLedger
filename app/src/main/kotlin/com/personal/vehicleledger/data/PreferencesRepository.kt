@@ -56,6 +56,11 @@ data class AppPreferences(
     val autoOdoOnTrip: Boolean = false,
     val localAutoBackupEnabled: Boolean = false,
     val localAutoBackupTreeUri: String? = null,
+    val localRetentionCount: Int = 5,
+    val lastLocalAutoBackupAt: String? = null,
+    val lastLocalAutoBackupError: String? = null,
+    val lastCloudAutoBackupAt: String? = null,
+    val lastCloudAutoBackupError: String? = null,
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -87,6 +92,11 @@ class PreferencesRepository(private val context: Context) {
         val autoOdoOnTrip = booleanPreferencesKey("auto_odo_on_trip")
         val localAutoBackupEnabled = booleanPreferencesKey("local_auto_backup_enabled")
         val localAutoBackupTreeUri = stringPreferencesKey("local_auto_backup_tree_uri")
+        val localRetentionCount = intPreferencesKey("local_retention_count")
+        val lastLocalAutoBackupAt = stringPreferencesKey("last_local_auto_backup_at")
+        val lastLocalAutoBackupError = stringPreferencesKey("last_local_auto_backup_error")
+        val lastCloudAutoBackupAt = stringPreferencesKey("last_cloud_auto_backup_at")
+        val lastCloudAutoBackupError = stringPreferencesKey("last_cloud_auto_backup_error")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -126,6 +136,11 @@ class PreferencesRepository(private val context: Context) {
             autoOdoOnTrip = p[Keys.autoOdoOnTrip] ?: false,
             localAutoBackupEnabled = p[Keys.localAutoBackupEnabled] ?: false,
             localAutoBackupTreeUri = p[Keys.localAutoBackupTreeUri],
+            localRetentionCount = p[Keys.localRetentionCount] ?: 5,
+            lastLocalAutoBackupAt = p[Keys.lastLocalAutoBackupAt],
+            lastLocalAutoBackupError = p[Keys.lastLocalAutoBackupError],
+            lastCloudAutoBackupAt = p[Keys.lastCloudAutoBackupAt],
+            lastCloudAutoBackupError = p[Keys.lastCloudAutoBackupError],
         )
     }.onEach { latestSnapshot = it }
 
@@ -181,6 +196,11 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
             p[Keys.localAutoBackupEnabled] = s.localAutoBackupEnabled
             if (s.localAutoBackupTreeUri != null) p[Keys.localAutoBackupTreeUri] = s.localAutoBackupTreeUri else p.remove(Keys.localAutoBackupTreeUri)
+            p[Keys.localRetentionCount] = s.localRetentionCount.coerceAtLeast(1)
+            if (s.lastLocalAutoBackupAt != null) p[Keys.lastLocalAutoBackupAt] = s.lastLocalAutoBackupAt else p.remove(Keys.lastLocalAutoBackupAt)
+            if (s.lastLocalAutoBackupError != null) p[Keys.lastLocalAutoBackupError] = s.lastLocalAutoBackupError else p.remove(Keys.lastLocalAutoBackupError)
+            if (s.lastCloudAutoBackupAt != null) p[Keys.lastCloudAutoBackupAt] = s.lastCloudAutoBackupAt else p.remove(Keys.lastCloudAutoBackupAt)
+            if (s.lastCloudAutoBackupError != null) p[Keys.lastCloudAutoBackupError] = s.lastCloudAutoBackupError else p.remove(Keys.lastCloudAutoBackupError)
         }
         latestSnapshot = s.copy(homeLayout = HomeLayout.fromStored(s.homeLayout).id)
     }
