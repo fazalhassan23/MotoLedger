@@ -795,7 +795,22 @@ fun FuelFormScreen(
                     OutlinedTextField(value = weatherText, onValueChange = { weatherText = it }, label = { Text("Weather (manual or opt-in)") }, modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = {
                         scope.launch {
-                            val loc = vm.resolveReferenceLocation()
+                            val todayInZone = LocalDate.now(ZoneId.of(active.timezone))
+                            val savedLoc = if (existing?.latitude != null && existing.longitude != null) {
+                                com.pvl.domain.GeoPoint(existing.latitude, existing.longitude)
+                            } else null
+                            val loc = when {
+                                savedLoc != null -> savedLoc
+                                entryDateTime.toLocalDate() != todayInZone -> {
+                                    weatherText = "Historical fill has no saved location; enter weather manually."
+                                    return@launch
+                                }
+                                else -> vm.resolveReferenceLocation()
+                            }
+                            if (loc == null) {
+                                weatherText = "Location unavailable; enter weather manually."
+                                return@launch
+                            }
                             val inst = entryDateTime.atZone(ZoneId.of(active.timezone)).toInstant()
                             when (val r = vm.container.weatherProvider.fetchAt(loc, inst, state.prefs.weatherOptIn)) {
                                 is ProviderResult.Ok -> {

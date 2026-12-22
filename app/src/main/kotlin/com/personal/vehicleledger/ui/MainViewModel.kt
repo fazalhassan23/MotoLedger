@@ -703,7 +703,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         db.routeDao().observeByVehicle(vehicleId)
 
     @SuppressLint("MissingPermission")
-    suspend fun resolveReferenceLocation(): GeoPoint {
+    suspend fun resolveReferenceLocation(): GeoPoint? {
         val ctx = getApplication<Application>()
         val hasFine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -729,7 +729,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             db.stationDao().getAll().firstOrNull { it.latitude != null && it.longitude != null }
                 ?.let { GeoPoint(it.latitude!!, it.longitude!!) }
         }
-        return stationPt ?: GeoPoint(23.8103, 90.4125)
+        return stationPt
     }
 
     fun saveBluetoothBinding(

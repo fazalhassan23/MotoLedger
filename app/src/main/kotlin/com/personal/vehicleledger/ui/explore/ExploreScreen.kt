@@ -76,7 +76,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val priceCap = vm.container.stationProviders.livePriceFeedCapability(state.prefs.customPriceFeedUrl)
     val nowMs = System.currentTimeMillis()
     val favIds = remember(state.favorites) { state.favorites.map { it.stationId }.toSet() }
-    var refPoint by remember { mutableStateOf(GeoPoint(23.8103, 90.4125)) }
+    var refPoint by remember { mutableStateOf<GeoPoint?>(null) }
     LaunchedEffect(state.activeVehicle?.id, state.stations.size) {
         refPoint = vm.resolveReferenceLocation()
     }
@@ -128,9 +128,14 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                         Button(
                             onClick = {
                                 scope.launch {
-                                    refPoint = vm.resolveReferenceLocation()
+                                    val loc = vm.resolveReferenceLocation()
+                                    refPoint = loc
+                                    if (loc == null) {
+                                        vm.notify("Location unavailable. Enable location permission or save a station with coordinates.")
+                                        return@launch
+                                    }
                                     val res = vm.container.stationProviders.fetchNearbyOverpassStations(
-                                        refPoint, state.prefs.stationRadiusKm * 1000, true
+                                        loc, state.prefs.stationRadiusKm * 1000, true
                                     )
                                     when (res) {
                                         is ProviderResult.Ok -> {
@@ -374,10 +379,10 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
     }.collectAsState(initial = emptyList())
 
     var planTitle by remember { mutableStateOf("") }
-    var originLat by remember { mutableStateOf("23.8103") }
-    var originLon by remember { mutableStateOf("90.4125") }
-    var destLat by remember { mutableStateOf("22.3569") }
-    var destLon by remember { mutableStateOf("91.7832") }
+    var originLat by remember { mutableStateOf("") }
+    var originLon by remember { mutableStateOf("") }
+    var destLat by remember { mutableStateOf("") }
+    var destLon by remember { mutableStateOf("") }
     var manualKmText by remember { mutableStateOf("250") }
     var economyText by remember { mutableStateOf("12.5") }
     var priceText by remember { mutableStateOf("125") }
@@ -414,8 +419,12 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                 onClick = {
                     scope.launch {
                         val p = vm.resolveReferenceLocation()
-                        originLat = "%.5f".format(p.lat)
-                        originLon = "%.5f".format(p.lon)
+                        if (p != null) {
+                            originLat = "%.5f".format(p.lat)
+                            originLon = "%.5f".format(p.lon)
+                        } else {
+                            routeError = "Location unavailable. Enter origin coordinates manually."
+                        }
                     }
                 },
                 label = { Text("Use GPS Origin") },
@@ -512,10 +521,10 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        val oLat = originLat.toDoubleOrNull() ?: 23.8103
-                        val oLon = originLon.toDoubleOrNull() ?: 90.4125
-                        val dLat = destLat.toDoubleOrNull() ?: 22.3569
-                        val dLon = destLon.toDoubleOrNull() ?: 91.7832
+                        val oLat = originLat.toDoubleOrNull() ?: 0.0
+                        val oLon = originLon.toDoubleOrNull() ?: 0.0
+                        val dLat = destLat.toDoubleOrNull() ?: 0.0
+                        val dLon = destLon.toDoubleOrNull() ?: 0.0
                         val chosenAlt = routeAlts.firstOrNull()
                         OutlinedButton(
                             onClick = {
