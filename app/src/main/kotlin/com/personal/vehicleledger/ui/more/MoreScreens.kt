@@ -797,7 +797,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     IconSquircle(Icons.Default.Build, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, size = 32.dp, iconSize = 16.dp)
                                     Spacer(Modifier.width(10.dp))
                                     Text(r.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    StatusPill("${r.status} • ${st.severity.name}", pillBg, pillFg)
+                                    StatusPill("${com.personal.vehicleledger.ui.components.humanizeStatus(r.status)} • ${com.personal.vehicleledger.ui.components.humanizeStatus(st.severity.name)}", pillBg, pillFg)
                                 }
                                 r.dueDate?.let { Text("Due date: $it (${st.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall) }
                                 r.dueOdoM?.let { dueM ->
@@ -873,7 +873,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         }
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("${t.title} (${t.status})", fontWeight = FontWeight.Bold)
+                                Text("${t.title} (${com.personal.vehicleledger.ui.components.humanizeStatus(t.status)})", fontWeight = FontWeight.Bold)
                                 Text("$catName • ${t.direction} • $intervalLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Expected: ${formatMoney(t.amountDecimal, t.currency, state.prefs.privacyMode)} • Next: ${t.nextDate ?: t.anchorDate}", style = MaterialTheme.typography.bodySmall)
                                 Text("Forecast templates are excluded from actual spending until posted.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -17,6 +17,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+@org.robolectric.annotation.Config(application = android.app.Application::class)
 @RunWith(RobolectricTestRunner::class)
 class AuditFixTests {
     private lateinit var db: VehicleLedgerDatabase
@@ -468,7 +469,7 @@ class AuditFixTests {
     fun d3_deletingStationPreservesStationNameOnPastFills() = runBlocking {
         val v = veh()
         val tank = db.vehicleDao().getTanks(v).first().id
-        db.stationDao().upsert(StationEntity(id = "st1", name = "Meghna Pump", createdMs = 1, updatedMs = 1))
+        db.stationDao().upsert(StationEntity(id = "st1", name = "Meghna Pump"))
         val fuelId = (repo.saveFuelEntry(
             SaveFuelCommand(
                 vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",

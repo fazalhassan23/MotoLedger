@@ -51,8 +51,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | D8 | Fixed | `0e72d1d` | `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../LogsAndForms.kt` | Build + lint | `resolveReferenceLocation()` returns `null` when unknown instead of Dhaka; POI/route/weather report unavailable location; old fills without saved coords do not fetch weather using today's location |
 | D9 | Fixed | `e608ccb` | `app/.../ExploreScreen.kt` | Build + lint | Connected configured price feed to `"Refresh Prices"` button calling `fetchConfiguredPriceFeed` and persisting stations & prices |
 | D10 | Fixed | `0cbb359` | `app/.../BackupAndSettingsScreens.kt` | Build + lint | Added destructive `ConfirmDialog` before Reset Prefs explaining it turns off automatic local and cloud backups |
-| D11 | Fixed | _(pending commit)_ | `app/.../MoreScreens.kt` | Build + lint | Maintenance presets initialize to `VehiclePresetType.MOTORCYCLE` for motorcycle/scooter/bike vehicles and `CAR` otherwise, keyed on active vehicle |
-| D12 | Not done | — | — | — | Pending |
+| D11 | Fixed | `7cd3f3a` | `app/.../MoreScreens.kt` | Build + lint | Maintenance presets initialize to `VehiclePresetType.MOTORCYCLE` for motorcycle/scooter/bike vehicles and `CAR` otherwise, keyed on active vehicle |
+| D12 | Fixed | _(pending commit)_ | `app/.../CommonComponents.kt`, `app/.../LogsAndForms.kt`, `app/.../TripsScreens.kt`, `app/.../MoreScreens.kt` | Build + lint | Replaced raw enum strings (`VIRTUAL`, `RECORDING`, `SAVED`, `ACTIVE`, `UNRESOLVED`, etc.) with plain human-readable labels via `humanizeFillKind`/`humanizeStatus` |
 | E1 | Not done | — | — | — | Pending |
 | E2 | Not done | — | — | — | Pending |
 | E3 | Not done | — | — | — | Pending |

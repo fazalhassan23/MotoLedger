@@ -1065,7 +1065,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 address = address?.trim()?.ifEmpty { null },
                 latitude = lat,
                 longitude = lon,
-                updatedMs = System.currentTimeMillis(),
+                observedMs = System.currentTimeMillis(),
             )
         )
         notify("Station updated")
@@ -1088,13 +1088,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 id = UUID.randomUUID().toString(),
                 stationId = stationId,
                 fuelType = fuelFamily.name,
+                dimension = fuelFamily.dimension.name,
+                unit = unit.name,
                 priceDecimal = price.plain(),
                 currency = currency,
-                unit = unit.name,
-                source = "USER",
                 observedMs = now,
-                fetchedMs = now,
-                expiresMs = now + 24 * 3600_000L,
+                source = "USER",
+                quality = "EXACT",
+                recordedMs = now,
             )
         )
         notify("Station price updated")

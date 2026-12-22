@@ -199,7 +199,7 @@ fun LogsScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                                 StatusPill(
-                                                    text = f.fillKind + if (f.missedPrevious == 1) " • Missed" else "",
+                                                    text = com.personal.vehicleledger.ui.components.humanizeFillKind(f.fillKind) + if (f.missedPrevious == 1) " • Missed" else "",
                                                     backgroundColor = PvlBrandColors.FuelPeachBg,
                                                     textColor = PvlBrandColors.FuelPeachFg,
                                                 )
@@ -722,7 +722,8 @@ fun FuelFormScreen(
             Text("Fill Type", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(FillKind.FULL, FillKind.PARTIAL, FillKind.VIRTUAL).forEach { k ->
-                    FilterChip(selected = fillKind == k, onClick = { fillKind = k }, label = { Text(k.name) })
+                    val label = if (k == FillKind.VIRTUAL) "Gauge Level" else k.name
+                    FilterChip(selected = fillKind == k, onClick = { fillKind = k }, label = { Text(label) })
                 }
             }
 
@@ -795,7 +796,7 @@ fun FuelFormScreen(
                     OutlinedTextField(value = weatherText, onValueChange = { weatherText = it }, label = { Text("Weather (manual or opt-in)") }, modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = {
                         scope.launch {
-                            val todayInZone = LocalDate.now(ZoneId.of(active.timezone))
+                            val todayInZone = java.time.LocalDate.now(ZoneId.of(active.timezone))
                             val savedLoc = if (existing?.latitude != null && existing.longitude != null) {
                                 com.pvl.domain.GeoPoint(existing.latitude, existing.longitude)
                             } else null

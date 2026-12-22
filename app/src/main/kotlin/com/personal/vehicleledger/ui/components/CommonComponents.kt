@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalGasStation
@@ -767,4 +768,30 @@ fun DatePickerField(
             DatePicker(state = state)
         }
     }
+}
+
+fun humanizeFillKind(raw: String): String = when (raw.uppercase()) {
+    "FULL" -> "Full"
+    "PARTIAL" -> "Partial"
+    "VIRTUAL" -> "Gauge Level"
+    "UNKNOWN" -> "Unknown"
+    else -> raw.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+fun humanizeStatus(raw: String): String = when (raw.uppercase()) {
+    "RECORDING" -> "Recording"
+    "PAUSED" -> "Paused"
+    "RECOVERABLE" -> "Interrupted"
+    "SAVED" -> "Saved"
+    "REVIEW" -> "Needs Review"
+    "ACTIVE" -> "Active"
+    "COMPLETED" -> "Completed"
+    "UNRESOLVED" -> "Needs Info"
+    "DUE" -> "Due"
+    "URGENT" -> "Soon"
+    "UPCOMING" -> "Upcoming"
+    "NONE" -> "Scheduled"
+    "DRAFT" -> "Draft"
+    "ACTUAL" -> "Actual"
+    else -> raw.lowercase().replaceFirstChar { it.uppercase() }
 }
