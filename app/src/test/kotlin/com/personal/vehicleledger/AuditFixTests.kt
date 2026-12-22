@@ -374,4 +374,37 @@ class AuditFixTests {
         val toPrune = com.personal.vehicleledger.tracking.selectAutoBackupFilesToPrune(files, "motoledger-auto-", retainCount = 2)
         assertEquals(listOf("id2", "id1"), toPrune)
     }
+
+    @Test
+    fun b4_bluetoothBindingsBackedUpAndOlderBackupsWithoutThemStillRestore() = runBlocking {
+        val c = ApplicationProvider.getApplicationContext<Context>()
+        val ms = MediaStoreManager(c)
+        val eng = com.personal.vehicleledger.importexport.NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
+
+        val v = veh()
+        db.vehicleDao().upsertBluetoothBinding(
+            BluetoothBindingEntity(
+                id = "bt1", vehicleId = v, associationKey = "AA:BB:CC:DD:EE:FF",
+                label = "Yamaha BT", enabled = 1, disconnectPolicy = "STOP", graceSeconds = 120,
+            )
+        )
+
+        val out = java.io.ByteArrayOutputStream()
+        assertTrue(eng.exportToStream(out, null) is DomainResult.Ok)
+        val archiveBytes = out.toByteArray()
+
+        // Wipe and restore -> bluetooth binding is restored
+        repo.wipeAllData()
+        assertTrue(db.vehicleDao().getAllBluetoothBindings().isEmpty())
+        assertTrue(eng.restoreFromStream(java.io.ByteArrayInputStream(archiveBytes), null, saveRecoveryCopy = false) is DomainResult.Ok)
+        val restored = db.vehicleDao().getAllBluetoothBindings()
+        assertEquals(1, restored.size)
+        assertEquals("AA:BB:CC:DD:EE:FF", restored.first().associationKey)
+
+        // Older backup without data/bluetooth_bindings.jsonl still restores cleanly
+        val ok = (com.pvl.domain.backup.NativeArchiveCodec.read(java.io.ByteArrayInputStream(archiveBytes), null) as DomainResult.Ok).value
+        val legacy = ok.copy(files = ok.files - "data/bluetooth_bindings.jsonl")
+        assertTrue(eng.applyRestore(legacy) is DomainResult.Ok)
+        assertTrue(db.vehicleDao().getAllBluetoothBindings().isEmpty())
+    }
 }

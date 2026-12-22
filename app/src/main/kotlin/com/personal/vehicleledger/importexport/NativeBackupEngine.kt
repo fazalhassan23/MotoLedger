@@ -79,6 +79,7 @@ class NativeBackupEngine(
 
         val vehicles = db.vehicleDao().getAll()
         val tanks = db.vehicleDao().getAllTanks()
+        val btBindings = db.vehicleDao().getAllBluetoothBindings()
         val odoSegs = db.odometerDao().getAllSegments()
         val odoObs = db.odometerDao().getAllObservations()
         val stations = db.stationDao().getAll()
@@ -106,6 +107,7 @@ class NativeBackupEngine(
 
         files["data/vehicles.jsonl"] = encodeJsonl(vehicles)
         files["data/tanks.jsonl"] = encodeJsonl(tanks)
+        files["data/bluetooth_bindings.jsonl"] = encodeJsonl(btBindings)
         files["data/odo_segments.jsonl"] = encodeJsonl(odoSegs)
         files["data/odo_observations.jsonl"] = encodeJsonl(odoObs)
         files["data/stations.jsonl"] = encodeJsonl(stations)
@@ -245,6 +247,7 @@ class NativeBackupEngine(
         try {
             val vehicles = decodeJsonl<VehicleEntity>(contents.files["data/vehicles.jsonl"])
             val tanks = decodeJsonl<TankEntity>(contents.files["data/tanks.jsonl"])
+            val btBindings = decodeJsonl<BluetoothBindingEntity>(contents.files["data/bluetooth_bindings.jsonl"])
             val odoSegs = decodeJsonl<OdoSegmentEntity>(contents.files["data/odo_segments.jsonl"])
             val odoObs = decodeJsonl<OdoObservationEntity>(contents.files["data/odo_observations.jsonl"])
             val stations = decodeJsonl<StationEntity>(contents.files["data/stations.jsonl"])
@@ -290,6 +293,7 @@ class NativeBackupEngine(
 
                 db.vehicleDao().upsertAll(vehicles)
                 db.vehicleDao().upsertTanks(tanks)
+                btBindings.forEach { db.vehicleDao().upsertBluetoothBinding(it) }
                 db.odometerDao().upsertSegments(odoSegs)
                 db.odometerDao().upsertObservations(odoObs)
                 db.stationDao().upsertAll(stations)
