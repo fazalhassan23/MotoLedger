@@ -178,11 +178,61 @@ class NativeBackupEngine(
 
     fun inspect(input: InputStream) = NativeArchiveCodec.inspect(input)
 
-    suspend fun restoreFromStream(input: InputStream, password: String? = null): DomainResult<NativeManifest> {
+    fun inspectBytes(raw: ByteArray, password: String? = null): DomainResult<NativeManifest> {
+        return when (val readRes = NativeArchiveCodec.read(ByteArrayInputStream(raw), password?.ifEmpty { null })) {
+            is DomainResult.Ok -> DomainResult.Ok(readRes.value.manifest)
+            is DomainResult.Err -> readRes
+        }
+    }
+
+    private val recoveryBackupFile: java.io.File
+        get() = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip")
+
+    fun hasRecoveryCopy(): Boolean = recoveryBackupFile.exists() && recoveryBackupFile.length() > 0L
+
+    fun recoveryCopyTimestampMs(): Long? =
+        recoveryBackupFile.takeIf { it.exists() && it.length() > 0L }?.lastModified()
+
+    suspend fun savePreRestoreRecoveryCopy(): DomainResult<java.io.File> {
+        return try {
+            val tmp = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
+            val baos = ByteArrayOutputStream()
+            val exp = exportToStream(baos, password = null)
+            if (exp is DomainResult.Err) return exp
+            tmp.writeBytes(baos.toByteArray())
+            val dest = recoveryBackupFile
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            DomainResult.Ok(dest)
+        } catch (t: Throwable) {
+            DomainResult.Err(DomainError.Internal("Could not save pre-restore recovery copy: ${t.message ?: "io error"}"))
+        }
+    }
+
+    suspend fun restoreFromRecoveryCopy(): DomainResult<NativeManifest> {
+        val file = recoveryBackupFile
+        if (!file.exists() || file.length() == 0L) {
+            return DomainResult.Err(DomainError.Validation("recovery", "NOT_FOUND", "No pre-restore recovery copy found."))
+        }
+        val bytes = file.readBytes()
+        return restoreFromStream(ByteArrayInputStream(bytes), password = null, saveRecoveryCopy = false)
+    }
+
+    suspend fun restoreFromStream(
+        input: InputStream,
+        password: String? = null,
+        saveRecoveryCopy: Boolean = true,
+    ): DomainResult<NativeManifest> {
         val raw = input.readBytes()
         val readRes = NativeArchiveCodec.read(ByteArrayInputStream(raw), password?.ifEmpty { null })
         if (readRes is DomainResult.Err) return readRes
         val contents = (readRes as DomainResult.Ok).value
+        if (saveRecoveryCopy) {
+            savePreRestoreRecoveryCopy()
+        }
         return applyRestore(contents)
     }
 

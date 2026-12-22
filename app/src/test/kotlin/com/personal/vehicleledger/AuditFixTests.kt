@@ -321,4 +321,43 @@ class AuditFixTests {
         assertEquals("MEASURED", segs.first().quality)
         assertNull(segs.first().reason)
     }
+
+    @Test
+    fun b2_preRestoreRecoveryCopyRestoresAllTables() = runBlocking {
+        val c = ApplicationProvider.getApplicationContext<Context>()
+        val ms = MediaStoreManager(c)
+        val eng = com.personal.vehicleledger.importexport.NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
+
+        val vOrig = veh()
+        db.reminderDao().upsert(ReminderEntity(id = "r_orig", vehicleId = vOrig, title = "Chain Lube", status = "ACTIVE", createdMs = 1, updatedMs = 1))
+        db.tripDao().upsert(TripEntity(id = "tr_orig", vehicleId = vOrig, source = "GPS", status = "SAVED", startLocal = "2026-03-01T09:00:00", zone = "Asia/Dhaka", distanceM = 5_000, createdMs = 1, updatedMs = 1))
+
+        // Build a second empty-ish backup to restore over original
+        val secondOut = java.io.ByteArrayOutputStream()
+        val tempDb = VehicleLedgerDatabase.create(c, inMemory = true)
+        val tempRepo = LedgerRepository(tempDb, ms) { 1_700_000_000_000L }
+        val tempEng = com.personal.vehicleledger.importexport.NativeBackupEngine(c, tempRepo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
+        tempRepo.createVehicleWithDefaultTank("Replacement Car")
+        tempEng.exportToStream(secondOut, null)
+        tempDb.close()
+
+        // Inspect succeeds before restore
+        val insp = eng.inspectBytes(secondOut.toByteArray(), null)
+        assertTrue(insp is DomainResult.Ok)
+        assertEquals(1, (insp as DomainResult.Ok).value.counts["vehicles"])
+
+        // Restore saves recovery copy automatically, then replaces with Replacement Car
+        val restored = eng.restoreFromStream(java.io.ByteArrayInputStream(secondOut.toByteArray()), null)
+        assertTrue(restored is DomainResult.Ok)
+        assertTrue(eng.hasRecoveryCopy())
+        assertEquals(listOf("Replacement Car"), db.vehicleDao().getAll().map { it.name })
+        assertTrue(db.reminderDao().getAll().isEmpty())
+
+        // Revert via recovery copy restores Bike, reminder, and trip
+        val reverted = eng.restoreFromRecoveryCopy()
+        assertTrue(reverted is DomainResult.Ok)
+        assertEquals(listOf("Bike"), db.vehicleDao().getAll().map { it.name })
+        assertEquals(1, db.reminderDao().getAll().size)
+        assertEquals(1, db.tripDao().getAll().size)
+    }
 }

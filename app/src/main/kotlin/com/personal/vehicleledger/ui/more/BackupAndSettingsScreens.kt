@@ -290,6 +290,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<Triple<String, ByteArray, com.pvl.domain.backup.NativeManifest>?>(null) }
+    var showRecoveryConfirm by remember { mutableStateOf(false) }
+    var hasRecoveryCopy by remember { mutableStateOf(vm.container.backupEngine.hasRecoveryCopy()) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
@@ -309,11 +312,10 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 if (input == null) {
                     statusMsg = "Could not open backup file"
                 } else {
-                    input.use { stream ->
-                        when (val res = vm.container.backupEngine.restoreFromStream(stream, password.ifEmpty { null })) {
-                            is DomainResult.Ok -> statusMsg = "Restored backup from ${res.value.exportedAt} (${res.value.counts})"
-                            is DomainResult.Err -> statusMsg = res.error.describe()
-                        }
+                    val bytes = input.use { it.readBytes() }
+                    when (val insp = vm.container.backupEngine.inspectBytes(bytes, password.ifEmpty { null })) {
+                        is DomainResult.Ok -> pendingRestore = Triple("Local backup", bytes, insp.value)
+                        is DomainResult.Err -> statusMsg = insp.error.describe()
                     }
                 }
             }
@@ -339,6 +341,22 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             }
             OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }, modifier = Modifier.weight(1f)) {
                 Text("Restore .pvl.zip")
+            }
+        }
+
+        if (hasRecoveryCopy) {
+            PremiumCard {
+                Row(
+                    modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pre-Restore Recovery Copy", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("Saved automatically before your last restore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = { showRecoveryConfirm = true }) { Text("Revert") }
+                }
             }
         }
 
@@ -525,12 +543,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                                 try {
                                     when (val dl = vm.container.cloudBackup.downloadBackup(provider, rb.id)) {
                                         is ProviderResult.Ok -> {
-                                            when (val r = vm.container.backupEngine.restoreFromStream(ByteArrayInputStream(dl.value), password.ifEmpty { null })) {
-                                                is DomainResult.Ok -> {
-                                                    vm.refreshWidgets()
-                                                    statusMsg = "Restored ${rb.name} (${r.value.counts})"
-                                                }
-                                                is DomainResult.Err -> statusMsg = r.error.describe()
+                                            when (val insp = vm.container.backupEngine.inspectBytes(dl.value, password.ifEmpty { null })) {
+                                                is DomainResult.Ok -> pendingRestore = Triple(rb.name, dl.value, insp.value)
+                                                is DomainResult.Err -> statusMsg = insp.error.describe()
                                             }
                                         }
                                         is ProviderResult.Err -> statusMsg = dl.error.describe()
@@ -544,6 +559,52 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 }
             }
         }
+    }
+
+    pendingRestore?.let { (sourceLabel, bytes, manifest) ->
+        val countsText = manifest.counts.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+        ConfirmDialog(
+            title = "Replace All Data with Backup?",
+            body = "Source: $sourceLabel\nBackup date: ${manifest.exportedAt}\nRecords: $countsText\n\nRestoring replaces ALL current vehicles, logs, trips, reminders, and settings. A private recovery copy will be saved first.",
+            confirmText = "Replace Everything",
+            destructive = true,
+            onConfirm = {
+                pendingRestore = null
+                scope.launch {
+                    when (val res = vm.container.backupEngine.restoreFromStream(ByteArrayInputStream(bytes), password.ifEmpty { null })) {
+                        is DomainResult.Ok -> {
+                            hasRecoveryCopy = vm.container.backupEngine.hasRecoveryCopy()
+                            vm.refreshWidgets()
+                            statusMsg = "Restored $sourceLabel from ${res.value.exportedAt} (${res.value.counts})"
+                        }
+                        is DomainResult.Err -> statusMsg = res.error.describe()
+                    }
+                }
+            },
+            onDismiss = { pendingRestore = null },
+        )
+    }
+
+    if (showRecoveryConfirm) {
+        ConfirmDialog(
+            title = "Restore Pre-Restore Recovery Copy?",
+            body = "This will replace current data with the snapshot saved right before your last restore.",
+            confirmText = "Revert Data",
+            destructive = true,
+            onConfirm = {
+                showRecoveryConfirm = false
+                scope.launch {
+                    when (val res = vm.container.backupEngine.restoreFromRecoveryCopy()) {
+                        is DomainResult.Ok -> {
+                            vm.refreshWidgets()
+                            statusMsg = "Reverted to pre-restore snapshot (${res.value.counts})"
+                        }
+                        is DomainResult.Err -> statusMsg = res.error.describe()
+                    }
+                }
+            },
+            onDismiss = { showRecoveryConfirm = false },
+        )
     }
 }
 
