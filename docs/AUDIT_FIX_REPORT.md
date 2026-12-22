@@ -54,8 +54,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | D11 | Fixed | `7cd3f3a` | `app/.../MoreScreens.kt` | Build + lint | Maintenance presets initialize to `VehiclePresetType.MOTORCYCLE` for motorcycle/scooter/bike vehicles and `CAR` otherwise, keyed on active vehicle |
 | D12 | Fixed | `9f1f39d` | `app/.../CommonComponents.kt`, `app/.../LogsAndForms.kt`, `app/.../TripsScreens.kt`, `app/.../MoreScreens.kt` | Build + lint | Replaced raw enum strings (`VIRTUAL`, `RECORDING`, `SAVED`, `ACTIVE`, `UNRESOLVED`, etc.) with plain human-readable labels via `humanizeFillKind`/`humanizeStatus` |
 | E1 | Fixed | `a3b6141` | `app/.../MainActivity.kt` | Build + lint + phone test listed | Sets `WindowManager.LayoutParams.FLAG_SECURE` whenever `biometricLock` is enabled (and clears it when disabled) to hide content in recents and screenshots |
-| E2 | Fixed | _(pending commit)_ | `app/.../MainActivity.kt` | Build + lint + phone test listed | When no device screen lock/biometric is set, stops silently unlocking and informs the user with options to open Security Settings or explicitly disable App Lock |
-| E3 | Not done | — | — | — | Pending |
+| E2 | Fixed | `6c3297a` | `app/.../MainActivity.kt` | Build + lint + phone test listed | When no device screen lock/biometric is set, stops silently unlocking and informs the user with options to open Security Settings or explicitly disable App Lock |
+| E3 | Fixed | _(pending commit)_ | `.github/workflows/ci.yml` | Workflow YAML verified | Added PR/push CI workflow running `:core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` with `contents: read` and zero secrets |
 | E4 | Not done | — | — | — | Pending |
 
 ## Final Verification Output
