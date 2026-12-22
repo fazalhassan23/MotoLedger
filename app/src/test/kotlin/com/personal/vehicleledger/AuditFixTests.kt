@@ -421,4 +421,11 @@ class AuditFixTests {
         assertFalse(rule.isWork(LocalDateTime.of(2026, 3, 3, 6, 0)))  // Tuesday 06:00 (end exclusive)
         assertFalse(rule.isWork(LocalDateTime.of(2026, 3, 2, 3, 15))) // Monday 03:15 (Sunday shift)
     }
+
+    @Test
+    fun c7_tripRateEstimateUsesVehicleMilesUnit() {
+        val tenMilesM = DistanceUnit.MI.toMetres(BigDecimal("10"))
+        val est = com.personal.vehicleledger.ui.computeTripRateEstimate(tenMilesM, BigDecimal("0.50"), DistanceUnit.MI)
+        assertEquals(0, est.setScale(2, java.math.RoundingMode.HALF_EVEN).compareTo(BigDecimal("5.00")))
+    }
 }

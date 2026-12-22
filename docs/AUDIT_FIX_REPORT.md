@@ -37,8 +37,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | C3 | Fixed | `bdeaf2e` | `core/domain/.../Trips.kt`, `core/domain/.../DomainTests.kt` | `TripMathTest.C3 resuming after reboot in a new segment accepts smaller elapsedMs` | `TripMath.filterSample` compares `elapsedMs` only within the same segment; `resumeRecording` increments `segmentNo` |
 | C4 | Fixed | `45909dd` | `app/.../TripsScreens.kt`, `app/.../TripTrackingService.kt` | Build + lint + phone test listed | Requires precise location (`ACCESS_FINE_LOCATION`), explains why approximate-only cannot record, and warns when device location services are off |
 | C5 | Fixed | `1650634` | `app/.../TripsScreens.kt` | Build + lint | Added destructive `ConfirmDialog` before deleting a trip |
-| C6 | Fixed | _(pending commit)_ | `app/.../MainViewModel.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.c6_overnightWorkWindowAllowedAndEvaluatesAcrossMidnight` | Allows overnight windows (`startMinute != endMinute`, e.g. 22:00–06:00) and verifies midnight boundary classification |
-| C7 | Not done | — | — | — | Pending |
+| C6 | Fixed | `f45abd4` | `app/.../MainViewModel.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.c6_overnightWorkWindowAllowedAndEvaluatesAcrossMidnight` | Allows overnight windows (`startMinute != endMinute`, e.g. 22:00–06:00) and verifies midnight boundary classification |
+| C7 | Fixed | _(pending commit)_ | `app/.../MainViewModel.kt`, `app/.../TripsScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.c7_tripRateEstimateUsesVehicleMilesUnit` | Trip rate estimates use vehicle `DistanceUnit` (`PER_MI` for miles); Trip Detail displays `mph` for mile vehicles |
 | C8 | Not done | — | — | — | Pending |
 | C9 | Not done | — | — | — | Pending |
 | D1 | Not done | — | — | — | Pending |

@@ -595,6 +595,8 @@ fun TripDetailScreen(
         return
     }
     val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+    val speedFactor = if (distUnit == DistanceUnit.MI) 2.23693629 else 3.6
+    val speedUnitLabel = if (distUnit == DistanceUnit.MI) "mph" else "km/h"
     val acceptedPts = remember(points) { points.filter { it.accepted == 1 } }
     val selectedIdx = if (acceptedPts.isEmpty()) 0 else (scrubberPos * (acceptedPts.size - 1)).toInt().coerceIn(0, acceptedPts.size - 1)
     val selectedPt = acceptedPts.getOrNull(selectedIdx)
@@ -628,7 +630,7 @@ fun TripDetailScreen(
                     Text("Distance: ${trip.distanceM?.let { formatDistance(it, distUnit) } ?: "Unknown"}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         trip.activeDurationMs?.let { Text("Active duration: ${it / 60_000} min", style = MaterialTheme.typography.bodyMedium) }
-                        trip.maxSpeedMps?.let { Text("Max speed: ${"%.1f".format(it * 3.6)} km/h", style = MaterialTheme.typography.bodyMedium) }
+                        trip.maxSpeedMps?.let { Text("Max speed: ${"%.1f".format(it * speedFactor)} $speedUnitLabel", style = MaterialTheme.typography.bodyMedium) }
                     }
                     trip.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -642,7 +644,7 @@ fun TripDetailScreen(
                 selectedPt?.let { pt ->
                     Text(
                         "Sample #${pt.seq}: (${ "%.4f".format(pt.latitude) }, ${ "%.4f".format(pt.longitude) })" +
-                            (pt.speedMps?.let { " • ${"%.1f".format(it * 3.6)} km/h" } ?: "") +
+                            (pt.speedMps?.let { " • ${"%.1f".format(it * speedFactor)} $speedUnitLabel" } ?: "") +
                             (pt.altitudeM?.let { " • ${"%.0f".format(it)} m" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -661,8 +663,8 @@ fun TripDetailScreen(
                     }
                 }
 
-                val speedPts = acceptedPts.mapIndexedNotNull { i, p -> p.speedMps?.let { ChartPoint("#$i", it * 3.6) } }
-                ChartWithTableToggle("Speed Profile", "km/h", speedPts)
+                val speedPts = acceptedPts.mapIndexedNotNull { i, p -> p.speedMps?.let { ChartPoint("#$i", it * speedFactor) } }
+                ChartWithTableToggle("Speed Profile", speedUnitLabel, speedPts)
 
                 val altPts = acceptedPts.mapIndexedNotNull { i, p -> p.altitudeM?.let { ChartPoint("#$i", it) } }
                 ChartWithTableToggle("Altitude Profile", "m", altPts)

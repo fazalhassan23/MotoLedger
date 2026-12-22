@@ -549,8 +549,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notes: String?,
     ) = viewModelScope.launch {
         val v = db.vehicleDao().getById(vehicleId) ?: return@launch
+        val distUnit = runCatching { DistanceUnit.valueOf(v.distanceUnit) }.getOrDefault(DistanceUnit.KM)
         val now = System.currentTimeMillis()
-        val est = ratePerKm?.let { it.multiply(BigDecimal(distanceM).divide(BigDecimal(1000), MC), MC) }
+        val est = ratePerKm?.let { computeTripRateEstimate(distanceM, it, distUnit) }
         db.tripDao().upsert(
             TripEntity(
                 id = UUID.randomUUID().toString(),
@@ -566,7 +567,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 endLabel = endLabel?.ifBlank { null },
                 notes = notes?.ifBlank { null },
                 rateDecimal = ratePerKm?.plain(),
-                rateUnit = "PER_KM",
+                rateUnit = if (distUnit == DistanceUnit.MI) "PER_MI" else "PER_KM",
                 rateMethod = "MANUAL",
                 estimateDecimal = est?.plain(),
                 currency = v.currency,
@@ -589,8 +590,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ratePerKm: BigDecimal?,
         notes: String?,
     ) = viewModelScope.launch {
+        val v = db.vehicleDao().getById(existing.vehicleId)
+        val distUnit = v?.let { runCatching { DistanceUnit.valueOf(it.distanceUnit) }.getOrNull() } ?: DistanceUnit.KM
         val est = if (ratePerKm != null && distanceM != null) {
-            ratePerKm.multiply(BigDecimal(distanceM).divide(BigDecimal(1000), MC), MC)
+            computeTripRateEstimate(distanceM, ratePerKm, distUnit)
         } else null
         db.tripDao().upsert(
             existing.copy(
@@ -601,7 +604,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 endLabel = endLabel?.trim()?.ifEmpty { null },
                 categoryId = categoryId,
                 rateDecimal = ratePerKm?.plain(),
-                rateUnit = if (ratePerKm != null) "PER_KM" else existing.rateUnit,
+                rateUnit = if (ratePerKm != null) (if (distUnit == DistanceUnit.MI) "PER_MI" else "PER_KM") else existing.rateUnit,
                 rateMethod = if (ratePerKm != null) "MANUAL" else existing.rateMethod,
                 estimateDecimal = est?.plain(),
                 notes = notes?.trim()?.ifEmpty { null },
@@ -986,3 +989,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
 internal fun isValidWorkWindow(dayMask: Int, startMinute: Int, endMinute: Int): Boolean =
     dayMask != 0 && startMinute in 0..1439 && endMinute in 0..1439 && startMinute != endMinute
+
+internal fun computeTripRateEstimate(distanceM: Long, ratePerDistanceUnit: BigDecimal, distUnit: DistanceUnit): BigDecimal =
+    ratePerDistanceUnit.multiply(distUnit.fromMetres(distanceM), MC)
