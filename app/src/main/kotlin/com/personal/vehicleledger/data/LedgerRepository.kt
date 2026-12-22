@@ -363,7 +363,23 @@ class LedgerRepository(
                 valid = 1,
             )
         )
+        schedulePendingDistanceRemindersInTx(vehicleId, logicalM, now)
         return DomainResult.Ok(odoId)
+    }
+
+    private suspend fun schedulePendingDistanceRemindersInTx(vehicleId: String, logicalOdoM: Long, now: Long) {
+        val pending = reminderDao.getActiveReminders().filter {
+            it.vehicleId == vehicleId && it.repeatDistanceM != null && it.dueOdoM == null
+        }
+        for (r in pending) {
+            reminderDao.upsert(
+                r.copy(
+                    anchorOdoM = logicalOdoM,
+                    dueOdoM = logicalOdoM + r.repeatDistanceM!!,
+                    updatedMs = now,
+                )
+            )
+        }
     }
 
     suspend fun saveFuelEntry(cmd: SaveFuelCommand): DomainResult<String> {
@@ -943,7 +959,9 @@ class LedgerRepository(
                     note = "Approved from trip ${trip.startLabel ?: trip.startLocal}",
                 )
             )
-            tripDao.upsert(trip.copy(odoId = odoId, updatedMs = clockMillis()))
+            val now = clockMillis()
+            tripDao.upsert(trip.copy(odoId = odoId, updatedMs = now))
+            schedulePendingDistanceRemindersInTx(trip.vehicleId, newLogical, now)
             DomainResult.Ok(newLogical)
         }
     }
