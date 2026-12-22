@@ -88,8 +88,9 @@ class EndToEndInstrumentationTest {
         composeRule.onNodeWithText("+ Fuel").performClick()
         composeRule.onNodeWithText("Odometer (km)").performTextInput("1200")
         composeRule.onNodeWithText("Quantity (L)").performTextInput("10")
-        composeRule.onNodeWithText("Unit Price (BDT)").performTextInput("110")
-        composeRule.onNodeWithText("PARTIAL").performClick()
+        composeRule.onNodeWithText("Unit Price (BDT)").performTextReplacement("110")
+        clickNode("PARTIAL")
+        composeRule.onNodeWithText("PARTIAL").assertIsSelected()
         clickNode("Save Fuel Entry")
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
@@ -99,7 +100,7 @@ class EndToEndInstrumentationTest {
         composeRule.onNodeWithText("+ Fuel").performClick()
         composeRule.onNodeWithText("Odometer (km)").performTextInput("1500")
         composeRule.onNodeWithText("Quantity (L)").performTextInput("30")
-        composeRule.onNodeWithText("Unit Price (BDT)").performTextInput("120")
+        composeRule.onNodeWithText("Unit Price (BDT)").performTextReplacement("120")
         clickNode("Save Fuel Entry")
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
