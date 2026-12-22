@@ -276,6 +276,13 @@ fun LogsScreen(
                                                     backgroundColor = PvlBrandColors.ServiceStoneBg,
                                                     textColor = PvlBrandColors.ServiceStoneFg,
                                                 )
+                                                if (c.status == "DRAFT") {
+                                                    StatusPill(
+                                                        text = "DRAFT",
+                                                        backgroundColor = PvlBrandColors.FuelPeachBg,
+                                                        textColor = PvlBrandColors.FuelPeachFg,
+                                                    )
+                                                }
                                             }
                                             Text(c.title, fontWeight = FontWeight.Bold)
                                             c.notes?.let {

@@ -1224,8 +1224,11 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                     Text("Income: ${formatMoney(totals.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
                     Text("Net spend: ${formatMoney(totals.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (runningCostPerKm != null && !state.prefs.privacyMode) {
+                        val perUnit = if (distUnit == DistanceUnit.MI) {
+                            totals.net.divide(distUnit.fromMetres(totalSpanM), MC)
+                        } else runningCostPerKm
                         Text(
-                            "Running cost: ${runningCostPerKm.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/km",
+                            "Running cost (measured intervals): ${perUnit.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/${distUnit.label}",
                             style = MaterialTheme.typography.bodySmall,
                             color = PvlBrandColors.EconGreenFg,
                             fontWeight = FontWeight.SemiBold,
@@ -1437,7 +1440,8 @@ internal fun buildReportDataset(
         },
         fuelRecordsForAnalytics = filteredFuels.mapNotNull { f ->
             val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-            FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
+            val qUnit = runCatching { QuantityUnit.valueOf(f.quantityUnit) }.getOrDefault(QuantityUnit.L)
+            FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, qUnit, f.unitPriceDecimal?.toDecimalOrNull())
         },
         costRecordsForAnalytics = filteredActualCosts.mapNotNull { c ->
             val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
@@ -1451,6 +1455,20 @@ internal fun buildReportDataset(
             purchaseDate = active.purchaseDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             currentResaleValue = active.resaleValueDecimal?.toDecimalOrNull(),
         ),
+        tankSegments = state.tanks.map { t ->
+            val tEcon = runCatching { EconomyUnit.valueOf(t.economyUnit) }.getOrDefault(EconomyUnit.KM_PER_L)
+            val tSegs = filteredSegments.filter { it.tankId == t.id }.map { s ->
+                ConsumptionSegment(s.startFuelId, s.endFuelId, 0, s.distanceM, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.valueOf(s.quality), s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
+            }
+            com.pvl.domain.report.ReportTankEfficiency(
+                tankName = t.name,
+                fuelFamily = t.fuelFamily,
+                economyUnit = tEcon,
+                canonicalUnit = t.canonicalUnit,
+                segments = tSegs,
+            )
+        },
+        fuelDatesById = state.fuels.associate { it.id to it.localDatetime.take(10) },
     )
 }
 

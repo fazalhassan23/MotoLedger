@@ -67,6 +67,14 @@ data class ReportTripItem(
     val notes: String?,
 )
 
+data class ReportTankEfficiency(
+    val tankName: String,
+    val fuelFamily: String,
+    val economyUnit: EconomyUnit,
+    val canonicalUnit: String,
+    val segments: List<ConsumptionSegment>,
+)
+
 data class ReportDataset(
     val vehicleName: String,
     val makeModelYear: String?,
@@ -88,6 +96,8 @@ data class ReportDataset(
     val periodStart: LocalDate? = null,
     val periodEnd: LocalDate? = null,
     val capital: TcoCapitalProfile = TcoCapitalProfile(),
+    val tankSegments: List<ReportTankEfficiency> = emptyList(),
+    val fuelDatesById: Map<String, String> = emptyMap(),
 )
 
 data class CustomReportOptions(
@@ -132,6 +142,15 @@ data class ReportDocument(
  * actual-vs-estimated separation, explicit unavailable labels, and CSV/text renderers.
  */
 object ReportBuilder {
+    private val nonMaintenanceCategoryRegex = Regex(
+        "(?i).*(parking|toll|tax|insur|regist|permit|licen|loan|emi|financ|fine|ticket|wash).*"
+    )
+
+    internal fun isMaintenanceCost(c: ReportCostItem): Boolean {
+        if (c.direction != Direction.EXPENSE) return false
+        return !nonMaintenanceCategoryRegex.matches(c.category.trim())
+    }
+
     fun build(
         type: ReportType,
         data: ReportDataset,
@@ -173,25 +192,38 @@ object ReportBuilder {
 
         val moneyByMonth = Analytics.byCurrencyMonth(data.fuelRecordsForAnalytics, data.costRecordsForAnalytics)[data.currency].orEmpty()
         val totals = Analytics.totals(moneyByMonth)
+        val excludedCurrencyRows =
+            data.fuelRecordsForAnalytics.count { it.currency != data.currency } +
+                data.costRecordsForAnalytics.count { it.currency != data.currency }
+        if (excludedCurrencyRows > 0) {
+            disclaimers += "Excluded $excludedCurrencyRows row(s) in other currencies (only ${data.currency} rows are included in totals)."
+        }
         val weighted = ConsumptionEngine.weightedEconomy(data.segments, data.economyUnit)
         val segTotals = ConsumptionEngine.weightedTotals(data.segments)
 
         when (type) {
             ReportType.SELLER -> {
                 disclaimers += "Seller report redacts VIN, plate, coordinates, notes and purchase prices by default."
-                val summary = mutableListOf(
-                    "Weighted Economy" to (weighted?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${data.economyUnit.label}" } ?: "Unavailable"),
-                    "Fuel Fills" to data.fuels.size.toString(),
-                    "Service & Maintenance Records" to filteredCosts.size.toString(),
-                )
+                val maintenanceCosts = filteredCosts.filter(::isMaintenanceCost)
+                val summary = mutableListOf<Pair<String, String>>()
+                if (data.tankSegments.size > 1) {
+                    data.tankSegments.forEach { ts ->
+                        val tw = ConsumptionEngine.weightedEconomy(ts.segments, ts.economyUnit)
+                        summary += "Weighted Economy (${ts.tankName})" to (tw?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${ts.economyUnit.label}" } ?: "Unavailable")
+                    }
+                } else {
+                    summary += "Weighted Economy" to (weighted?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${data.economyUnit.label}" } ?: "Unavailable")
+                }
+                summary += "Fuel Fills" to data.fuels.size.toString()
+                summary += "Service & Maintenance Records" to maintenanceCosts.size.toString()
                 if (showAmounts) {
                     summary += "Actual Spend (Gross)" to "${totals.gross.plain()} ${data.currency}"
                 }
                 sections += ReportSection("Vehicle Highlights", emptyList(), emptyList(), summary)
-                if (filteredCosts.isNotEmpty()) {
+                if (maintenanceCosts.isNotEmpty()) {
                     val headers = if (showAmounts) listOf("Date", "Title", "Category", "Odometer", "Amount")
                     else listOf("Date", "Title", "Category", "Odometer")
-                    val rows = filteredCosts.map { c ->
+                    val rows = maintenanceCosts.map { c ->
                         val base = mutableListOf(c.date, c.title, c.category, c.odoDisplay ?: "Unknown")
                         if (showAmounts) base += (c.amount?.let { "${it.plain()} ${c.currency}" } ?: "Unknown")
                         base
@@ -239,8 +271,9 @@ object ReportBuilder {
                 sections += ReportSection(breakdownTitle, emptyList(), emptyList(), summary)
 
                 val unitLabel = data.distanceUnit.label
+                val distBasis = if (data.totalDistanceM != null) "odometer span" else "measured intervals"
                 val unitEcon = mutableListOf(
-                    "Distance Covered" to (tco.totalDistanceM?.let {
+                    "Distance Covered ($distBasis)" to (tco.totalDistanceM?.let {
                         "${data.distanceUnit.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain()} $unitLabel"
                     } ?: "Unavailable"),
                     "Total Cost / $unitLabel" to fmtMoney(tco.costPerDistanceUnit),
@@ -305,25 +338,46 @@ object ReportBuilder {
             }
 
             ReportType.FUEL_EFFICIENCY -> {
-                val segRows = data.segments.map { s ->
-                    val distDisp = data.distanceUnit.fromMetres(s.distanceM).setScale(1, RoundingMode.HALF_EVEN).plain()
-                    val econ = s.economy(data.economyUnit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable"
-                    val est = s.costEstimate?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable"
-                    listOf(s.startId.take(8), s.endId.take(8), "$distDisp ${data.distanceUnit.label}", s.consumed?.plain() ?: "-", econ, est, s.quality.name)
+                fun buildEfficiencySection(title: String, segs: List<ConsumptionSegment>, eUnit: EconomyUnit, cUnit: String): ReportSection {
+                    val rows = segs.map { s ->
+                        val fromLabel = data.fuelDatesById[s.startId] ?: s.startId.take(8)
+                        val toLabel = data.fuelDatesById[s.endId] ?: s.endId.take(8)
+                        val distDisp = data.distanceUnit.fromMetres(s.distanceM).setScale(1, RoundingMode.HALF_EVEN).plain()
+                        val econ = s.economy(eUnit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable"
+                        val est = s.costEstimate?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: "Unavailable"
+                        val consStr = s.consumed?.plain()?.let { if (cUnit.isNotBlank()) "$it $cUnit" else it } ?: "-"
+                        listOf(fromLabel, toLabel, "$distDisp ${data.distanceUnit.label}", consStr, econ, est, s.quality.name)
+                    }
+                    val tTotals = ConsumptionEngine.weightedTotals(segs)
+                    val tWeighted = ConsumptionEngine.weightedEconomy(segs, eUnit)
+                    return ReportSection(
+                        title,
+                        listOf("From", "To", "Distance", "Consumed", eUnit.label, "Est. Burned Cost", "Quality"),
+                        rows,
+                        summaryPairs = listOf(
+                            "Measured + Estimated Segments" to tTotals.segments.toString(),
+                            "Weighted Overall Economy" to (tWeighted?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${eUnit.label}" } ?: "Unavailable"),
+                        ),
+                    )
                 }
-                sections += ReportSection(
-                    "Consumption Intervals",
-                    listOf("From", "To", "Distance", "Consumed", data.economyUnit.label, "Est. Burned Cost", "Quality"),
-                    segRows,
-                    summaryPairs = listOf(
-                        "Measured + Estimated Segments" to segTotals.segments.toString(),
-                        "Weighted Overall Economy" to (weighted?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${data.economyUnit.label}" } ?: "Unavailable"),
-                    ),
-                )
+                if (data.tankSegments.size > 1) {
+                    data.tankSegments.forEach { ts ->
+                        sections += buildEfficiencySection(
+                            "Consumption Intervals — ${ts.tankName} (${ts.fuelFamily})",
+                            ts.segments,
+                            ts.economyUnit,
+                            ts.canonicalUnit,
+                        )
+                    }
+                } else {
+                    val cUnit = data.tankSegments.firstOrNull()?.canonicalUnit.orEmpty()
+                    sections += buildEfficiencySection("Consumption Intervals", data.segments, data.economyUnit, cUnit)
+                }
             }
 
             ReportType.MAINTENANCE_HISTORY -> {
-                val rows = filteredCosts.map { c ->
+                val maintenanceCosts = filteredCosts.filter(::isMaintenanceCost)
+                val rows = maintenanceCosts.map { c ->
                     listOf(
                         c.date,
                         c.title,
@@ -335,7 +389,7 @@ object ReportBuilder {
                     )
                 }
                 sections += ReportSection(
-                    "Maintenance & Costs",
+                    "Maintenance & Service",
                     listOf("Date", "Title", "Category", "Direction", "Odometer", "Amount", "Notes"),
                     rows,
                 )
