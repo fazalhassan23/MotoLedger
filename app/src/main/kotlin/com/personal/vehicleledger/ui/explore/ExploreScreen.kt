@@ -80,8 +80,19 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     LaunchedEffect(state.activeVehicle?.id, state.stations.size) {
         refPoint = vm.resolveReferenceLocation()
     }
-    val latestPriceByStation = remember(state.stationPrices) {
-        state.stationPrices.groupBy { it.stationId }.mapValues { (_, list) -> list.maxByOrNull { it.observedMs } }
+    val activeTank = state.tanks.firstOrNull()
+    val targetFuel = remember(activeTank) {
+        activeTank?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL
+    }
+    val targetUnit = remember(activeTank, targetFuel) {
+        activeTank?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() }
+            ?: QuantityUnit.forDimension(targetFuel.dimension).first()
+    }
+    val latestPriceByStation = remember(state.stationPrices, targetFuel) {
+        state.stationPrices.groupBy { it.stationId }.mapValues { (_, list) ->
+            list.filter { it.fuelType == targetFuel.name }.maxByOrNull { it.observedMs }
+                ?: list.maxByOrNull { it.observedMs }
+        }
     }
 
     val priceViews = remember(state.stations, latestPriceByStation, search) {
@@ -101,8 +112,8 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 )
             }
     }
-    val ranked = remember(priceViews, sortByPrice, currency, refPoint) {
-        StationRanking.rank(priceViews, refPoint, FuelFamily.PETROL, QuantityUnit.L, currency, nowMs, state.prefs.priceTtlHours * 3600_000L, sortByPrice)
+    val ranked = remember(priceViews, sortByPrice, currency, refPoint, targetFuel, targetUnit) {
+        StationRanking.rank(priceViews, refPoint, targetFuel, targetUnit, currency, nowMs, state.prefs.priceTtlHours * 3600_000L, sortByPrice)
     }
     val areaAvg = remember(ranked) { StationRanking.areaAverage(ranked) }
 
@@ -158,7 +169,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
 
         areaAvg?.let {
             StatusPill(
-                text = "Area average (fresh $currency/L): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}",
+                text = "Area average (fresh $currency/${targetUnit.label} ${targetFuel.name.lowercase()}): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}",
                 backgroundColor = PvlBrandColors.EconGreenBg,
                 textColor = PvlBrandColors.EconGreenFg,
             )

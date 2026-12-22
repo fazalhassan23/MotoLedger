@@ -43,8 +43,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | C9 | Fixed | `244f8bf` | `app/.../TripTrackingService.kt` | `LiveTripNotificationTest` + build + lint | Serialized `processLocationSample` with `Mutex`, O(1) incremental `TripMath.filterSample` and distance/moving accumulation instead of O(n²) per-point recomputation |
 | D1 | Fixed | `4893bfa` | `app/.../MainViewModel.kt`, `app/.../MoreScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d1_undoWorksOnCompletedOneOffReminder` | Added Edit & Delete (with confirm) for reminders; Undo button now shown for COMPLETED one-off reminders too |
 | D2 | Fixed | `ccc21de` | `app/.../MainViewModel.kt`, `app/.../MoreScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d2_deletingRecurringScheduleKeepsPastPostedCosts` | Added Edit, Pause/Resume, Delete (with confirm), category picker, Expense/Income toggle, and Days/Months interval for recurring costs; deleting schedule keeps past costs |
-| D3 | Fixed | _(pending commit)_ | `app/.../Daos.kt`, `app/.../LedgerRepository.kt`, `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d3_deletingStationPreservesStationNameOnPastFills` | Added Edit, Delete (with confirm + stationLabel backfill on past fills), and multi-fuel Price Update for fuel stations |
-| D4 | Not done | — | — | — | Pending |
+| D3 | Fixed | `a8f6914` | `app/.../Daos.kt`, `app/.../LedgerRepository.kt`, `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d3_deletingStationPreservesStationNameOnPastFills` | Added Edit, Delete (with confirm + stationLabel backfill on past fills), and multi-fuel Price Update for fuel stations |
+| D4 | Fixed | _(pending commit)_ | `app/.../ExploreScreen.kt` | `StationRanking` unit tests + build + lint | Cheapest station ranking & area average now use the active vehicle's tank fuel family & display unit instead of hardcoded petrol/L |
 | D5 | Not done | — | — | — | Pending |
 | D6 | Not done | — | — | — | Pending |
 | D7 | Not done | — | — | — | Pending |
