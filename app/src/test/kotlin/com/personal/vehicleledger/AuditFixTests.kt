@@ -216,4 +216,40 @@ class AuditFixTests {
         assertNull(undone.anchorOdoM)
         assertNull(db.costDao().getById(linkedCostId))
     }
+
+    @Test
+    fun a7_confirmedResetPreservesAllOptionalFields() = runBlocking {
+        val v = veh()
+        val tank = db.vehicleDao().getTanks(v).first().id
+        repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("5000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("125"),
+                paid = BigDecimal("625"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        val baseCmd = SaveFuelCommand(
+            vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 5, 9, 0), zone = "Asia/Dhaka",
+            odoRaw = BigDecimal("100"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+            quantity = BigDecimal("4"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("125"),
+            paid = BigDecimal("480"), discount = BigDecimal("20"), discountInput = BigDecimal("20"),
+            currency = "BDT", fillKind = FillKind.PARTIAL, excludedDistanceM = 12_000L,
+            beforeLevel = BigDecimal("2"), afterLevel = BigDecimal("6"),
+            stationLabel = "Padma", city = "Dhaka", notes = "Reset cluster",
+        )
+        val firstTry = repo.saveFuelEntry(baseCmd)
+        assertTrue(firstTry is DomainResult.Err)
+
+        val confirmed = repo.saveFuelEntry(baseCmd.copy(approveOdometerReset = true, resetReason = "OWNER_CONFIRMED_RESET"))
+        assertTrue(confirmed is DomainResult.Ok)
+        val saved = db.fuelDao().getById((confirmed as DomainResult.Ok).value)!!
+        assertEquals("20", saved.discountDecimal)
+        assertEquals(12_000L, saved.excludedDistanceM)
+        assertEquals("2", saved.beforeLevelDecimal)
+        assertEquals("6", saved.afterLevelDecimal)
+        assertEquals("Padma", saved.stationLabel)
+        assertEquals("Dhaka", saved.city)
+        assertEquals("Reset cluster", saved.notes)
+    }
 }

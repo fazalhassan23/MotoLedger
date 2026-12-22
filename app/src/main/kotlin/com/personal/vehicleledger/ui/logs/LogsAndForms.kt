@@ -532,6 +532,48 @@ fun FuelFormScreen(
         )
     }
 
+    fun buildFuelCommand(
+        approveReset: Boolean = false,
+        approveJump: Boolean = false,
+    ): SaveFuelCommand? {
+        val odoV = odoText.toDecimalOrNull()
+        val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull()
+        if (odoV == null || qV == null) {
+            errorMsg = "Odometer and fuel quantity are required."
+            return null
+        }
+        val exclM = excludedKmText.toDecimalOrNull()?.let { distUnit.toMetres(it) } ?: 0L
+        return SaveFuelCommand(
+            id = existing?.id,
+            vehicleId = active.id,
+            tankId = tank?.id.orEmpty(),
+            localDateTime = entryDateTime,
+            zone = active.timezone,
+            odoRaw = odoV,
+            odoUnit = distUnit,
+            fuelType = fuelFamily,
+            quantity = qV,
+            quantityUnit = qtyUnit,
+            unitPrice = priceResolution.unitPrice,
+            paid = priceResolution.paid,
+            discount = discountText.toDecimalOrNull(),
+            discountInput = discountText.toDecimalOrNull(),
+            currency = active.currency,
+            fillKind = fillKind,
+            missedPrevious = missedPrevious,
+            excludedDistanceM = exclM,
+            beforeLevel = beforePctText.toDecimalOrNull(),
+            afterLevel = afterPctText.toDecimalOrNull(),
+            stationLabel = stationText,
+            city = cityText,
+            weatherId = weatherId,
+            notes = notesText,
+            approveOdometerReset = approveReset,
+            resetReason = if (approveReset) "OWNER_CONFIRMED_RESET" else null,
+            approveLargeOdometerJump = approveJump,
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -731,40 +773,8 @@ fun FuelFormScreen(
 
             Button(
                 onClick = {
-                    val odoV = odoText.toDecimalOrNull()
-                    val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull()
-                    if (odoV == null || qV == null) {
-                        errorMsg = "Odometer and fuel quantity are required."
-                        return@Button
-                    }
-                    val exclM = excludedKmText.toDecimalOrNull()?.let { distUnit.toMetres(it) } ?: 0L
+                    val cmd = buildFuelCommand() ?: return@Button
                     scope.launch(Dispatchers.Main) {
-                        val cmd = SaveFuelCommand(
-                            id = existing?.id,
-                            vehicleId = active.id,
-                            tankId = tank?.id.orEmpty(),
-                            localDateTime = entryDateTime,
-                            zone = active.timezone,
-                            odoRaw = odoV,
-                            odoUnit = distUnit,
-                            fuelType = fuelFamily,
-                            quantity = qV,
-                            quantityUnit = qtyUnit,
-                            unitPrice = priceResolution.unitPrice,
-                            paid = priceResolution.paid,
-                            discount = discountText.toDecimalOrNull(),
-                            discountInput = discountText.toDecimalOrNull(),
-                            currency = active.currency,
-                            fillKind = fillKind,
-                            missedPrevious = missedPrevious,
-                            excludedDistanceM = exclM,
-                            beforeLevel = beforePctText.toDecimalOrNull(),
-                            afterLevel = afterPctText.toDecimalOrNull(),
-                            stationLabel = stationText,
-                            city = cityText,
-                            weatherId = weatherId,
-                            notes = notesText,
-                        )
                         val res = withContext(Dispatchers.IO) { vm.saveFuel(cmd, attachUri) }
                         when (res) {
                             is DomainResult.Ok -> { vm.notify("Fuel entry saved"); onDone() }
@@ -795,35 +805,11 @@ fun FuelFormScreen(
             body = detail,
             confirmText = "Create Reset Segment",
             onConfirm = {
-                val odoV = odoText.toDecimalOrNull() ?: return@ConfirmDialog
-                val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull() ?: return@ConfirmDialog
+                val cmd = buildFuelCommand(approveReset = true) ?: return@ConfirmDialog
                 needResetConfirm = null
                 scope.launch(Dispatchers.Main) {
-                    val res = withContext(Dispatchers.IO) {
-                        vm.saveFuel(
-                            SaveFuelCommand(
-                                id = existing?.id,
-                                vehicleId = active.id,
-                                tankId = tank?.id.orEmpty(),
-                                localDateTime = entryDateTime,
-                                zone = active.timezone,
-                                odoRaw = odoV,
-                                odoUnit = distUnit,
-                                fuelType = fuelFamily,
-                                quantity = qV,
-                                quantityUnit = qtyUnit,
-                                unitPrice = priceResolution.unitPrice,
-                                paid = priceResolution.paid,
-                                currency = active.currency,
-                                fillKind = fillKind,
-                                missedPrevious = missedPrevious,
-                                approveOdometerReset = true,
-                                resetReason = "OWNER_CONFIRMED_RESET",
-                            ),
-                            attachUri,
-                        )
-                    }
-                    if (res is DomainResult.Ok) onDone() else errorMsg = (res as DomainResult.Err).error.describe()
+                    val res = withContext(Dispatchers.IO) { vm.saveFuel(cmd, attachUri) }
+                    if (res is DomainResult.Ok) { vm.notify("Fuel entry saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
                 }
             },
             onDismiss = { needResetConfirm = null },
@@ -836,43 +822,10 @@ fun FuelFormScreen(
             body = detail,
             confirmText = "Save Reading",
             onConfirm = {
-                val odoV = odoText.toDecimalOrNull() ?: return@ConfirmDialog
-                val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull() ?: return@ConfirmDialog
-                val exclM = excludedKmText.toDecimalOrNull()?.let { distUnit.toMetres(it) } ?: 0L
+                val cmd = buildFuelCommand(approveJump = true) ?: return@ConfirmDialog
                 needJumpConfirm = null
                 scope.launch(Dispatchers.Main) {
-                    val res = withContext(Dispatchers.IO) {
-                        vm.saveFuel(
-                            SaveFuelCommand(
-                                id = existing?.id,
-                                vehicleId = active.id,
-                                tankId = tank?.id.orEmpty(),
-                                localDateTime = entryDateTime,
-                                zone = active.timezone,
-                                odoRaw = odoV,
-                                odoUnit = distUnit,
-                                fuelType = fuelFamily,
-                                quantity = qV,
-                                quantityUnit = qtyUnit,
-                                unitPrice = priceResolution.unitPrice,
-                                paid = priceResolution.paid,
-                                discount = discountText.toDecimalOrNull(),
-                                discountInput = discountText.toDecimalOrNull(),
-                                currency = active.currency,
-                                fillKind = fillKind,
-                                missedPrevious = missedPrevious,
-                                excludedDistanceM = exclM,
-                                beforeLevel = beforePctText.toDecimalOrNull(),
-                                afterLevel = afterPctText.toDecimalOrNull(),
-                                stationLabel = stationText,
-                                city = cityText,
-                                weatherId = weatherId,
-                                notes = notesText,
-                                approveLargeOdometerJump = true,
-                            ),
-                            attachUri,
-                        )
-                    }
+                    val res = withContext(Dispatchers.IO) { vm.saveFuel(cmd, attachUri) }
                     if (res is DomainResult.Ok) { vm.notify("Fuel entry saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
                 }
             },
