@@ -188,10 +188,9 @@ class NativeBackupEngine(
 
     suspend fun applyRestore(contents: NativeArchiveContents): DomainResult<NativeManifest> {
         val now = clockMillis()
-        // Create pre-restore snapshot in private staging before wiping live tables
-        val safetySnapshot = ByteArrayOutputStream().also { exportToStream(it, null) }.toByteArray()
         val journalId = UUID.randomUUID().toString()
-        val stagedNewMedia = mutableListOf<String>()
+        val tempMediaDir = java.io.File(mediaStore.stagingDir, "restore_$journalId")
+        val stagedFiles = mutableListOf<Pair<java.io.File, String>>()
 
         try {
             val vehicles = decodeJsonl<VehicleEntity>(contents.files["data/vehicles.jsonl"])
@@ -221,19 +220,18 @@ class NativeBackupEngine(
             val importIdentities = decodeJsonl<ImportIdentityEntity>(contents.files["data/import_identities.jsonl"])
             val importBindings = decodeJsonl<ImportVehicleBindingEntity>(contents.files["data/import_vehicle_bindings.jsonl"])
 
-            db.importBackupDao().upsertJournal(
-                RecoveryJournalEntity(journalId, "NATIVE_RESTORE", "STAGED", contents.manifest.exportedAt, now, now)
-            )
-
-            // Write media bytes to disk first and validate SHA-256
+            // Stage media bytes to a temporary directory first and validate SHA-256
+            tempMediaDir.mkdirs()
             for (m in media) {
                 val mBytes = contents.files["media/${m.relativePath}"] ?: continue
                 if (SafeZip.sha256(mBytes) != m.sha256) {
+                    tempMediaDir.deleteRecursively()
                     return DomainResult.Err(DomainError.CorruptArchive("Media checksum mismatch for ${m.relativePath}"))
                 }
-                val dest = mediaStore.resolveFile(m.relativePath)
-                dest.writeBytes(mBytes)
-                stagedNewMedia += m.relativePath
+                val tmpFile = java.io.File(tempMediaDir, m.relativePath)
+                tmpFile.parentFile?.mkdirs()
+                tmpFile.writeBytes(mBytes)
+                stagedFiles += tmpFile to m.relativePath
             }
 
             db.withTransaction {
@@ -272,41 +270,25 @@ class NativeBackupEngine(
                 }
             }
 
+            // DB transaction committed — now move staged media into final locations
+            for ((tmpFile, relPath) in stagedFiles) {
+                val dest = mediaStore.resolveFile(relPath)
+                dest.parentFile?.mkdirs()
+                if (dest.exists()) dest.delete()
+                if (!tmpFile.renameTo(dest)) {
+                    tmpFile.copyTo(dest, overwrite = true)
+                    tmpFile.delete()
+                }
+            }
+            tempMediaDir.deleteRecursively()
+
             contents.files["preferences.json"]?.let {
                 prefsRepo.restoreFromJson(it.toString(Charsets.UTF_8))
             }
-            db.importBackupDao().deleteJournal(journalId)
             return DomainResult.Ok(contents.manifest)
         } catch (t: Throwable) {
-            stagedNewMedia.forEach { mediaStore.deleteFileIfExists(it) }
-            // Attempt automatic rollback from safetySnapshot if transaction failed mid-way
-            runCatching {
-                val snapRead = NativeArchiveCodec.read(ByteArrayInputStream(safetySnapshot), null)
-                if (snapRead is DomainResult.Ok) {
-                    applySnapshotQuietly(snapRead.value)
-                }
-                db.importBackupDao().deleteJournal(journalId)
-            }
+            tempMediaDir.deleteRecursively()
             return DomainResult.Err(DomainError.CorruptArchive("Restore aborted cleanly: ${t.message ?: "error"}"))
-        }
-    }
-
-    private suspend fun applySnapshotQuietly(contents: NativeArchiveContents) {
-        val vehicles = decodeJsonl<VehicleEntity>(contents.files["data/vehicles.jsonl"])
-        val tanks = decodeJsonl<TankEntity>(contents.files["data/tanks.jsonl"])
-        val odoSegs = decodeJsonl<OdoSegmentEntity>(contents.files["data/odo_segments.jsonl"])
-        val odoObs = decodeJsonl<OdoObservationEntity>(contents.files["data/odo_observations.jsonl"])
-        val fuels = decodeJsonl<FuelEntryEntity>(contents.files["data/fuel_entries.jsonl"])
-        val costs = decodeJsonl<CostEntryEntity>(contents.files["data/cost_entries.jsonl"])
-        db.withTransaction {
-            db.clearAllTables()
-            VehicleLedgerDatabase.ensurePartialIndexesAndSeeds(db.openHelper.writableDatabase)
-            db.vehicleDao().upsertAll(vehicles)
-            db.vehicleDao().upsertTanks(tanks)
-            db.odometerDao().upsertSegments(odoSegs)
-            db.odometerDao().upsertObservations(odoObs)
-            db.fuelDao().upsertAll(fuels)
-            db.costDao().upsertAll(costs)
         }
     }
 }
