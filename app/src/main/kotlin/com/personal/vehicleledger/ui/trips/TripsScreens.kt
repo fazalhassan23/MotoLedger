@@ -638,8 +638,42 @@ fun TripDetailScreen(
 
             // Route polyline canvas & scrubber
             if (acceptedPts.size >= 2) {
-                Text("Route & Scrubber", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                RouteCanvas(points = acceptedPts, stops = stops, highlightIndex = selectedIdx, distUnit = distUnit)
+                var showMapConsent by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Route & Scrubber", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = {
+                        if (state.prefs.onlineMapTilesOptIn) {
+                            vm.updatePrefs { it.copy(onlineMapTilesOptIn = false) }
+                        } else {
+                            showMapConsent = true
+                        }
+                    }) {
+                        Text(if (state.prefs.onlineMapTilesOptIn) "Online Map: ON" else "Offline Trail")
+                    }
+                }
+                RouteCanvas(
+                    points = acceptedPts,
+                    stops = stops,
+                    highlightIndex = selectedIdx,
+                    distUnit = distUnit,
+                    onlineMapOptIn = state.prefs.onlineMapTilesOptIn,
+                )
+                if (showMapConsent) {
+                    ConfirmDialog(
+                        title = "Enable Online Map Tiles?",
+                        body = "Loading OpenStreetMap map tiles sends your approximate trip coordinates to OpenStreetMap tile servers. Keep off to use the 100% offline trail.",
+                        confirmText = "Enable Map Tiles",
+                        onConfirm = {
+                            showMapConsent = false
+                            vm.updatePrefs { it.copy(onlineMapTilesOptIn = true) }
+                        },
+                        onDismiss = { showMapConsent = false },
+                    )
+                }
                 Slider(value = scrubberPos, onValueChange = { scrubberPos = it })
                 selectedPt?.let { pt ->
                     Text(
@@ -752,6 +786,7 @@ private fun RouteCanvas(
     stops: List<TripStopEntity>,
     highlightIndex: Int,
     distUnit: DistanceUnit = DistanceUnit.KM,
+    onlineMapOptIn: Boolean = false,
 ) {
     var zoomFactor by remember(points) { mutableFloatStateOf(1f) }
     var panOffsetPx by remember(points) { mutableStateOf(Offset.Zero) }
@@ -787,10 +822,12 @@ private fun RouteCanvas(
                 }
             }
     ) {
-        OpenStreetMapTrailBackground(
-            points = points,
-            modifier = Modifier.matchParentSize(),
-        )
+        if (onlineMapOptIn) {
+            OpenStreetMapTrailBackground(
+                points = points,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
             val w = size.width
             val h = size.height

@@ -318,6 +318,7 @@ fun LiveTripTrackerScreen(
             }
 
             // 2. Interactive Offline Telemetry & Radar Map
+            var showMapConsent by remember { mutableStateOf(false) }
             LiveTelemetryMapCard(
                 acceptedPoints = acceptedPts,
                 stations = state.stations,
@@ -325,7 +326,27 @@ fun LiveTripTrackerScreen(
                 paused = paused,
                 lastAccuracyM = rt?.lastAccuracyM,
                 privacyMode = state.prefs.privacyMode,
+                onlineMapOptIn = state.prefs.onlineMapTilesOptIn,
+                onToggleOnlineMap = {
+                    if (state.prefs.onlineMapTilesOptIn) {
+                        vm.updatePrefs { it.copy(onlineMapTilesOptIn = false) }
+                    } else {
+                        showMapConsent = true
+                    }
+                },
             )
+            if (showMapConsent) {
+                ConfirmDialog(
+                    title = "Enable Online Map Tiles?",
+                    body = "Loading OpenStreetMap map tiles sends your approximate trip coordinates to OpenStreetMap tile servers. Keep off to use the 100% offline telemetry trail.",
+                    confirmText = "Enable Map Tiles",
+                    onConfirm = {
+                        showMapConsent = false
+                        vm.updatePrefs { it.copy(onlineMapTilesOptIn = true) }
+                    },
+                    onDismiss = { showMapConsent = false },
+                )
+            }
 
             // 3. Primary Session Controls
             if (sess == null) {
@@ -556,6 +577,8 @@ private fun LiveTelemetryMapCard(
     paused: Boolean,
     lastAccuracyM: Float?,
     privacyMode: Boolean,
+    onlineMapOptIn: Boolean = false,
+    onToggleOnlineMap: () -> Unit = {},
 ) {
     var zoomFactor by remember { mutableFloatStateOf(1f) }
     var panOffsetPx by remember { mutableStateOf(Offset.Zero) }
@@ -640,10 +663,12 @@ private fun LiveTelemetryMapCard(
                 }
             }
     ) {
-        OpenStreetMapTrailBackground(
-            points = acceptedPoints,
-            modifier = Modifier.matchParentSize(),
-        )
+        if (onlineMapOptIn) {
+            OpenStreetMapTrailBackground(
+                points = acceptedPoints,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height

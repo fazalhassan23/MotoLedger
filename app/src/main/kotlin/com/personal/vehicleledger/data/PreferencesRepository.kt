@@ -45,6 +45,7 @@ data class AppPreferences(
     val mutedVehicleIds: Set<String> = emptySet(),
     val weatherOptIn: Boolean = false,
     val stationOverpassOptIn: Boolean = false,
+    val onlineMapTilesOptIn: Boolean = false,
     val customPriceFeedUrl: String = "",
     val stationRadiusKm: Int = 15,
     val priceTtlHours: Int = 24,
@@ -81,6 +82,7 @@ class PreferencesRepository(private val context: Context) {
         val mutedVehicles = stringPreferencesKey("muted_vehicles_json")
         val weatherOptIn = booleanPreferencesKey("weather_opt_in")
         val stationOverpassOptIn = booleanPreferencesKey("station_overpass_opt_in")
+        val onlineMapTilesOptIn = booleanPreferencesKey("online_map_tiles_opt_in")
         val customPriceFeedUrl = stringPreferencesKey("custom_price_feed_url")
         val stationRadiusKm = intPreferencesKey("station_radius_km")
         val priceTtlHours = intPreferencesKey("price_ttl_hours")
@@ -125,6 +127,7 @@ class PreferencesRepository(private val context: Context) {
             mutedVehicleIds = muted,
             weatherOptIn = p[Keys.weatherOptIn] ?: false,
             stationOverpassOptIn = p[Keys.stationOverpassOptIn] ?: false,
+            onlineMapTilesOptIn = p[Keys.onlineMapTilesOptIn] ?: false,
             customPriceFeedUrl = p[Keys.customPriceFeedUrl] ?: "",
             stationRadiusKm = p[Keys.stationRadiusKm] ?: 15,
             priceTtlHours = p[Keys.priceTtlHours] ?: 24,
@@ -185,6 +188,7 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.mutedVehicles] = json.encodeToString(s.mutedVehicleIds)
             p[Keys.weatherOptIn] = s.weatherOptIn
             p[Keys.stationOverpassOptIn] = s.stationOverpassOptIn
+            p[Keys.onlineMapTilesOptIn] = s.onlineMapTilesOptIn
             p[Keys.customPriceFeedUrl] = s.customPriceFeedUrl
             p[Keys.stationRadiusKm] = s.stationRadiusKm
             p[Keys.priceTtlHours] = s.priceTtlHours

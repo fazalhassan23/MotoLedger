@@ -976,6 +976,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updatePrefs(transform: (AppPreferences) -> AppPreferences) = viewModelScope.launch {
+        container.prefs.update(transform)
+    }
+
     fun wipeAllData() = viewModelScope.launch {
         repo.wipeAllData()
         container.creds.clearAll()
