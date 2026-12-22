@@ -49,8 +49,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | D6 | Fixed | `cd51f87` | `app/.../MoreScreens.kt` | Build + lint + phone test listed | Requests `POST_NOTIFICATIONS` on Android 13+ when creating reminders and shows a warning banner/message if denied |
 | D7 | Fixed | `feb347e` | `app/.../CommonComponents.kt`, `app/.../MoreScreens.kt` | Build + lint | Added reusable `DatePickerField` with Material 3 `DatePickerDialog` and inline error state across reminder, recurring, and completion dialogs |
 | D8 | Fixed | `0e72d1d` | `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../LogsAndForms.kt` | Build + lint | `resolveReferenceLocation()` returns `null` when unknown instead of Dhaka; POI/route/weather report unavailable location; old fills without saved coords do not fetch weather using today's location |
-| D9 | Fixed | _(pending commit)_ | `app/.../ExploreScreen.kt` | Build + lint | Connected configured price feed to `"Refresh Prices"` button calling `fetchConfiguredPriceFeed` and persisting stations & prices |
-| D10 | Not done | — | — | — | Pending |
+| D9 | Fixed | `e608ccb` | `app/.../ExploreScreen.kt` | Build + lint | Connected configured price feed to `"Refresh Prices"` button calling `fetchConfiguredPriceFeed` and persisting stations & prices |
+| D10 | Fixed | _(pending commit)_ | `app/.../BackupAndSettingsScreens.kt` | Build + lint | Added destructive `ConfirmDialog` before Reset Prefs explaining it turns off automatic local and cloud backups |
 | D11 | Not done | — | — | — | Pending |
 | D12 | Not done | — | — | — | Pending |
 | E1 | Not done | — | — | — | Pending |

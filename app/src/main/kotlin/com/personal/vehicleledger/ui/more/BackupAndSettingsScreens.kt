@@ -631,6 +631,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var feedUrl by remember(prefs.customPriceFeedUrl) { mutableStateOf(prefs.customPriceFeedUrl) }
     var matrixVersion by remember { mutableIntStateOf(0) }
     var showWipeConfirm by remember { mutableStateOf(false) }
+    var showResetPrefsConfirm by remember { mutableStateOf(false) }
     var lastCrash by remember { mutableStateOf(vm.container.crashReports.readLastCrash()) }
     var showFeedbackDialog by remember { mutableStateOf(false) }
     var feedbackKind by remember { mutableStateOf(FeedbackKind.BUG) }
@@ -940,15 +941,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            vm.container.prefs.resetToDefaults()
-                            WorkScheduler.scheduleReminderCheck(context, reminderHour = 9, replaceExisting = true)
-                            vm.refreshWidgets()
-                            matrixVersion++
-                            vm.notify("Preferences reset (records preserved)")
-                        }
-                    },
+                    onClick = { showResetPrefsConfirm = true },
                     modifier = Modifier.weight(1f),
                 ) { Text("Reset Prefs") }
                 Button(
@@ -958,6 +951,26 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 ) { Text("Wipe All Data") }
             }
         }
+    }
+
+    if (showResetPrefsConfirm) {
+        ConfirmDialog(
+            title = "Reset All Preferences?",
+            body = "This resets theme, language, reminder time, and online opt-ins to defaults, and turns OFF automatic local and cloud backups. Your vehicle records will be kept.",
+            confirmText = "Reset Preferences",
+            destructive = true,
+            onConfirm = {
+                showResetPrefsConfirm = false
+                scope.launch {
+                    vm.container.prefs.resetToDefaults()
+                    WorkScheduler.scheduleReminderCheck(context, reminderHour = 9, replaceExisting = true)
+                    vm.refreshWidgets()
+                    matrixVersion++
+                    vm.notify("Preferences reset (automatic backups turned off; records preserved)")
+                }
+            },
+            onDismiss = { showResetPrefsConfirm = false },
+        )
     }
 
     if (showFeedbackDialog) {
