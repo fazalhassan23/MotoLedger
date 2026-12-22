@@ -704,7 +704,11 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Recurring (${state.templates.size})") })
             }
             if (tab == 0) {
-                var presetType by remember { mutableStateOf(VehiclePresetType.MOTORCYCLE) }
+                val defaultPresetType = when (active.kind.uppercase()) {
+                    "MOTORCYCLE", "SCOOTER", "BIKE" -> VehiclePresetType.MOTORCYCLE
+                    else -> VehiclePresetType.CAR
+                }
+                var presetType by remember(active.id, active.kind) { mutableStateOf(defaultPresetType) }
                 val existingTitles = remember(state.reminders) { state.reminders.map { it.title.trim().lowercase() }.toSet() }
                 val missingPresets = remember(presetType, existingTitles) {
                     MaintenancePresets.forType(presetType).filter { it.title.lowercase() !in existingTitles }
