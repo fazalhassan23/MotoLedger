@@ -150,6 +150,24 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                         ) { Text("Refresh POIs") }
                     }
+                    if (priceCap == ProviderCapability.READY) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    when (val res = vm.container.stationProviders.fetchConfiguredPriceFeed(state.prefs.customPriceFeedUrl)) {
+                                        is ProviderResult.Ok -> {
+                                            val pairs = res.value
+                                            vm.container.db.stationDao().upsertAll(pairs.map { it.first })
+                                            vm.container.db.stationDao().upsertPrices(pairs.map { it.second })
+                                            vm.notify("Updated ${pairs.size} prices from feed")
+                                        }
+                                        is ProviderResult.Err -> vm.notify(res.error.describe())
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("Refresh Prices") }
+                    }
                 }
             }
         }

@@ -48,8 +48,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | D5 | Fixed | `48d5197` | `app/.../LogsAndForms.kt` | Build + lint | Used `rememberSaveable` on fuel & cost form inputs to survive rotation; added `BackHandler` + unsaved changes `ConfirmDialog` on `CostFormScreen` |
 | D6 | Fixed | `cd51f87` | `app/.../MoreScreens.kt` | Build + lint + phone test listed | Requests `POST_NOTIFICATIONS` on Android 13+ when creating reminders and shows a warning banner/message if denied |
 | D7 | Fixed | `feb347e` | `app/.../CommonComponents.kt`, `app/.../MoreScreens.kt` | Build + lint | Added reusable `DatePickerField` with Material 3 `DatePickerDialog` and inline error state across reminder, recurring, and completion dialogs |
-| D8 | Fixed | _(pending commit)_ | `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../LogsAndForms.kt` | Build + lint | `resolveReferenceLocation()` returns `null` when unknown instead of Dhaka; POI/route/weather report unavailable location; old fills without saved coords do not fetch weather using today's location |
-| D9 | Not done | — | — | — | Pending |
+| D8 | Fixed | `0e72d1d` | `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../LogsAndForms.kt` | Build + lint | `resolveReferenceLocation()` returns `null` when unknown instead of Dhaka; POI/route/weather report unavailable location; old fills without saved coords do not fetch weather using today's location |
+| D9 | Fixed | _(pending commit)_ | `app/.../ExploreScreen.kt` | Build + lint | Connected configured price feed to `"Refresh Prices"` button calling `fetchConfiguredPriceFeed` and persisting stations & prices |
 | D10 | Not done | — | — | — | Pending |
 | D11 | Not done | — | — | — | Pending |
 | D12 | Not done | — | — | — | Pending |
