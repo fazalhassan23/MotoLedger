@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Changed (design review)**: Dark mode has its own badge colours; text, button and outline colours meet WCAG AA contrast. Buttons, tabs and top bars share one set of components.
+- **Changed (design review)**: Money and distances use thousands separators, dates read "19 Dec", and stored codes read as words. Exports keep plain numbers and ISO dates. The trip notification uses the same number format.
+- **Changed (design review)**: Less common Garage, Reminders and station actions moved into a "More options" menu so none run off the screen. Settings are grouped into cards. Empty Logs and Trips screens link to Garage.
+- **Fixed (design review)**: Spending bars start at zero, flat price lines are centred, and charts are labelled by date. Home "Recent entries" is sorted by date across fuel and costs, and income is marked "+".
+
 - **Fixed (#6)**: Report date presets exclude fuel intervals crossing the selected dates. The ownership view and exports show operating cost when depreciation inputs are unavailable.
 - **Fixed (#6)**: Direct Drive and Dropbox backups refresh expired access tokens on authentication failure. Dropbox restore lists follow pagination.
 - **Changed (#6)**: Android package metadata now reports version `1.1.0` with version code `2`.
