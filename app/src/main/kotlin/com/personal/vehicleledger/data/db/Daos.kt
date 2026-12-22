@@ -196,6 +196,9 @@ interface CostDao {
     @Query("SELECT * FROM cost_template")
     suspend fun getAllTemplates(): List<CostTemplateEntity>
 
+    @Query("SELECT * FROM cost_template WHERE id = :id")
+    suspend fun getTemplateById(id: String): CostTemplateEntity?
+
     @Upsert
     suspend fun upsertTemplate(template: CostTemplateEntity)
 

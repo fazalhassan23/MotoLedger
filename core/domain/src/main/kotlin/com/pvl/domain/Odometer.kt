@@ -112,6 +112,26 @@ object Recurrence {
         else -> anchor
     }
 
+    /** First occurrence strictly after [after], computed from [anchor]. Returns null if non-repeating. */
+    fun nextAfter(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, after: LocalDate): LocalDate? {
+        val m = intervalMonths?.takeIf { it > 0 }
+        val d = intervalDays?.takeIf { it > 0 }
+        if (m == null && d == null) return null
+        var n = when {
+            !after.isAfter(anchor) -> 0
+            m != null -> maxOf(0L, ChronoUnit.MONTHS.between(anchor, after) / m - 1).toInt()
+            else -> maxOf(0L, ChronoUnit.DAYS.between(anchor, after) / d!!).toInt()
+        }
+        var steps = 0
+        while (steps < 10_000) {
+            val candidate = occurrence(anchor, m, d, n)
+            if (candidate.isAfter(after)) return candidate
+            n++
+            steps++
+        }
+        return null
+    }
+
     /** Occurrences in [from, to] inclusive; bounded to [limit] to avoid unbounded catch-up. */
     fun occurrencesBetween(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, from: LocalDate, to: LocalDate, limit: Int = 120): List<LocalDate> {
         if ((intervalMonths ?: 0) <= 0 && (intervalDays ?: 0) <= 0) return if (!anchor.isBefore(from) && !anchor.isAfter(to)) listOf(anchor) else emptyList()

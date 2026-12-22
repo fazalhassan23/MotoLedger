@@ -111,16 +111,7 @@ class ReminderCheckWorker(appContext: Context, params: WorkerParameters) : Corou
 class RecurringCostWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as VehicleLedgerApp
-        val c = app.container
-        val today = LocalDate.now()
-        val templates = c.db.costDao().getAllTemplates().filter { it.status == "ACTIVE" }
-        for (t in templates) {
-            val anchor = runCatching { LocalDate.parse(t.anchorDate) }.getOrNull() ?: continue
-            val next = t.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: anchor
-            if (!next.isAfter(today)) {
-                c.repo.postTemplateOccurrence(t, next, asDraft = (t.autoPost == 0))
-            }
-        }
+        app.container.repo.postDueRecurringCosts(LocalDate.now())
         return Result.success()
     }
 }

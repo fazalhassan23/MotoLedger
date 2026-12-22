@@ -17,7 +17,7 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 
 | ID | Status | Commit | Files changed | Test that proves it | Notes |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Not done | — | — | — | Pending |
+| A1 | Fixed | _(pending commit)_ | `core/domain/.../Odometer.kt`, `app/.../Daos.kt`, `app/.../LedgerRepository.kt`, `app/.../Workers.kt`, `app/.../AuditFixTests.kt` | `AuditRegressionTest.a1_*`, `AuditFixTests.a1_stuckScheduleRecoversAndCatchesUpAndDeletedCostNotReposted` | `Recurrence.nextAfter` advances from anchor; stuck schedules recover; `postDueRecurringCosts` catches up missed occurrences; edit/delete preserve schedule progress |
 | A2 | Not done | — | — | — | Pending |
 | A3 | Not done | — | — | — | Pending |
 | A4 | Not done | — | — | — | Pending |

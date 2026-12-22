@@ -524,8 +524,8 @@ class LedgerRepository(
                     vendor = cmd.vendor?.trim()?.ifEmpty { null },
                     place = cmd.place?.trim()?.ifEmpty { null },
                     notes = cmd.notes?.ifBlank { null },
-                    templateId = cmd.templateId,
-                    occurrenceDate = cmd.occurrenceDate,
+                    templateId = cmd.templateId ?: existing?.templateId,
+                    occurrenceDate = cmd.occurrenceDate ?: existing?.occurrenceDate,
                     createdMs = existing?.createdMs ?: now,
                     updatedMs = now,
                 )
@@ -537,6 +537,20 @@ class LedgerRepository(
     suspend fun deleteCostEntry(costId: String) {
         val orphans = db.withTransaction {
             val c = costDao.getById(costId) ?: return@withTransaction emptyList()
+            val tplId = c.templateId
+            val occDateStr = c.occurrenceDate
+            if (tplId != null && occDateStr != null) {
+                val tpl = costDao.getTemplateById(tplId)
+                val occDate = runCatching { LocalDate.parse(occDateStr) }.getOrNull()
+                val anchor = tpl?.let { runCatching { LocalDate.parse(it.anchorDate) }.getOrNull() }
+                if (tpl != null && occDate != null && anchor != null) {
+                    val curNext = tpl.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    if (curNext == null || !curNext.isAfter(occDate)) {
+                        val next = Recurrence.nextAfter(anchor, tpl.intervalMonths, tpl.intervalDays, occDate)
+                        costDao.upsertTemplate(tpl.copy(nextDate = next?.toString(), updatedMs = clockMillis()))
+                    }
+                }
+            }
             importDao.markTombstoneByTargetId(costId)
             costDao.deleteById(costId)
             c.odoId?.let { odoDao.deleteObservation(it) }
@@ -550,8 +564,16 @@ class LedgerRepository(
     suspend fun postTemplateOccurrence(template: CostTemplateEntity, occurrenceDate: LocalDate, asDraft: Boolean = false): String? {
         val dateStr = occurrenceDate.toString()
         return db.withTransaction {
-            if (costDao.countTemplateOccurrence(template.id, dateStr) > 0) return@withTransaction null
             val now = clockMillis()
+            val anchor = runCatching { LocalDate.parse(template.anchorDate) }.getOrNull() ?: occurrenceDate
+            val next = Recurrence.nextAfter(anchor, template.intervalMonths, template.intervalDays, occurrenceDate)
+            if (costDao.countTemplateOccurrence(template.id, dateStr) > 0) {
+                val currentNext = template.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                if (next != null && (currentNext == null || next.isAfter(currentNext))) {
+                    costDao.upsertTemplate(template.copy(nextDate = next.toString(), updatedMs = now))
+                }
+                return@withTransaction null
+            }
             val v = vehicleDao.getById(template.vehicleId) ?: return@withTransaction null
             val id = UUID.randomUUID().toString()
             costDao.upsert(
@@ -575,10 +597,31 @@ class LedgerRepository(
                     updatedMs = now,
                 )
             )
-            val next = Recurrence.occurrence(LocalDate.parse(template.anchorDate), template.intervalMonths, template.intervalDays, 1)
-            costDao.upsertTemplate(template.copy(nextDate = next.toString(), updatedMs = now))
+            costDao.upsertTemplate(template.copy(nextDate = next?.toString(), updatedMs = now))
             id
         }
+    }
+
+    suspend fun postDueRecurringCosts(today: LocalDate, maxPerTemplate: Int = 24): Int {
+        val templates = costDao.getAllTemplates().filter { it.status == "ACTIVE" }
+        var postedCount = 0
+        for (initial in templates) {
+            val anchor = runCatching { LocalDate.parse(initial.anchorDate) }.getOrNull() ?: continue
+            var current = initial
+            var iterations = 0
+            while (iterations < maxPerTemplate) {
+                val next = current.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: anchor
+                if (next.isAfter(today)) break
+                val postedId = postTemplateOccurrence(current, next, asDraft = (current.autoPost == 0))
+                if (postedId != null) postedCount++
+                iterations++
+                val refreshed = costDao.getTemplateById(current.id) ?: break
+                val refreshedNext = refreshed.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                if (refreshedNext == null || !refreshedNext.isAfter(next)) break
+                current = refreshed
+            }
+        }
+        return postedCount
     }
 
     suspend fun completeReminder(
