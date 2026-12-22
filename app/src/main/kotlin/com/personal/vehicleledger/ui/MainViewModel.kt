@@ -414,6 +414,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notify("Reminder saved")
     }
 
+    fun updateReminder(
+        existing: ReminderEntity,
+        title: String,
+        dueDate: LocalDate?,
+        dueOdoM: Long?,
+        repeatMonths: Int?,
+        repeatDistanceM: Long?,
+        note: String?,
+    ) = viewModelScope.launch {
+        if (title.isBlank()) return@launch
+        db.reminderDao().upsert(
+            existing.copy(
+                title = title.trim(),
+                dueDate = dueDate?.toString(),
+                dueOdoM = dueOdoM,
+                repeatMonths = repeatMonths,
+                repeatDistanceM = repeatDistanceM,
+                note = note?.trim()?.ifEmpty { null },
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
+        notify("Reminder updated")
+    }
+
+    fun deleteReminder(reminderId: String) = viewModelScope.launch {
+        db.reminderDao().deleteById(reminderId)
+        notify("Reminder deleted")
+    }
+
     fun completeReminder(
         id: String,
         createCostDraft: Boolean,

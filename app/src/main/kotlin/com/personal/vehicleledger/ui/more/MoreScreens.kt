@@ -636,6 +636,8 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var logServiceReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
     var completeOnlyReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
     var undoLinkedCostReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var editReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var deleteReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
     val scope = rememberCoroutineScope()
     val today = LocalDate.now()
 
@@ -783,8 +785,8 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                                     )
                                 }
-                                if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
-                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
                                         Button(
                                             onClick = { logServiceReminder = r },
                                             shape = RoundedCornerShape(10.dp),
@@ -792,19 +794,21 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                         ) { Text("Log Service") }
                                         OutlinedButton(onClick = { completeOnlyReminder = r }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
                                         TextButton(onClick = { vm.snoozeReminder(r) }) { Text("Snooze 3d") }
-                                        if (r.occurrence > 0) {
-                                            TextButton(onClick = {
-                                                scope.launch {
-                                                    val linkedId = vm.getLastReminderLinkedCostId(r.id)
-                                                    if (linkedId != null) {
-                                                        undoLinkedCostReminder = r
-                                                    } else {
-                                                        vm.undoReminder(r.id, deleteLinkedCost = false)
-                                                    }
-                                                }
-                                            }) { Text("Undo") }
-                                        }
                                     }
+                                    if (r.occurrence > 0) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                val linkedId = vm.getLastReminderLinkedCostId(r.id)
+                                                if (linkedId != null) {
+                                                    undoLinkedCostReminder = r
+                                                } else {
+                                                    vm.undoReminder(r.id, deleteLinkedCost = false)
+                                                }
+                                            }
+                                        }) { Text("Undo") }
+                                    }
+                                    TextButton(onClick = { editReminder = r }) { Text("Edit") }
+                                    TextButton(onClick = { deleteReminder = r }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                                 }
                             }
                         }
@@ -1061,6 +1065,65 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     TextButton(onClick = { undoLinkedCostReminder = null }) { Text("Cancel") }
                 }
             },
+        )
+    }
+
+    editReminder?.let { rem ->
+        val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+        var title by remember(rem) { mutableStateOf(rem.title) }
+        var dueDateText by remember(rem) { mutableStateOf(rem.dueDate ?: "") }
+        var dueOdoText by remember(rem) { mutableStateOf(rem.dueOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: "") }
+        var repMonths by remember(rem) { mutableStateOf(rem.repeatMonths?.toString() ?: "") }
+        var repDist by remember(rem) { mutableStateOf(rem.repeatDistanceM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: "") }
+        var note by remember(rem) { mutableStateOf(rem.note ?: "") }
+        var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { editReminder = null },
+            title = { Text("Edit Reminder") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title") })
+                    OutlinedTextField(value = dueDateText, onValueChange = { dueDateText = it; dialogErr = null }, label = { Text("Due Date (YYYY-MM-DD, opt)") })
+                    OutlinedTextField(value = dueOdoText, onValueChange = { dueOdoText = it; dialogErr = null }, label = { Text("Due Odometer (${du.label}, opt)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = repMonths, onValueChange = { repMonths = it; dialogErr = null }, label = { Text("Repeat months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = repDist, onValueChange = { repDist = it; dialogErr = null }, label = { Text("Repeat ${du.label}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Notes (opt)") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                    val d = if (dueDateText.isBlank()) null else runCatching { LocalDate.parse(dueDateText.trim()) }.getOrNull()
+                    if (dueDateText.isNotBlank() && d == null) { dialogErr = "Invalid due date (YYYY-MM-DD)."; return@Button }
+                    val odoDec = if (dueOdoText.isBlank()) null else dueOdoText.toDecimalOrNull()
+                    if (dueOdoText.isNotBlank() && (odoDec == null || odoDec.signum() < 0)) { dialogErr = "Invalid due odometer."; return@Button }
+                    val rm = if (repMonths.isBlank()) null else repMonths.toDecimalOrNull()?.toInt()
+                    if (repMonths.isNotBlank() && (rm == null || rm <= 0)) { dialogErr = "Invalid repeat months."; return@Button }
+                    val rd = if (repDist.isBlank()) null else repDist.toDecimalOrNull()
+                    if (repDist.isNotBlank() && (rd == null || rd.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@Button }
+                    vm.updateReminder(rem, title, d, odoDec?.let { du.toMetres(it) }, rm, rd?.let { du.toMetres(it) }, note)
+                    editReminder = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editReminder = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleteReminder?.let { rem ->
+        ConfirmDialog(
+            title = "Delete Reminder?",
+            body = "Remove '${rem.title}'? Past service costs will be kept.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = {
+                vm.deleteReminder(rem.id)
+                deleteReminder = null
+            },
+            onDismiss = { deleteReminder = null },
         )
     }
 }

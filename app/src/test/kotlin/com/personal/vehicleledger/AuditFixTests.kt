@@ -428,4 +428,22 @@ class AuditFixTests {
         val est = com.personal.vehicleledger.ui.computeTripRateEstimate(tenMilesM, BigDecimal("0.50"), DistanceUnit.MI)
         assertEquals(0, est.setScale(2, java.math.RoundingMode.HALF_EVEN).compareTo(BigDecimal("5.00")))
     }
+
+    @Test
+    fun d1_undoWorksOnCompletedOneOffReminder() = runBlocking {
+        val v = veh()
+        db.reminderDao().upsert(
+            ReminderEntity(
+                id = "one_off", vehicleId = v, title = "Registration Renewal",
+                dueDate = "2026-04-01", status = "ACTIVE", createdMs = 1, updatedMs = 1,
+            )
+        )
+        assertTrue(repo.completeReminder("one_off", LocalDate.of(2026, 3, 25), null) is DomainResult.Ok)
+        assertEquals("COMPLETED", db.reminderDao().getById("one_off")!!.status)
+        assertTrue(repo.undoLastReminderCompletion("one_off"))
+        val undone = db.reminderDao().getById("one_off")!!
+        assertEquals("ACTIVE", undone.status)
+        assertEquals(0, undone.occurrence)
+        assertEquals("2026-04-01", undone.dueDate)
+    }
 }
