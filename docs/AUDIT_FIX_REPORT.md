@@ -39,8 +39,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | C5 | Fixed | `1650634` | `app/.../TripsScreens.kt` | Build + lint | Added destructive `ConfirmDialog` before deleting a trip |
 | C6 | Fixed | `f45abd4` | `app/.../MainViewModel.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.c6_overnightWorkWindowAllowedAndEvaluatesAcrossMidnight` | Allows overnight windows (`startMinute != endMinute`, e.g. 22:00–06:00) and verifies midnight boundary classification |
 | C7 | Fixed | `1be354c` | `app/.../MainViewModel.kt`, `app/.../TripsScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.c7_tripRateEstimateUsesVehicleMilesUnit` | Trip rate estimates use vehicle `DistanceUnit` (`PER_MI` for miles); Trip Detail displays `mph` for mile vehicles |
-| C8 | Fixed | _(pending commit)_ | `app/.../PreferencesRepository.kt`, `app/.../LiveTripTrackerScreen.kt`, `app/.../TripsScreens.kt` | Build + lint | OpenStreetMap tiles default OFF (`onlineMapTilesOptIn = false`); offline trail is default and online tiles require explicit consent dialog |
-| C9 | Not done | — | — | — | Pending |
+| C8 | Fixed | `976bb6c` | `app/.../PreferencesRepository.kt`, `app/.../MainViewModel.kt`, `app/.../LiveTripTrackerScreen.kt`, `app/.../TripsScreens.kt` | Build + lint | OpenStreetMap tiles default OFF (`onlineMapTilesOptIn = false`); offline trail is default and online tiles require explicit consent dialog |
+| C9 | Fixed | _(pending commit)_ | `app/.../TripTrackingService.kt` | `LiveTripNotificationTest` + build + lint | Serialized `processLocationSample` with `Mutex`, O(1) incremental `TripMath.filterSample` and distance/moving accumulation instead of O(n²) per-point recomputation |
 | D1 | Not done | — | — | — | Pending |
 | D2 | Not done | — | — | — | Pending |
 | D3 | Not done | — | — | — | Pending |

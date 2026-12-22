@@ -40,6 +40,7 @@ import com.pvl.domain.TripMath
 import com.pvl.domain.WorkRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -65,6 +66,9 @@ class TripTrackingService : LifecycleService() {
     private var hydratedTripId: String? = null
     private var lastNotifUpdateElapsedMs = 0L
     private var btDisconnectJob: kotlinx.coroutines.Job? = null
+    private val sampleMutex = kotlinx.coroutines.sync.Mutex()
+    private var incrementalDistanceM: Double = 0.0
+    private var incrementalMovingMs: Long = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -156,6 +160,8 @@ class TripTrackingService : LifecycleService() {
             )
             if (acceptedSamples.isNotEmpty() && runtimeState.acceptedPoints == 0) {
                 val stats = TripMath.stats(acceptedSamples)
+                incrementalDistanceM = stats.distanceM
+                incrementalMovingMs = stats.movingMs
                 runtimeState = runtimeState.copy(
                     distanceM = round(stats.distanceM).toLong(),
                     movingAvgSpeedMps = stats.movingAvgSpeedMps,
@@ -165,6 +171,9 @@ class TripTrackingService : LifecycleService() {
                     lastAccuracyM = acceptedSamples.lastOrNull()?.accuracyM,
                     acceptedPoints = acceptedSamples.size,
                 )
+            } else {
+                incrementalDistanceM = runtimeState.distanceM.toDouble()
+                incrementalMovingMs = runtimeState.movingMs
             }
             val trip = db.tripDao().getById(tripId)
             sessionContext = LiveTripNotification.loadSessionContext(
@@ -238,6 +247,8 @@ class TripTrackingService : LifecycleService() {
         }
         acceptedSamples.clear()
         seqCounter = 0
+        incrementalDistanceM = 0.0
+        incrementalMovingMs = 0L
         runtimeState = initialRuntime
         hydratedTripId = tripId
         sessionContext = LiveTripNotification.loadSessionContext(db, vehicleId, tripId, trigger, localStart)
@@ -388,6 +399,8 @@ class TripTrackingService : LifecycleService() {
         hydratedTripId = null
         acceptedSamples.clear()
         seqCounter = 0
+        incrementalDistanceM = 0.0
+        incrementalMovingMs = 0L
         runtimeState = TrackingSessionRuntimeState()
         lastNotifUpdateElapsedMs = 0L
     }
@@ -435,10 +448,10 @@ class TripTrackingService : LifecycleService() {
         }
     }
 
-    internal suspend fun processLocationSample(loc: Location) {
+    internal suspend fun processLocationSample(loc: Location) = sampleMutex.withLock {
         val db = app.container.db
-        val s = db.tripDao().getActiveSession() ?: return
-        if (s.status != "RECORDING" || s.tripId == null) return
+        val s = db.tripDao().getActiveSession() ?: return@withLock
+        if (s.status != "RECORDING" || s.tripId == null) return@withLock
         ensureHydrated(s)
 
         val elapsedMs = if (loc.elapsedRealtimeNanos > 0L) {
@@ -457,22 +470,25 @@ class TripTrackingService : LifecycleService() {
             segment = s.segmentNo,
         )
         val filterCfg = FilterConfig()
-        val decisions = TripMath.filter(acceptedSamples + sample, filterCfg)
-        val d = decisions.last()
         val prevSample = acceptedSamples.lastOrNull()
-        val instantSpeedMps: Double? = sample.speedMps?.toDouble() ?: if (
-            d.accepted &&
-            prevSample != null &&
-            prevSample.segment == sample.segment &&
-            (sample.elapsedMs - prevSample.elapsedMs) in 1L..filterCfg.gapMs
-        ) {
-            val dtSec = (sample.elapsedMs - prevSample.elapsedMs) / 1000.0
-            Geo.haversine(GeoPoint(prevSample.lat, prevSample.lon), GeoPoint(sample.lat, sample.lon)) / dtSec
-        } else {
-            null
-        }
+        val d = TripMath.filterSample(prevSample, sample, filterCfg)
+        var instantSpeedMps: Double? = sample.speedMps?.toDouble()
 
-        if (d.accepted) acceptedSamples += sample
+        if (d.accepted) {
+            if (prevSample != null && prevSample.segment == sample.segment) {
+                val dt = sample.elapsedMs - prevSample.elapsedMs
+                if (dt in 1L..filterCfg.gapMs) {
+                    val segDist = Geo.haversine(GeoPoint(prevSample.lat, prevSample.lon), GeoPoint(sample.lat, sample.lon))
+                    incrementalDistanceM += segDist
+                    val v = segDist / (dt / 1000.0)
+                    if (instantSpeedMps == null) instantSpeedMps = v
+                    if (v >= filterCfg.movingSpeedMps) {
+                        incrementalMovingMs += dt
+                    }
+                }
+            }
+            acceptedSamples += sample
+        }
         val seq = seqCounter++
         db.tripDao().insertPoints(
             listOf(
@@ -493,19 +509,17 @@ class TripTrackingService : LifecycleService() {
             )
         )
 
-        val stats = if (acceptedSamples.isNotEmpty()) TripMath.stats(acceptedSamples, filterCfg) else null
+        val movingAvg = if (incrementalMovingMs > 0L) incrementalDistanceM / (incrementalMovingMs / 1000.0) else null
         val now = System.currentTimeMillis()
         runtimeState = runtimeState.copy(
-            distanceM = stats?.let { round(it.distanceM).toLong() } ?: 0L,
+            distanceM = round(incrementalDistanceM).toLong(),
             currentSpeedMps = if (d.accepted) instantSpeedMps else runtimeState.currentSpeedMps,
-            movingAvgSpeedMps = stats?.movingAvgSpeedMps,
+            movingAvgSpeedMps = movingAvg,
             maxSpeedMps = listOfNotNull(
-                stats?.maxSpeedMps,
                 runtimeState.maxSpeedMps,
                 if (d.accepted) instantSpeedMps else null,
             ).maxOrNull(),
-            movingMs = stats?.movingMs ?: 0L,
-            stopsCount = stats?.stops?.size ?: 0,
+            movingMs = incrementalMovingMs,
             lastAccuracyM = sample.accuracyM ?: runtimeState.lastAccuracyM,
             acceptedPoints = acceptedSamples.size,
         )
