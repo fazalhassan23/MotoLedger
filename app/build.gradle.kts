@@ -83,6 +83,9 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.forkEvery = 1
+        }
     }
 
     lint {
