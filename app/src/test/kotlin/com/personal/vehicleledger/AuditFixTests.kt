@@ -407,4 +407,18 @@ class AuditFixTests {
         assertTrue(eng.applyRestore(legacy) is DomainResult.Ok)
         assertTrue(db.vehicleDao().getAllBluetoothBindings().isEmpty())
     }
+
+    @Test
+    fun c6_overnightWorkWindowAllowedAndEvaluatesAcrossMidnight() {
+        val mondayMask = WorkRule.maskOf(setOf(java.time.DayOfWeek.MONDAY))
+        assertTrue(com.personal.vehicleledger.ui.isValidWorkWindow(mondayMask, 22 * 60, 6 * 60))
+        assertFalse(com.personal.vehicleledger.ui.isValidWorkWindow(mondayMask, 9 * 60, 9 * 60))
+        assertFalse(com.personal.vehicleledger.ui.isValidWorkWindow(0, 22 * 60, 6 * 60))
+
+        val rule = WorkRule(WorkRule.daysOf(mondayMask), 22 * 60, 6 * 60)
+        assertTrue(rule.isWork(LocalDateTime.of(2026, 3, 2, 22, 30))) // Monday 22:30
+        assertTrue(rule.isWork(LocalDateTime.of(2026, 3, 3, 3, 15)))  // Tuesday 03:15 (same overnight shift)
+        assertFalse(rule.isWork(LocalDateTime.of(2026, 3, 3, 6, 0)))  // Tuesday 06:00 (end exclusive)
+        assertFalse(rule.isWork(LocalDateTime.of(2026, 3, 2, 3, 15))) // Monday 03:15 (Sunday shift)
+    }
 }

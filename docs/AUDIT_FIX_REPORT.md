@@ -36,8 +36,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | C2 | Fixed | `34b6b98` | `app/.../TripTrackingService.kt`, `app/.../BluetoothTripReceiver.kt` | Build + lint + phone test listed | Uses `binding.graceSeconds` delay before pause/stop on BT disconnect; cancels timer on `ACTION_BT_RECONNECTED` |
 | C3 | Fixed | `bdeaf2e` | `core/domain/.../Trips.kt`, `core/domain/.../DomainTests.kt` | `TripMathTest.C3 resuming after reboot in a new segment accepts smaller elapsedMs` | `TripMath.filterSample` compares `elapsedMs` only within the same segment; `resumeRecording` increments `segmentNo` |
 | C4 | Fixed | `45909dd` | `app/.../TripsScreens.kt`, `app/.../TripTrackingService.kt` | Build + lint + phone test listed | Requires precise location (`ACCESS_FINE_LOCATION`), explains why approximate-only cannot record, and warns when device location services are off |
-| C5 | Fixed | _(pending commit)_ | `app/.../TripsScreens.kt` | Build + lint | Added destructive `ConfirmDialog` before deleting a trip |
-| C6 | Not done | — | — | — | Pending |
+| C5 | Fixed | `1650634` | `app/.../TripsScreens.kt` | Build + lint | Added destructive `ConfirmDialog` before deleting a trip |
+| C6 | Fixed | _(pending commit)_ | `app/.../MainViewModel.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.c6_overnightWorkWindowAllowedAndEvaluatesAcrossMidnight` | Allows overnight windows (`startMinute != endMinute`, e.g. 22:00–06:00) and verifies midnight boundary classification |
 | C7 | Not done | — | — | — | Pending |
 | C8 | Not done | — | — | — | Pending |
 | C9 | Not done | — | — | — | Pending |

@@ -700,8 +700,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startMinute: Int,
         endMinute: Int,
     ) = viewModelScope.launch {
-        if (dayMask == 0 || endMinute <= startMinute) {
-            notify("Select at least one day and valid time window")
+        if (!isValidWorkWindow(dayMask, startMinute, endMinute)) {
+            notify("Select at least one day and a non-empty time window")
             return@launch
         }
         val zone = activeVehicleFlow.value?.timezone ?: prefsFlow.value.defaultTimezone
@@ -983,3 +983,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 }
+
+internal fun isValidWorkWindow(dayMask: Int, startMinute: Int, endMinute: Int): Boolean =
+    dayMask != 0 && startMinute in 0..1439 && endMinute in 0..1439 && startMinute != endMinute
