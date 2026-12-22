@@ -252,4 +252,35 @@ class AuditFixTests {
         assertEquals("Dhaka", saved.city)
         assertEquals("Reset cluster", saved.notes)
     }
+
+    @Test
+    fun a8_numberParserHandlesBengaliAndThousandsAndRejectsAmbiguousAndNegatives() = runBlocking {
+        assertEquals(BigDecimal("1250"), "1,250".toDecimalOrNull())
+        assertEquals(BigDecimal("125000"), "1,25,000".toDecimalOrNull())
+        assertEquals(BigDecimal("1250.50"), "১,২৫০.৫০".toDecimalOrNull())
+        assertNull("12,5".toDecimalOrNull())
+        assertNull("1,23".toDecimalOrNull())
+        assertNull("abc".toDecimalOrNull())
+
+        val v = veh()
+        val tank = db.vehicleDao().getTanks(v).first().id
+        val negPrice = repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("-10"),
+                paid = BigDecimal("500"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        assertTrue(negPrice is DomainResult.Err)
+        val negDiscount = repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("100"),
+                paid = BigDecimal("500"), discount = BigDecimal("-5"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        assertTrue(negDiscount is DomainResult.Err)
+    }
 }

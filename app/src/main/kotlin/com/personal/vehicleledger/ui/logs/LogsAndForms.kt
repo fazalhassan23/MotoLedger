@@ -537,12 +537,28 @@ fun FuelFormScreen(
         approveJump: Boolean = false,
     ): SaveFuelCommand? {
         val odoV = odoText.toDecimalOrNull()
-        val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull()
+        if (odoText.isNotBlank() && odoV == null) { errorMsg = "Invalid odometer value: '$odoText'"; return null }
+        val typedQty = if (qtyText.isBlank()) null else qtyText.toDecimalOrNull()
+        if (qtyText.isNotBlank() && typedQty == null) { errorMsg = "Invalid quantity value: '$qtyText'"; return null }
+        val typedPrice = if (unitPriceText.isBlank()) null else unitPriceText.toDecimalOrNull()
+        if (unitPriceText.isNotBlank() && typedPrice == null) { errorMsg = "Invalid unit price: '$unitPriceText'"; return null }
+        val typedPaid = if (paidText.isBlank()) null else paidText.toDecimalOrNull()
+        if (paidText.isNotBlank() && typedPaid == null) { errorMsg = "Invalid total paid: '$paidText'"; return null }
+        val typedDiscount = if (discountText.isBlank()) null else discountText.toDecimalOrNull()
+        if (discountText.isNotBlank() && typedDiscount == null) { errorMsg = "Invalid discount: '$discountText'"; return null }
+        val typedExcl = if (excludedKmText.isBlank()) null else excludedKmText.toDecimalOrNull()
+        if (excludedKmText.isNotBlank() && typedExcl == null) { errorMsg = "Invalid excluded distance: '$excludedKmText'"; return null }
+        val typedBefore = if (beforePctText.isBlank()) null else beforePctText.toDecimalOrNull()
+        if (beforePctText.isNotBlank() && typedBefore == null) { errorMsg = "Invalid before-level value: '$beforePctText'"; return null }
+        val typedAfter = if (afterPctText.isBlank()) null else afterPctText.toDecimalOrNull()
+        if (afterPctText.isNotBlank() && typedAfter == null) { errorMsg = "Invalid after-level value: '$afterPctText'"; return null }
+
+        val qV = priceResolution.quantity ?: typedQty
         if (odoV == null || qV == null) {
             errorMsg = "Odometer and fuel quantity are required."
             return null
         }
-        val exclM = excludedKmText.toDecimalOrNull()?.let { distUnit.toMetres(it) } ?: 0L
+        val exclM = typedExcl?.let { distUnit.toMetres(it) } ?: 0L
         return SaveFuelCommand(
             id = existing?.id,
             vehicleId = active.id,
@@ -556,14 +572,14 @@ fun FuelFormScreen(
             quantityUnit = qtyUnit,
             unitPrice = priceResolution.unitPrice,
             paid = priceResolution.paid,
-            discount = discountText.toDecimalOrNull(),
-            discountInput = discountText.toDecimalOrNull(),
+            discount = typedDiscount,
+            discountInput = typedDiscount,
             currency = active.currency,
             fillKind = fillKind,
             missedPrevious = missedPrevious,
             excludedDistanceM = exclM,
-            beforeLevel = beforePctText.toDecimalOrNull(),
-            afterLevel = afterPctText.toDecimalOrNull(),
+            beforeLevel = typedBefore,
+            afterLevel = typedAfter,
             stationLabel = stationText,
             city = cityText,
             weatherId = weatherId,
@@ -1046,7 +1062,9 @@ fun CostFormScreen(
 
             fun buildCostCommand(approveReset: Boolean = false, approveJump: Boolean = false): SaveCostCommand? {
                 val amt = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
-                if (amountText.isNotBlank() && amt == null) { errorMsg = "Invalid amount"; return null }
+                if (amountText.isNotBlank() && amt == null) { errorMsg = "Invalid amount: '$amountText'"; return null }
+                val odoV = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
+                if (odoText.isNotBlank() && odoV == null) { errorMsg = "Invalid odometer: '$odoText'"; return null }
                 return SaveCostCommand(
                     id = existing?.id,
                     vehicleId = active.id,
@@ -1054,7 +1072,7 @@ fun CostFormScreen(
                     title = title,
                     localDateTime = entryDateTime,
                     zone = active.timezone,
-                    odoRaw = odoText.toDecimalOrNull(),
+                    odoRaw = odoV,
                     odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
                     amount = amt,
                     currency = active.currency,

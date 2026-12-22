@@ -369,6 +369,13 @@ class LedgerRepository(
     suspend fun saveFuelEntry(cmd: SaveFuelCommand): DomainResult<String> {
         if (cmd.odoRaw.signum() < 0) return DomainResult.Err(DomainError.Validation("odometer", "NEGATIVE", "Odometer cannot be negative"))
         if (cmd.quantity.signum() <= 0) return DomainResult.Err(DomainError.Validation("quantity", "MUST_BE_POSITIVE", "Fuel quantity must be positive"))
+        if (cmd.unitPrice != null && cmd.unitPrice.signum() < 0) return DomainResult.Err(DomainError.Validation("unitPrice", "NEGATIVE", "Unit price cannot be negative"))
+        if (cmd.paid != null && cmd.paid.signum() < 0) return DomainResult.Err(DomainError.Validation("paid", "NEGATIVE", "Paid amount cannot be negative"))
+        if (cmd.gross != null && cmd.gross.signum() < 0) return DomainResult.Err(DomainError.Validation("gross", "NEGATIVE", "Gross amount cannot be negative"))
+        if (cmd.discount != null && cmd.discount.signum() < 0) return DomainResult.Err(DomainError.Validation("discount", "NEGATIVE", "Discount cannot be negative"))
+        if (cmd.discountInput != null && cmd.discountInput.signum() < 0) return DomainResult.Err(DomainError.Validation("discount", "NEGATIVE", "Discount cannot be negative"))
+        if (cmd.beforeLevel != null && cmd.beforeLevel.signum() < 0) return DomainResult.Err(DomainError.Validation("beforeLevel", "NEGATIVE", "Tank level cannot be negative"))
+        if (cmd.afterLevel != null && cmd.afterLevel.signum() < 0) return DomainResult.Err(DomainError.Validation("afterLevel", "NEGATIVE", "Tank level cannot be negative"))
         if (cmd.excludedDistanceM < 0) return DomainResult.Err(DomainError.Validation("excluded", "NEGATIVE"))
         if ((cmd.latitude == null) != (cmd.longitude == null)) return DomainResult.Err(DomainError.Validation("location", "INCOMPLETE_COORDS"))
         if (cmd.latitude != null && (cmd.latitude !in -90.0..90.0 || cmd.longitude!! !in -180.0..180.0)) {
@@ -527,6 +534,9 @@ class LedgerRepository(
 
     suspend fun saveCostEntry(cmd: SaveCostCommand): DomainResult<String> {
         if (cmd.title.isBlank()) return DomainResult.Err(DomainError.Validation("title", "REQUIRED"))
+        if (cmd.amount != null && cmd.amount.signum() < 0) {
+            return DomainResult.Err(DomainError.Validation("amount", "NEGATIVE", "Amount cannot be negative"))
+        }
         if (cmd.odoRaw != null && cmd.odoRaw.signum() < 0) {
             return DomainResult.Err(DomainError.Validation("odometer", "NEGATIVE", "Odometer cannot be negative"))
         }
