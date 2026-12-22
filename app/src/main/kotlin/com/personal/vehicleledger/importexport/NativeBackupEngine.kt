@@ -241,7 +241,8 @@ class NativeBackupEngine(
         if (readRes is DomainResult.Err) return readRes
         val contents = (readRes as DomainResult.Ok).value
         if (saveRecoveryCopy) {
-            savePreRestoreRecoveryCopy()
+            val copyRes = savePreRestoreRecoveryCopy()
+            if (copyRes is DomainResult.Err) return copyRes
         }
         return applyRestore(contents)
     }
@@ -251,6 +252,8 @@ class NativeBackupEngine(
         val journalId = UUID.randomUUID().toString()
         val tempMediaDir = java.io.File(mediaStore.stagingDir, "restore_$journalId")
         val stagedFiles = mutableListOf<Pair<java.io.File, String>>()
+        var dbCommitted = false
+        var postCommitStage = "finishing restore"
 
         try {
             val vehicles = decodeJsonl<VehicleEntity>(contents.files["data/vehicles.jsonl"])
@@ -331,8 +334,10 @@ class NativeBackupEngine(
                     repo.rebuildConsumptionSegments(v.id)
                 }
             }
+            dbCommitted = true
 
             // DB transaction committed — now move staged media into final locations
+            postCommitStage = "moving photos"
             for ((tmpFile, relPath) in stagedFiles) {
                 val dest = mediaStore.resolveFile(relPath)
                 dest.parentFile?.mkdirs()
@@ -344,13 +349,23 @@ class NativeBackupEngine(
             }
             tempMediaDir.deleteRecursively()
 
+            postCommitStage = "restoring preferences"
             contents.files["preferences.json"]?.let {
                 prefsRepo.restoreFromJson(it.toString(Charsets.UTF_8))
             }
             return DomainResult.Ok(contents.manifest)
         } catch (t: Throwable) {
             tempMediaDir.deleteRecursively()
-            return DomainResult.Err(DomainError.CorruptArchive("Restore aborted cleanly: ${t.message ?: "error"}"))
+            return if (dbCommitted) {
+                val recoveryHint = if (hasRecoveryCopy()) " A pre-restore recovery copy is available via Revert." else ""
+                DomainResult.Err(
+                    DomainError.Internal(
+                        "Database records were replaced, but $postCommitStage failed (${t.message ?: "error"}).$recoveryHint"
+                    )
+                )
+            } else {
+                DomainResult.Err(DomainError.CorruptArchive("Restore aborted cleanly: ${t.message ?: "error"}"))
+            }
         }
     }
 }
