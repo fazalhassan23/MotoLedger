@@ -69,6 +69,9 @@ class TripTrackingService : LifecycleService() {
     private val sampleMutex = kotlinx.coroutines.sync.Mutex()
     private var incrementalDistanceM: Double = 0.0
     private var incrementalMovingMs: Long = 0L
+    private var stopAnchor: GpsSample? = null
+    private var stopCountedForAnchor: Boolean = false
+    private var incrementalStopsCount: Int = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -162,6 +165,9 @@ class TripTrackingService : LifecycleService() {
                 val stats = TripMath.stats(acceptedSamples)
                 incrementalDistanceM = stats.distanceM
                 incrementalMovingMs = stats.movingMs
+                incrementalStopsCount = stats.stops.size
+                stopAnchor = acceptedSamples.lastOrNull()
+                stopCountedForAnchor = false
                 runtimeState = runtimeState.copy(
                     distanceM = round(stats.distanceM).toLong(),
                     movingAvgSpeedMps = stats.movingAvgSpeedMps,
@@ -174,6 +180,9 @@ class TripTrackingService : LifecycleService() {
             } else {
                 incrementalDistanceM = runtimeState.distanceM.toDouble()
                 incrementalMovingMs = runtimeState.movingMs
+                incrementalStopsCount = runtimeState.stopsCount
+                stopAnchor = acceptedSamples.lastOrNull()
+                stopCountedForAnchor = false
             }
             val trip = db.tripDao().getById(tripId)
             sessionContext = LiveTripNotification.loadSessionContext(
@@ -249,6 +258,9 @@ class TripTrackingService : LifecycleService() {
         seqCounter = 0
         incrementalDistanceM = 0.0
         incrementalMovingMs = 0L
+        stopAnchor = null
+        stopCountedForAnchor = false
+        incrementalStopsCount = 0
         runtimeState = initialRuntime
         hydratedTripId = tripId
         sessionContext = LiveTripNotification.loadSessionContext(db, vehicleId, tripId, trigger, localStart)
@@ -401,6 +413,9 @@ class TripTrackingService : LifecycleService() {
         seqCounter = 0
         incrementalDistanceM = 0.0
         incrementalMovingMs = 0L
+        stopAnchor = null
+        stopCountedForAnchor = false
+        incrementalStopsCount = 0
         runtimeState = TrackingSessionRuntimeState()
         lastNotifUpdateElapsedMs = 0L
     }
@@ -487,6 +502,17 @@ class TripTrackingService : LifecycleService() {
                     }
                 }
             }
+            val anchor = stopAnchor
+            if (anchor == null ||
+                sample.segment != anchor.segment ||
+                Geo.haversine(GeoPoint(anchor.lat, anchor.lon), GeoPoint(sample.lat, sample.lon)) > filterCfg.stopRadiusM
+            ) {
+                stopAnchor = sample
+                stopCountedForAnchor = false
+            } else if (!stopCountedForAnchor && (sample.elapsedMs - anchor.elapsedMs) >= filterCfg.stopMinMs) {
+                incrementalStopsCount++
+                stopCountedForAnchor = true
+            }
             acceptedSamples += sample
         }
         val seq = seqCounter++
@@ -520,6 +546,7 @@ class TripTrackingService : LifecycleService() {
                 if (d.accepted) instantSpeedMps else null,
             ).maxOrNull(),
             movingMs = incrementalMovingMs,
+            stopsCount = incrementalStopsCount,
             lastAccuracyM = sample.accuracyM ?: runtimeState.lastAccuracyM,
             acceptedPoints = acceptedSamples.size,
         )
