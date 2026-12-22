@@ -281,7 +281,8 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                             FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
                         }
                     }
-                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("${fuelFamily.name} price ($currency/${defaultUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    val fuelLabel = fuelFamily.name.lowercase().replaceFirstChar { it.uppercase() }
+                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("$fuelLabel price ($currency/${defaultUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             },
             confirmButton = {

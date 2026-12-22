@@ -688,10 +688,11 @@ fun FuelFormScreen(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
+                val priceUnitSuffix = if (qtyUnit == QuantityUnit.L) "" else "/${qtyUnit.label}"
                 OutlinedTextField(
                     value = unitPriceText,
                     onValueChange = { unitPriceText = it; unitPriceEditedByUser = true },
-                    label = { Text("Unit Price (${active.currency}/${qtyUnit.label})") },
+                    label = { Text("Unit Price (${active.currency}$priceUnitSuffix)") },
                     placeholder = priceResolution.unitPrice?.let { { Text(it.plain()) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
