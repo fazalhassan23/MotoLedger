@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -430,6 +431,16 @@ fun LogsScreen(
     }
 }
 
+private val LocalDateTimeSaver: Saver<LocalDateTime, String> = Saver(
+    save = { it.toString() },
+    restore = { runCatching { LocalDateTime.parse(it) }.getOrElse { LocalDateTime.now() } },
+)
+
+private val NullableUriSaver: Saver<Uri?, String> = Saver(
+    save = { it?.toString().orEmpty() },
+    restore = { if (it.isBlank()) null else Uri.parse(it) },
+)
+
 internal fun fuelUnitPricePrefill(
     existing: FuelEntryEntity?,
     fuels: List<FuelEntryEntity>,
@@ -459,7 +470,12 @@ fun FuelFormScreen(
     val existingOdo = remember(existing, state.odoObservations) { existing?.let { f -> state.odoObservations.firstOrNull { it.id == f.odoId } } }
     val scope = rememberCoroutineScope()
 
-    var selectedTankId by rememberSaveable(existing?.id, state.tanks.size) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
+    var selectedTankId by rememberSaveable(existing?.id) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
+    LaunchedEffect(state.tanks) {
+        if (selectedTankId.isEmpty() && state.tanks.isNotEmpty()) {
+            selectedTankId = existing?.tankId ?: state.tanks.first().id
+        }
+    }
     val selectedTankObj = remember(selectedTankId, state.tanks) { state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull() }
     val qtyUnit = selectedTankObj?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
     val initOdo = remember(existingOdo) { existingOdo?.rawDecimal ?: "" }
@@ -486,14 +502,14 @@ fun FuelFormScreen(
             ?: LocalDateTime.now(ZoneId.of(active.timezone))
     }
 
-    var fuelFamily by remember(existing, selectedTankObj) {
+    var fuelFamily by rememberSaveable(existing?.id, selectedTankId) {
         mutableStateOf(
             existing?.let { runCatching { FuelFamily.valueOf(it.fuelType) }.getOrNull() }
                 ?: selectedTankObj?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() }
                 ?: FuelFamily.PETROL
         )
     }
-    var showMoreDetails by remember(existing) {
+    var showMoreDetails by rememberSaveable(existing?.id) {
         mutableStateOf(
             existing != null && (
                 !existing.discountInputDecimal.isNullOrBlank() ||
@@ -504,14 +520,14 @@ fun FuelFormScreen(
                 )
         )
     }
-    var entryDateTime by remember(initDateTime) { mutableStateOf(initDateTime) }
+    var entryDateTime by rememberSaveable(existing?.id, stateSaver = LocalDateTimeSaver) { mutableStateOf(initDateTime) }
     var odoText by rememberSaveable(initOdo) { mutableStateOf(initOdo) }
     var qtyText by rememberSaveable(initQty) { mutableStateOf(initQty) }
     var unitPriceText by rememberSaveable(initUnitPrice) { mutableStateOf(initUnitPrice) }
     var unitPriceEditedByUser by rememberSaveable(existing?.id, selectedTankId) { mutableStateOf(existing != null) }
     var paidText by rememberSaveable(initPaid) { mutableStateOf(initPaid) }
     var discountText by rememberSaveable(initDiscount) { mutableStateOf(initDiscount) }
-    var fillKind by remember(initFillKind) { mutableStateOf(initFillKind) }
+    var fillKind by rememberSaveable(initFillKind) { mutableStateOf(initFillKind) }
     var missedPrevious by rememberSaveable(initMissed) { mutableStateOf(initMissed) }
     var excludedKmText by rememberSaveable(initExcl) { mutableStateOf(initExcl) }
     var beforePctText by rememberSaveable(initBefore) { mutableStateOf(initBefore) }
@@ -519,14 +535,14 @@ fun FuelFormScreen(
     var stationText by rememberSaveable(initStation) { mutableStateOf(initStation) }
     var cityText by rememberSaveable(initCity) { mutableStateOf(initCity) }
     var notesText by rememberSaveable(initNotes) { mutableStateOf(initNotes) }
-    var weatherText by remember { mutableStateOf("") }
-    var weatherId by remember(existing) { mutableStateOf(existing?.weatherId) }
-    var attachUri by remember { mutableStateOf<Uri?>(null) }
+    var weatherText by rememberSaveable { mutableStateOf("") }
+    var weatherId by rememberSaveable(existing?.id) { mutableStateOf(existing?.weatherId) }
+    var attachUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
     var ocrResult by remember { mutableStateOf<OcrScanResult?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var needResetConfirm by remember { mutableStateOf<String?>(null) }
-    var needJumpConfirm by remember { mutableStateOf<String?>(null) }
-    var showDiscardDialog by remember { mutableStateOf(false) }
+    var errorMsg by rememberSaveable { mutableStateOf<String?>(null) }
+    var needResetConfirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var needJumpConfirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
     var cameraScanMode by remember { mutableStateOf<ScanMode?>(null) }
 
     val hasEdits = if (existing == null) {
@@ -992,19 +1008,19 @@ fun CostFormScreen(
 
     var title by rememberSaveable(initTitle) { mutableStateOf(initTitle) }
     var categoryId by rememberSaveable(initCategoryId) { mutableStateOf(initCategoryId) }
-    var direction by remember(initDirection) { mutableStateOf(initDirection) }
+    var direction by rememberSaveable(initDirection) { mutableStateOf(initDirection) }
     var amountText by rememberSaveable(initAmount) { mutableStateOf(initAmount) }
     var odoText by rememberSaveable(initOdo) { mutableStateOf(initOdo) }
     var vendorText by rememberSaveable(initVendor) { mutableStateOf(initVendor) }
     var notesText by rememberSaveable(initNotes) { mutableStateOf(initNotes) }
-    var entryDateTime by remember(initDateTime) { mutableStateOf(initDateTime) }
+    var entryDateTime by rememberSaveable(existing?.id, stateSaver = LocalDateTimeSaver) { mutableStateOf(initDateTime) }
     var newCategoryName by rememberSaveable { mutableStateOf("") }
-    var attachUri by remember { mutableStateOf<Uri?>(null) }
+    var attachUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
     var showCameraScanner by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var needResetConfirm by remember { mutableStateOf<String?>(null) }
-    var needJumpConfirm by remember { mutableStateOf<String?>(null) }
-    var showDiscardDialog by remember { mutableStateOf(false) }
+    var errorMsg by rememberSaveable { mutableStateOf<String?>(null) }
+    var needResetConfirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var needJumpConfirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
 
     val hasEdits = if (existing == null) {
         title.isNotEmpty() || amountText.isNotEmpty() || odoText.isNotEmpty() || vendorText.isNotEmpty() || notesText.isNotEmpty() || attachUri != null
