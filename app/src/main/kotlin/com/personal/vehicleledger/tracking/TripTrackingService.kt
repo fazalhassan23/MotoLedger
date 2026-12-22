@@ -196,21 +196,21 @@ class TripTrackingService : LifecycleService() {
         }
     }
 
-    private suspend fun startRecording(vehicleId: String, trigger: String) {
+    private suspend fun startRecording(vehicleId: String, trigger: String) = sampleMutex.withLock {
         val db = app.container.db
         val existing = db.tripDao().getActiveSession()
         if (existing != null) {
             ensureHydrated(existing)
             notifyLive(sessionStartedMs = existing.startedMs, paused = existing.status == "PAUSED", force = true)
-            return
+            return@withLock
         }
         if (!hasLocationPermission()) {
             stopSelf()
-            return
+            return@withLock
         }
 
         val now = System.currentTimeMillis()
-        val vehicle = db.vehicleDao().getById(vehicleId) ?: return
+        val vehicle = db.vehicleDao().getById(vehicleId) ?: return@withLock
         val zone = ZoneId.of(vehicle.timezone)
         val localStart = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val tripId = UUID.randomUUID().toString()
@@ -256,10 +256,10 @@ class TripTrackingService : LifecycleService() {
         notifyLive(sessionStartedMs = now, paused = false, force = true)
     }
 
-    private suspend fun pauseRecording() {
+    private suspend fun pauseRecording() = sampleMutex.withLock {
         val db = app.container.db
-        val s = db.tripDao().getActiveSession() ?: return
-        if (s.status != "RECORDING") return
+        val s = db.tripDao().getActiveSession() ?: return@withLock
+        if (s.status != "RECORDING") return@withLock
         stopLocationUpdates()
         ensureHydrated(s)
         val now = System.currentTimeMillis()
@@ -279,10 +279,10 @@ class TripTrackingService : LifecycleService() {
         notifyLive(sessionStartedMs = s.startedMs, paused = true, force = true)
     }
 
-    private suspend fun resumeRecording() {
+    private suspend fun resumeRecording() = sampleMutex.withLock {
         val db = app.container.db
-        val s = db.tripDao().getActiveSession() ?: return
-        if (s.status != "PAUSED" && s.status != "RECOVERABLE") return
+        val s = db.tripDao().getActiveSession() ?: return@withLock
+        if (s.status != "PAUSED" && s.status != "RECOVERABLE") return@withLock
         ensureHydrated(s)
         val now = System.currentTimeMillis()
         runtimeState = runtimeState.copy(segmentStartedMs = now)
@@ -298,7 +298,7 @@ class TripTrackingService : LifecycleService() {
         notifyLive(sessionStartedMs = s.startedMs, paused = false, force = true)
     }
 
-    private suspend fun stopAndFinalize(discard: Boolean) {
+    private suspend fun stopAndFinalize(discard: Boolean) = sampleMutex.withLock {
         stopLocationUpdates()
         val db = app.container.db
         val session = db.tripDao().getActiveSession()
@@ -306,7 +306,7 @@ class TripTrackingService : LifecycleService() {
             clearCachedSessionState()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
-            return
+            return@withLock
         }
         val tripId = session.tripId
         if (discard) {
@@ -317,7 +317,7 @@ class TripTrackingService : LifecycleService() {
             clearCachedSessionState()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
-            return
+            return@withLock
         }
 
         val pts = db.tripDao().getPoints(tripId).filter { it.accepted == 1 }.map {
