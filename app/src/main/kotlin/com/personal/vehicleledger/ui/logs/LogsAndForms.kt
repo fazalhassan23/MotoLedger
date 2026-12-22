@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -458,7 +459,7 @@ fun FuelFormScreen(
     val existingOdo = remember(existing, state.odoObservations) { existing?.let { f -> state.odoObservations.firstOrNull { it.id == f.odoId } } }
     val scope = rememberCoroutineScope()
 
-    var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
+    var selectedTankId by rememberSaveable(existing?.id, state.tanks.size) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
     val selectedTankObj = remember(selectedTankId, state.tanks) { state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull() }
     val qtyUnit = selectedTankObj?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
     val initOdo = remember(existingOdo) { existingOdo?.rawDecimal ?: "" }
@@ -504,20 +505,20 @@ fun FuelFormScreen(
         )
     }
     var entryDateTime by remember(initDateTime) { mutableStateOf(initDateTime) }
-    var odoText by remember(initOdo) { mutableStateOf(initOdo) }
-    var qtyText by remember(initQty) { mutableStateOf(initQty) }
-    var unitPriceText by remember(initUnitPrice) { mutableStateOf(initUnitPrice) }
-    var unitPriceEditedByUser by remember(existing, selectedTankId) { mutableStateOf(existing != null) }
-    var paidText by remember(initPaid) { mutableStateOf(initPaid) }
-    var discountText by remember(initDiscount) { mutableStateOf(initDiscount) }
+    var odoText by rememberSaveable(initOdo) { mutableStateOf(initOdo) }
+    var qtyText by rememberSaveable(initQty) { mutableStateOf(initQty) }
+    var unitPriceText by rememberSaveable(initUnitPrice) { mutableStateOf(initUnitPrice) }
+    var unitPriceEditedByUser by rememberSaveable(existing?.id, selectedTankId) { mutableStateOf(existing != null) }
+    var paidText by rememberSaveable(initPaid) { mutableStateOf(initPaid) }
+    var discountText by rememberSaveable(initDiscount) { mutableStateOf(initDiscount) }
     var fillKind by remember(initFillKind) { mutableStateOf(initFillKind) }
-    var missedPrevious by remember(initMissed) { mutableStateOf(initMissed) }
-    var excludedKmText by remember(initExcl) { mutableStateOf(initExcl) }
-    var beforePctText by remember(initBefore) { mutableStateOf(initBefore) }
-    var afterPctText by remember(initAfter) { mutableStateOf(initAfter) }
-    var stationText by remember(initStation) { mutableStateOf(initStation) }
-    var cityText by remember(initCity) { mutableStateOf(initCity) }
-    var notesText by remember(initNotes) { mutableStateOf(initNotes) }
+    var missedPrevious by rememberSaveable(initMissed) { mutableStateOf(initMissed) }
+    var excludedKmText by rememberSaveable(initExcl) { mutableStateOf(initExcl) }
+    var beforePctText by rememberSaveable(initBefore) { mutableStateOf(initBefore) }
+    var afterPctText by rememberSaveable(initAfter) { mutableStateOf(initAfter) }
+    var stationText by rememberSaveable(initStation) { mutableStateOf(initStation) }
+    var cityText by rememberSaveable(initCity) { mutableStateOf(initCity) }
+    var notesText by rememberSaveable(initNotes) { mutableStateOf(initNotes) }
     var weatherText by remember { mutableStateOf("") }
     var weatherId by remember(existing) { mutableStateOf(existing?.weatherId) }
     var attachUri by remember { mutableStateOf<Uri?>(null) }
@@ -960,25 +961,42 @@ fun CostFormScreen(
     val existingOdo = remember(existing, state.odoObservations) { existing?.odoId?.let { oid -> state.odoObservations.firstOrNull { it.id == oid } } }
     val scope = rememberCoroutineScope()
 
-    var title by remember(existing) { mutableStateOf(existing?.title ?: "") }
-    var categoryId by remember(existing, state.costCategories) { mutableStateOf(existing?.categoryId ?: state.costCategories.firstOrNull()?.id ?: "cat_service") }
-    var direction by remember(existing) { mutableStateOf(existing?.let { Direction.valueOf(it.direction) } ?: Direction.EXPENSE) }
-    var amountText by remember(existing) { mutableStateOf(existing?.amountDecimal ?: "") }
-    var odoText by remember(existingOdo) { mutableStateOf(existingOdo?.rawDecimal ?: "") }
-    var vendorText by remember(existing) { mutableStateOf(existing?.vendor ?: "") }
-    var notesText by remember(existing) { mutableStateOf(existing?.notes ?: "") }
-    var entryDateTime by remember(existing, active.timezone) {
-        mutableStateOf(
-            existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() }
-                ?: LocalDateTime.now(ZoneId.of(active.timezone))
-        )
+    val initTitle = remember(existing) { existing?.title ?: "" }
+    val initCategoryId = remember(existing, state.costCategories) { existing?.categoryId ?: state.costCategories.firstOrNull()?.id ?: "cat_service" }
+    val initDirection = remember(existing) { existing?.let { Direction.valueOf(it.direction) } ?: Direction.EXPENSE }
+    val initAmount = remember(existing) { existing?.amountDecimal ?: "" }
+    val initOdo = remember(existingOdo) { existingOdo?.rawDecimal ?: "" }
+    val initVendor = remember(existing) { existing?.vendor ?: "" }
+    val initNotes = remember(existing) { existing?.notes ?: "" }
+    val initDateTime = remember(existing, active.timezone) {
+        existing?.let { runCatching { LocalDateTime.parse(it.localDatetime) }.getOrNull() }
+            ?: LocalDateTime.now(ZoneId.of(active.timezone))
     }
-    var newCategoryName by remember { mutableStateOf("") }
+
+    var title by rememberSaveable(initTitle) { mutableStateOf(initTitle) }
+    var categoryId by rememberSaveable(initCategoryId) { mutableStateOf(initCategoryId) }
+    var direction by remember(initDirection) { mutableStateOf(initDirection) }
+    var amountText by rememberSaveable(initAmount) { mutableStateOf(initAmount) }
+    var odoText by rememberSaveable(initOdo) { mutableStateOf(initOdo) }
+    var vendorText by rememberSaveable(initVendor) { mutableStateOf(initVendor) }
+    var notesText by rememberSaveable(initNotes) { mutableStateOf(initNotes) }
+    var entryDateTime by remember(initDateTime) { mutableStateOf(initDateTime) }
+    var newCategoryName by rememberSaveable { mutableStateOf("") }
     var attachUri by remember { mutableStateOf<Uri?>(null) }
     var showCameraScanner by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var needResetConfirm by remember { mutableStateOf<String?>(null) }
     var needJumpConfirm by remember { mutableStateOf<String?>(null) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    val hasEdits = if (existing == null) {
+        title.isNotEmpty() || amountText.isNotEmpty() || odoText.isNotEmpty() || vendorText.isNotEmpty() || notesText.isNotEmpty() || attachUri != null
+    } else {
+        title != initTitle || categoryId != initCategoryId || direction != initDirection ||
+            amountText != initAmount || odoText != initOdo || vendorText != initVendor ||
+            notesText != initNotes || entryDateTime != initDateTime || attachUri != null
+    }
+    BackHandler(enabled = hasEdits) { showDiscardDialog = true }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -998,7 +1016,7 @@ fun CostFormScreen(
             TopAppBar(
                 title = { Text(if (existing == null) "Add Expense / Income" else "Edit Cost") },
                 navigationIcon = {
-                    IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = { if (hasEdits) showDiscardDialog = true else onDone() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
                     IconButton(onClick = { showCameraScanner = true }) { Icon(Icons.Default.PhotoCamera, contentDescription = "Camera receipt") }
@@ -1210,6 +1228,17 @@ fun CostFormScreen(
                 }
             },
             onDismiss = { needJumpConfirm = null },
+        )
+    }
+
+    if (showDiscardDialog) {
+        ConfirmDialog(
+            title = "Discard unsaved changes?",
+            body = "Your edits on this cost form have not been saved.",
+            confirmText = "Discard",
+            destructive = true,
+            onConfirm = { showDiscardDialog = false; onDone() },
+            onDismiss = { showDiscardDialog = false },
         )
     }
 
