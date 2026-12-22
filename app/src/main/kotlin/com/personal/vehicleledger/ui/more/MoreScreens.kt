@@ -261,13 +261,15 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         var purchasePriceText by remember { mutableStateOf("") }
         var purchaseDateText by remember { mutableStateOf("") }
         var resaleText by remember { mutableStateOf("") }
+        var dialogErr by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showAdd = false },
             title = { Text("Add Vehicle") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vehicle Name") })
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(value = name, onValueChange = { name = it; dialogErr = null }, label = { Text("Vehicle Name") })
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("CAR", "MOTORCYCLE", "SCOOTER").forEach { k ->
                             FilterChip(
@@ -308,15 +310,25 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         OutlinedTextField(value = purchasePriceText, onValueChange = { purchasePriceText = it }, label = { Text("Purchase Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                         OutlinedTextField(value = resaleText, onValueChange = { resaleText = it }, label = { Text("Est. Resale") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     }
-                    OutlinedTextField(value = purchaseDateText, onValueChange = { purchaseDateText = it }, label = { Text("Purchase Date (YYYY-MM-DD, opt)") }, singleLine = true)
+                    com.personal.vehicleledger.ui.components.DatePickerField(
+                        label = "Purchase Date (opt)",
+                        value = purchaseDateText,
+                        onValueChange = { purchaseDateText = it; dialogErr = null },
+                        optional = true,
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
+                    val parsedDate = if (purchaseDateText.isBlank()) null else runCatching { LocalDate.parse(purchaseDateText.trim()) }.getOrNull()
+                    if (purchaseDateText.isNotBlank() && parsedDate == null) {
+                        dialogErr = "Invalid purchase date (use YYYY-MM-DD or tap calendar)."
+                        return@Button
+                    }
                     vm.addVehicle(
                         name, kind, make, model, null, null, null, currency, distUnit, fuelFam,
                         capText.toDecimalOrNull(), resText.toDecimalOrNull(), initOdo.toDecimalOrNull(),
-                        purchasePriceText.toDecimalOrNull(), purchaseDateText.ifBlank { null }, resaleText.toDecimalOrNull(),
+                        purchasePriceText.toDecimalOrNull(), parsedDate?.toString(), resaleText.toDecimalOrNull(),
                     )
                     showAdd = false
                 }) { Text("Create") }
@@ -362,12 +374,14 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         var purchasePriceText by remember(v) { mutableStateOf(v.purchasePriceDecimal ?: "") }
         var purchaseDateText by remember(v) { mutableStateOf(v.purchaseDate ?: "") }
         var resaleText by remember(v) { mutableStateOf(v.resaleValueDecimal ?: "") }
+        var dialogErr by remember(v) { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { editVehicle = null },
             title = { Text("Edit Vehicle") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vehicle Name") })
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(value = name, onValueChange = { name = it; dialogErr = null }, label = { Text("Vehicle Name") })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("CAR", "SCOOTER", "MOTORCYCLE").forEach { k ->
                             FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) })
@@ -387,14 +401,24 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         OutlinedTextField(value = purchasePriceText, onValueChange = { purchasePriceText = it }, label = { Text("Purchase Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                         OutlinedTextField(value = resaleText, onValueChange = { resaleText = it }, label = { Text("Est. Resale") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     }
-                    OutlinedTextField(value = purchaseDateText, onValueChange = { purchaseDateText = it }, label = { Text("Purchase Date (YYYY-MM-DD, opt)") }, singleLine = true)
+                    com.personal.vehicleledger.ui.components.DatePickerField(
+                        label = "Purchase Date (opt)",
+                        value = purchaseDateText,
+                        onValueChange = { purchaseDateText = it; dialogErr = null },
+                        optional = true,
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
+                    val parsedDate = if (purchaseDateText.isBlank()) null else runCatching { LocalDate.parse(purchaseDateText.trim()) }.getOrNull()
+                    if (purchaseDateText.isNotBlank() && parsedDate == null) {
+                        dialogErr = "Invalid purchase date (use YYYY-MM-DD or tap calendar)."
+                        return@Button
+                    }
                     vm.updateVehicle(
                         v, name, kind, make, model, yearText.toIntOrNull(), vin, plate, insurance,
-                        purchasePriceText.toDecimalOrNull(), purchaseDateText.ifBlank { null }, resaleText.toDecimalOrNull(),
+                        purchasePriceText.toDecimalOrNull(), parsedDate?.toString(), resaleText.toDecimalOrNull(),
                     )
                     editVehicle = null
                 }) { Text("Save") }
