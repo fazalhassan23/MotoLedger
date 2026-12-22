@@ -190,7 +190,15 @@ class NativeBackupEngine(
     private val recoveryBackupFile: java.io.File
         get() = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip")
 
+    private val recoveryBackupTmpFile: java.io.File
+        get() = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
+
     fun hasRecoveryCopy(): Boolean = recoveryBackupFile.exists() && recoveryBackupFile.length() > 0L
+
+    fun deleteRecoveryCopy() {
+        runCatching { recoveryBackupFile.deleteRecursively() }
+        runCatching { recoveryBackupTmpFile.deleteRecursively() }
+    }
 
     fun recoveryCopyTimestampMs(): Long? =
         recoveryBackupFile.takeIf { it.exists() && it.length() > 0L }?.lastModified()

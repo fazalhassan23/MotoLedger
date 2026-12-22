@@ -1112,6 +1112,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun wipeAllData() = viewModelScope.launch {
         repo.wipeAllData()
+        container.backupEngine.deleteRecoveryCopy()
         container.creds.clearAll()
         container.prefs.resetToDefaults()
         refreshWidgets()

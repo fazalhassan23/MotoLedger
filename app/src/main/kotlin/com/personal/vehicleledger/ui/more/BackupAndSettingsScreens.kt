@@ -1071,7 +1071,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     if (showWipeConfirm) {
         ConfirmDialog(
             title = "Wipe All Vehicle Ledger Data?",
-            body = "This permanently deletes every vehicle, fuel log, expense, reminder, trip, attachment, and stored credential. Back up first!",
+            body = "This permanently deletes every vehicle, fuel log, expense, reminder, trip, attachment, stored credential, and any saved pre-restore recovery copy. Back up first!",
             confirmText = "Wipe Everything",
             destructive = true,
             onConfirm = { vm.wipeAllData(); showWipeConfirm = false },
