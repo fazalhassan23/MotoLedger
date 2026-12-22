@@ -40,6 +40,7 @@ class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     private var deepLinkUri by mutableStateOf<String?>(null)
     private var unlocked by mutableStateOf(false)
+    private var lockError by mutableStateOf<String?>(null)
     private var initialLockEvaluated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,12 +111,54 @@ class MainActivity : FragmentActivity() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.height(20.dp))
+                                lockError?.let { msg ->
+                                    Text(
+                                        msg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                }
                                 Button(
-                                    onClick = { promptBiometric { unlocked = true } },
+                                    onClick = {
+                                        lockError = null
+                                        promptBiometric(
+                                            onSuccess = {
+                                                lockError = null
+                                                unlocked = true
+                                            },
+                                            onUnavailable = { reason ->
+                                                lockError = reason
+                                            },
+                                        )
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                                 ) {
                                     Text("Unlock")
+                                }
+                                if (lockError != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                    ) {
+                                        Text("Open Security Settings")
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            vm.updatePrefs { it.copy(biometricLock = false) }
+                                            lockError = null
+                                            unlocked = true
+                                        },
+                                    ) {
+                                        Text("Turn Off App Lock & Continue")
+                                    }
                                 }
                             }
                         } else {
@@ -140,11 +183,13 @@ class MainActivity : FragmentActivity() {
         deepLinkUri = intent.data?.toString()
     }
 
-    private fun promptBiometric(onSuccess: () -> Unit) {
+    private fun promptBiometric(onSuccess: () -> Unit, onUnavailable: (String) -> Unit) {
         val manager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            onSuccess()
+            onUnavailable(
+                "No screen lock or biometric is set on this device. Set a PIN, pattern, password, or biometric in Android Security Settings, or turn off App Lock."
+            )
             return
         }
         val prompt = BiometricPrompt(
