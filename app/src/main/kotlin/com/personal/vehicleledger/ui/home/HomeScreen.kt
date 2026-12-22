@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,20 +30,21 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.HomeLayout
-import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.components.*
-import com.personal.vehicleledger.ui.theme.PvlBrandColors
+import com.personal.vehicleledger.ui.theme.LedgerTheme
+import com.personal.vehicleledger.ui.theme.LedgerTone
 import com.pvl.domain.*
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -61,6 +61,9 @@ fun HomeScreen(
     onOpenImport: () -> Unit,
     onSetVehicleHeroPhoto: (String, Uri) -> Unit = { _, _ -> },
     onRemoveVehicleHeroPhoto: (String) -> Unit = {},
+    onEditFuel: (String) -> Unit = {},
+    onEditCost: (String) -> Unit = {},
+    onOpenExplore: () -> Unit = {},
 ) {
     val active = state.activeVehicle
     var selectedTankId by remember(active?.id, state.tanks) { mutableStateOf(state.tanks.firstOrNull()?.id) }
@@ -91,6 +94,9 @@ fun HomeScreen(
             onOpenLiveTrip = onOpenLiveTrip,
             onOpenGarage = onOpenGarage,
             onOpenReminders = onOpenReminders,
+            onEditFuel = onEditFuel,
+            onEditCost = onEditCost,
+            onOpenExplore = onOpenExplore,
             onChangePhotoClick = {
                 if (state.activeHeroPhotoPath != null) {
                     showPhotoMenu = true
@@ -105,7 +111,7 @@ fun HomeScreen(
                 title = { Text("Vehicle photo") },
                 text = { Text("Choose a new photo for ${active.name} or remove the saved photo.") },
                 confirmButton = {
-                    Button(onClick = {
+                    PrimaryButton(onClick = {
                         showPhotoMenu = false
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }) { Text("Choose photo") }
@@ -129,19 +135,8 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
     ) {
-        // Top Editorial Bar
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Overview",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            ScreenHeader(stringResource(R.string.home_title), subtitle = stringResource(R.string.home_subtitle)) {
                 VehicleSwitcherBar(
                     vehicles = state.vehicles,
                     activeVehicle = active,
@@ -151,40 +146,11 @@ fun HomeScreen(
             }
         }
 
-        if (state.activeSession != null) {
-            item {
-                PremiumCard(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                    onClick = onOpenLiveTrip,
-                ) {
-                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            val isRecoverable = state.activeSession.status == "RECOVERABLE"
-                            Text(
-                                if (isRecoverable) "Interrupted GPS trip detected" else "Trip session: ${state.activeSession.status}",
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                if (isRecoverable) "Tap to resume or save your recorded route" else "Tap to manage or finish active GPS recording",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                    }
-                }
-            }
+        state.activeSession?.let { session ->
+            item { ActiveTripCard(session, onOpenLiveTrip) }
         }
 
         if (active == null) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("Offline fuel, cost, maintenance, and telemetry cockpit.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
             item {
                 EmptyStateCard(
                     title = "Welcome to MotoLedger",
@@ -194,10 +160,9 @@ fun HomeScreen(
                 )
             }
             item {
-                OutlinedButton(
+                SecondaryButton(
                     onClick = onOpenImport,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Default.UploadFile, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -207,38 +172,13 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        // Garage Editorial Title + Primary "+ Fuel" CTA
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        stringResource(R.string.home_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Button(
-                    onClick = onAddFuel,
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text(stringResource(R.string.home_add_fuel), fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
-        // Forest-Pine Blueprint Hero Card & Multi-Tank Selector
+        val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
         val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
         item {
             ActiveVehicleHeroCard(
                 vehicle = active,
                 tank = tank,
+                odometer = state.latestOdoM?.let { formatDistance(it, distUnit) },
                 fillCount = state.fuels.count { tank == null || it.tankId == tank.id },
                 onClick = onOpenGarage,
             )
@@ -254,47 +194,22 @@ fun HomeScreen(
                         FilterChip(
                             selected = t.id == tank?.id,
                             onClick = { selectedTankId = t.id },
-                            label = { Text("${t.name} (${t.fuelFamily})") },
+                            label = { Text("${t.name} (${humanizeFuel(t.fuelFamily)})") },
                         )
                     }
                 }
             }
         }
 
-        // Secondary Quick Actions ("+ Cost" and "Trip")
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(
-                    onClick = onAddCost,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(16.dp), tint = PvlBrandColors.ExpenseVioletFg)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.home_add_cost), style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(
-                    onClick = onOpenTrips,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                ) {
-                    Icon(Icons.Default.Route, contentDescription = null, modifier = Modifier.size(16.dp), tint = PvlBrandColors.EconGreenFg)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.home_trip), style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            QuickActions(
+                fuelLabel = stringResource(R.string.home_add_fuel),
+                costLabel = stringResource(R.string.home_add_cost),
+                tripLabel = stringResource(R.string.home_trip),
+                onAddFuel = onAddFuel,
+                onAddCost = onAddCost,
+                onOpenTrips = onOpenTrips,
+            )
         }
 
         // Economy & Odometer Calculations
@@ -308,72 +223,40 @@ fun HomeScreen(
         val weightedEcon = ConsumptionEngine.weightedEconomy(domainSegs, econUnit, includeEstimated = false)
         val improved = if (latestEcon != null && prevEcon != null) Economy.improved(prevEcon, latestEcon, econUnit) else null
         val lastFuel = state.fuels.firstOrNull { tank == null || it.tankId == tank.id }
-        val lastOdo = state.latestOdoM?.let { formatDistance(it, DistanceUnit.valueOf(active.distanceUnit)) } ?: "Unknown"
 
-        // 2x2 KPI Bento Grid — Row 1: Latest Economy + Weighted Average
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.home_latest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            IconSquircle(Icons.Default.Speed, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, size = 30.dp, iconSize = 16.dp, cornerRadius = 9.dp)
-                        }
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(
-                                if (state.prefs.privacyMode) "•••" else latestEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: stringResource(R.string.status_unavailable),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(econUnit.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp))
-                        }
-                        Text(
-                            "Odo: $lastOdo • ${lastFuel?.localDatetime?.take(10) ?: "None"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.home_weighted_avg), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            IconSquircle(Icons.AutoMirrored.Filled.ShowChart, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, size = 30.dp, iconSize = 16.dp, cornerRadius = 9.dp)
-                        }
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(
-                                if (state.prefs.privacyMode) "•••" else weightedEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: stringResource(R.string.status_unavailable),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            if (improved != null) {
-                                Icon(
-                                    if (improved) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                                    contentDescription = if (improved) "Improved" else "Worsened",
-                                    tint = if (improved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp).padding(bottom = 2.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            if (validSegs.isEmpty()) "Add 2 full fills" else "${validSegs.size} measured fills • ${econUnit.label}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                EconomyCard(
+                    label = stringResource(R.string.home_latest),
+                    icon = Icons.Default.Speed,
+                    tone = LedgerTheme.colors.odometer,
+                    economy = latestEcon,
+                    unit = econUnit,
+                    privacyMode = state.prefs.privacyMode,
+                    supportingText = lastFuel?.let { formatDay(it.localDatetime, currentLocale()) } ?: stringResource(R.string.home_no_fills),
+                    improved = improved,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                EconomyCard(
+                    label = stringResource(R.string.home_weighted_avg),
+                    icon = Icons.AutoMirrored.Filled.ShowChart,
+                    tone = LedgerTheme.colors.economy,
+                    economy = weightedEcon,
+                    unit = econUnit,
+                    privacyMode = state.prefs.privacyMode,
+                    supportingText = if (validSegs.isEmpty()) {
+                        stringResource(R.string.home_needs_full_fills)
+                    } else {
+                        pluralStringResource(R.plurals.home_measured_fills, validSegs.size, validSegs.size)
+                    },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
             }
         }
 
-        // 2x2 KPI Bento Grid — Row 2: This Month & Previous Month Spending
         item {
             val fuelRecs = state.fuels.mapNotNull { f ->
                 val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
@@ -392,207 +275,154 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("This Month ($curMonth)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            IconSquircle(Icons.Default.LocalGasStation, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, size = 28.dp, iconSize = 15.dp, cornerRadius = 8.dp)
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text("Fuel: ${formatMoney(curB.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                        Text("Other: ${formatMoney(curB.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                        Text("Income: ${formatMoney(curB.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                        Text("Net: ${formatMoney(curB.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                PremiumCard(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Previous ($prevMonth)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            IconSquircle(Icons.Default.AccountBalanceWallet, PvlBrandColors.ExpenseVioletBg, PvlBrandColors.ExpenseVioletFg, size = 28.dp, iconSize = 15.dp, cornerRadius = 8.dp)
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text("Fuel: ${formatMoney(prevB.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                        Text("Other: ${formatMoney(prevB.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(14.dp))
-                        Text("Net: ${formatMoney(prevB.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
+                val cardModifier = Modifier.weight(1f).fillMaxHeight()
+                SpendingCard(stringResource(R.string.home_this_month), curMonth, curB, active.currency, state.prefs.privacyMode, cardModifier)
+                SpendingCard(stringResource(R.string.home_last_month), prevMonth, prevB, active.currency, state.prefs.privacyMode, cardModifier)
             }
         }
 
-        // Consumption Anomaly Alert Banner (>= 4 measured fills with >= 15% drop)
-        val anomaly = Analytics.detectConsumptionAnomaly(domainSegs, econUnit)
-        if (anomaly != null) {
-            item {
-                val dropPct = anomaly.dropFraction.multiply(BigDecimal(100), MC).setScale(1, RoundingMode.HALF_EVEN).plain()
-                PremiumCard(
-                    containerColor = PvlBrandColors.DangerRedBg.copy(alpha = 0.45f),
-                    borderColor = PvlBrandColors.DangerRedFg.copy(alpha = 0.5f),
-                ) {
-                    Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                        IconSquircle(Icons.Default.WarningAmber, PvlBrandColors.DangerRedBg, PvlBrandColors.DangerRedFg)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Efficiency Drop Detected (-$dropPct%)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PvlBrandColors.DangerRedFg)
-                            Text(
-                                "Latest ${anomaly.latestEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} vs baseline ${anomaly.baselineEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}. Check tyre pressure, air filter, or fuel station.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        item { EfficiencyDropCard(domainSegs, econUnit) }
+        item { EconomyTrendCard(domainSegs, state.fuels, econUnit) }
 
-        // Inline Fuel Economy Trend Chart (right below KPI grid!)
-        if (domainSegs.size >= 2) {
-            item {
-                val recentSegPts = domainSegs.takeLast(12).mapIndexedNotNull { idx, seg ->
-                    seg.economy(econUnit)?.let { ChartPoint("#${idx + 1}", it.toDouble()) }
-                }
-                if (recentSegPts.size >= 2) {
-                    ChartWithTableToggle("Fuel Economy (${econUnit.label})", econUnit.label, recentSegPts)
-                }
-            }
-        }
-
-        // Bi-Fuel Running Cost Comparison Card (multi-tank vehicles only)
         if (state.tanks.size > 1) {
-            item {
-                PremiumCard {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Bi-Fuel Running Cost Comparison", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        state.tanks.forEachIndexed { idx, t ->
-                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            val tSegs = state.segments.filter { it.tankId == t.id && it.quality == SegmentQuality.MEASURED.name && it.distanceM > 0 }
-                            val totalDistM = tSegs.sumOf { it.distanceM }
-                            val totalCost = tSegs.mapNotNull { it.costEstimateDecimal?.toDecimalOrNull() }.fold(BigDecimal.ZERO, BigDecimal::add)
-                            val costPerKm = if (totalDistM > 0 && totalCost.signum() > 0) Analytics.perKm(totalCost, totalDistM) else null
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column {
-                                    Text("${t.name} (${t.fuelFamily})", fontWeight = FontWeight.SemiBold)
-                                    Text("${tSegs.size} measured segs • ${formatDistance(totalDistM, DistanceUnit.valueOf(active.distanceUnit))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(
-                                    if (state.prefs.privacyMode) "•••" else costPerKm?.let { "${it.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/${DistanceUnit.valueOf(active.distanceUnit).label}" } ?: "Unavailable",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PvlBrandColors.EconGreenFg,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            item { BiFuelCostCard(state, active.currency, distUnit) }
         }
 
-        // Upcoming Service & Reminders Card
-        item {
-            val today = LocalDate.now()
-            val evaluated = state.reminders.map { r ->
-                val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
-                r to Reminders.evaluate(spec, today, state.latestOdoM)
-            }
-            val dueCount = evaluated.count { (r, st) ->
-                (r.status == "ACTIVE" || r.status == "UNRESOLVED") && (st.severity == ReminderSeverity.DUE || st.severity == ReminderSeverity.URGENT)
-            }
-            PremiumCard(onClick = onOpenReminders) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text(stringResource(R.string.home_upcoming_service), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                if (dueCount > 0) "$dueCount due or urgent reminder(s)" else "All reminders up to date (${state.reminders.size} total)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (dueCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
-                    }
+        item { UpcomingServiceCard(state, distUnit, onOpenReminders) }
+        item { RecentEntriesCard(state, onEditFuel, onEditCost) }
+        item { StationSummaryCard(state, active.currency, onOpenExplore) }
+    }
+}
 
-                    evaluated.take(3).forEachIndexed { i, (r, st) ->
-                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconSquircle(Icons.Default.Build, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, size = 34.dp, iconSize = 17.dp, cornerRadius = 10.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(r.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val dueStr = r.dueOdoM?.let { formatDistance(it, DistanceUnit.valueOf(active.distanceUnit)) } ?: r.dueDate ?: "Scheduled"
-                                Text(dueStr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            val (pillBg, pillFg) = when (st.severity) {
-                                ReminderSeverity.URGENT, ReminderSeverity.DUE -> PvlBrandColors.DangerRedBg to PvlBrandColors.DangerRedFg
-                                ReminderSeverity.UPCOMING -> PvlBrandColors.FuelPeachBg to PvlBrandColors.FuelPeachFg
-                                else -> PvlBrandColors.ServiceStoneBg to PvlBrandColors.ServiceStoneFg
-                            }
-                            StatusPill(st.severity.name, pillBg, pillFg)
-                        }
-                    }
+@Composable
+private fun QuickActions(
+    fuelLabel: String,
+    costLabel: String,
+    tripLabel: String,
+    onAddFuel: () -> Unit,
+    onAddCost: () -> Unit,
+    onOpenTrips: () -> Unit,
+) {
+    val padding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PrimaryButton(onClick = onAddFuel, modifier = Modifier.weight(1.2f), contentPadding = padding) {
+            Text(fuelLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        SecondaryButton(onClick = onAddCost, modifier = Modifier.weight(1f), contentPadding = padding) {
+            Text(costLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        SecondaryButton(onClick = onOpenTrips, modifier = Modifier.weight(0.9f), contentPadding = padding) {
+            Text(tripLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun EconomyCard(
+    label: String,
+    icon: ImageVector,
+    tone: LedgerTone,
+    economy: BigDecimal?,
+    unit: EconomyUnit,
+    privacyMode: Boolean,
+    supportingText: String,
+    modifier: Modifier = Modifier,
+    improved: Boolean? = null,
+) {
+    PremiumCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                IconSquircle(icon, tone.container, tone.content, size = 30.dp, iconSize = 16.dp, cornerRadius = 9.dp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    if (privacyMode) "•••" else economy?.let(::formatNumber) ?: stringResource(R.string.status_unavailable),
+                    // "Unavailable" is a word, not a reading, so it does not get the large number style.
+                    style = if (economy != null) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+                )
+                if (economy != null) {
+                    Text(unit.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (improved != null && !privacyMode) {
+                    Icon(
+                        if (improved) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                        contentDescription = stringResource(if (improved) R.string.home_economy_better else R.string.home_economy_worse),
+                        tint = if (improved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
+            Text(supportingText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
 
-        // Local Station Summary Card
-        item {
-            val priced = state.stationPrices.filter { it.currency == active.currency }
-            val cheapest = priced.minByOrNull { it.priceDecimal.toDecimalOrNull() ?: BigDecimal("9999999") }
-            val stationName = cheapest?.let { p -> state.stations.firstOrNull { it.id == p.stationId }?.name }
-            PremiumCard {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconSquircle(Icons.Default.EvStation, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
+@Composable
+private fun SpendingCard(
+    label: String,
+    month: YearMonth,
+    spending: MoneyBucket,
+    currency: String,
+    privacyMode: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    PremiumCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(formatMonth(month, currentLocale()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            Text("Net: ${formatMoney(spending.net, currency, privacyMode)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            listOf("Fuel" to spending.fuel, "Other" to spending.expense, "Income" to spending.income).forEach { (name, amount) ->
+                Text(
+                    "$name: ${formatMoney(amount, currency, privacyMode)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpcomingServiceCard(state: MainUiState, distanceUnit: DistanceUnit, onOpenReminders: () -> Unit) {
+    val open = openReminders(state.reminders, LocalDate.now(), state.latestOdoM)
+    val dueCount = open.count { (_, status) -> status.severity >= ReminderSeverity.URGENT }
+    PremiumCard(onClick = onOpenReminders) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.home_upcoming_service), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        reminderSummary(open.size, dueCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (dueCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+            }
+            open.take(3).forEachIndexed { index, (reminder, status) ->
+                if (index > 0) CardDivider()
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconSquircle(Icons.Default.Build, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, size = 34.dp, iconSize = 17.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Local Stations & Prices", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        if (cheapest != null && stationName != null) {
-                            Text("Best saved: $stationName • ${cheapest.priceDecimal} ${cheapest.currency}/${cheapest.unit}", style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            Text("Save local stations & fuel prices in Explore (${state.stations.size} saved).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text(reminder.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(reminderDueText(reminder, distanceUnit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
-            }
-        }
-
-        // Grouped Recent Activity Card
-        item {
-            val recentFuel = state.fuels.take(3).map {
-                Triple(true, "Fuel • ${it.localDatetime.take(10)} • ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode))
-            }
-            val recentCost = state.costs.take(3).map {
-                Triple(false, "${it.title} • ${it.localDatetime.take(10)}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode))
-            }
-            val combined = recentFuel + recentCost
-            PremiumCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.home_recent_entries), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    if (combined.isEmpty()) {
-                        Text("No entries yet. Use + Fuel or + Cost above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        combined.forEachIndexed { idx, (isFuel, label, amt) ->
-                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconSquircle(
-                                    icon = if (isFuel) Icons.Default.LocalGasStation else Icons.Default.Receipt,
-                                    backgroundColor = if (isFuel) PvlBrandColors.FuelPeachBg else PvlBrandColors.OdoBlueBg,
-                                    iconTint = if (isFuel) PvlBrandColors.FuelPeachFg else PvlBrandColors.OdoBlueFg,
-                                    size = 34.dp,
-                                    iconSize = 17.dp,
-                                    cornerRadius = 10.dp,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.width(8.dp))
-                                Text(amt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    StatusPill(humanizeStatus(status.severity.name), reminderTone(status.severity))
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GarageHomeContent(
     state: MainUiState,
@@ -608,6 +438,9 @@ private fun GarageHomeContent(
     onOpenLiveTrip: () -> Unit = onOpenTrips,
     onOpenGarage: () -> Unit,
     onOpenReminders: () -> Unit,
+    onEditFuel: (String) -> Unit,
+    onEditCost: (String) -> Unit,
+    onOpenExplore: () -> Unit,
     onChangePhotoClick: () -> Unit,
 ) {
     val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
@@ -673,31 +506,8 @@ private fun GarageHomeContent(
             }
         }
 
-        if (state.activeSession != null) {
-            item {
-                PremiumCard(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                    onClick = onOpenLiveTrip,
-                ) {
-                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            val isRecoverable = state.activeSession.status == "RECOVERABLE"
-                            Text(
-                                if (isRecoverable) "Interrupted GPS trip detected" else "Trip session: ${state.activeSession.status}",
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                if (isRecoverable) "Tap to resume or save your recorded route" else "Tap to manage or finish active GPS recording",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                    }
-                }
-            }
+        state.activeSession?.let { session ->
+            item { ActiveTripCard(session, onOpenLiveTrip) }
         }
 
         // Photo-led Garage Hero Card (~185 dp at 360 dp width, grows naturally for longer text / font scale)
@@ -706,15 +516,15 @@ private fun GarageHomeContent(
                 active.make?.takeIf { it.isNotBlank() },
                 active.model?.takeIf { it.isNotBlank() },
                 active.modelYear?.toString(),
-            ).joinToString(" ").ifBlank { tank?.fuelFamily ?: active.kind }
+            ).joinToString(" ").ifBlank { tank?.let { humanizeFuel(it.fuelFamily) } ?: humanizeCode(active.kind) }
 
             val latestEconStr = if (state.prefs.privacyMode) {
                 "•••"
             } else {
-                latestEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${econUnit.label}" }
+                latestEcon?.let { "${formatNumber(it)} ${econUnit.label}" }
                     ?: stringResource(R.string.status_unavailable)
             }
-            val curSpendStr = formatMoney(curB.net.plain(), active.currency, state.prefs.privacyMode)
+            val curSpendStr = formatMoney(curB.net, active.currency, state.prefs.privacyMode)
 
             Surface(
                 shape = RoundedCornerShape(22.dp),
@@ -820,28 +630,21 @@ private fun GarageHomeContent(
                             color = Color(0xAA081611),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     "This month: $curSpendStr",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
                                 )
-                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     "${stringResource(R.string.home_latest)}: $latestEconStr",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color(0xFFB7E4C7),
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -860,7 +663,7 @@ private fun GarageHomeContent(
                         FilterChip(
                             selected = t.id == tank?.id,
                             onClick = { onSelectTank(t.id) },
-                            label = { Text("${t.name} (${t.fuelFamily})") },
+                            label = { Text("${t.name} (${humanizeFuel(t.fuelFamily)})") },
                         )
                     }
                 }
@@ -869,27 +672,21 @@ private fun GarageHomeContent(
 
         // Next Service Reminder directly below the hero
         item {
-            val today = LocalDate.now()
-            val evaluated = state.reminders.map { r ->
-                val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
-                r to Reminders.evaluate(spec, today, state.latestOdoM)
-            }
-            val nextRem = evaluated.firstOrNull { (r, _) -> r.status == "ACTIVE" || r.status == "UNRESOLVED" } ?: evaluated.firstOrNull()
+            val open = openReminders(state.reminders, LocalDate.now(), state.latestOdoM)
+            val nextRem = open.firstOrNull()
             PremiumCard(onClick = onOpenReminders) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    IconSquircle(Icons.Default.Build, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, size = 36.dp, iconSize = 18.dp)
+                    IconSquircle(Icons.Default.Build, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, size = 36.dp, iconSize = 18.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.home_upcoming_service), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (nextRem != null) {
-                            val (r, _) = nextRem
-                            val dueStr = r.dueOdoM?.let { formatDistance(it, distUnit) } ?: r.dueDate ?: "Scheduled"
-                            Text("${r.title} • $dueStr", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${nextRem.first.title} • ${reminderDueText(nextRem.first, distUnit)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         } else {
-                            Text("All reminders up to date (${state.reminders.size} total)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(reminderSummary(open.size, dueCount = 0), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
@@ -898,6 +695,9 @@ private fun GarageHomeContent(
                     nextRem.second.progress?.let { p ->
                         LinearProgressIndicator(
                             progress = { p.toFloat().coerceIn(0f, 1f) },
+                            color = reminderTone(nextRem.second.severity).content,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainer,
+                            drawStopIndicator = {},
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 12.dp).height(5.dp).clip(RoundedCornerShape(3.dp)),
                         )
                     }
@@ -905,74 +705,18 @@ private fun GarageHomeContent(
             }
         }
 
-        // Primary Add fuel + Add cost + Trips actions (>= 48 dp height)
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onAddFuel,
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    modifier = Modifier.weight(1.2f).defaultMinSize(minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                ) {
-                    Text("Add fuel", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                FilledTonalButton(
-                    onClick = onAddCost,
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                ) {
-                    Text("Add cost", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = onOpenTrips,
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.weight(0.9f).defaultMinSize(minHeight = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                ) {
-                    Text("Trips", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            QuickActions(
+                fuelLabel = "Add fuel",
+                costLabel = "Add cost",
+                tripLabel = stringResource(R.string.nav_trips),
+                onAddFuel = onAddFuel,
+                onAddCost = onAddCost,
+                onOpenTrips = onOpenTrips,
+            )
         }
 
-        // Compact ruled rows for recent entries
-        item {
-            val recentFuel = state.fuels.take(3).map {
-                Triple(true, "Fuel • ${it.localDatetime.take(10)} • ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode))
-            }
-            val recentCost = state.costs.take(3).map {
-                Triple(false, "${it.title} • ${it.localDatetime.take(10)}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode))
-            }
-            val combined = recentFuel + recentCost
-            PremiumCard {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.home_recent_entries), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    if (combined.isEmpty()) {
-                        Text("No entries yet. Use Add fuel or Add cost above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        combined.forEachIndexed { idx, (_, label, amt) ->
-                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.width(8.dp))
-                                Text(amt, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        item { RecentEntriesCard(state, onEditFuel, onEditCost) }
 
         // Compact lower details: Weighted economy, Last fill, Month comparison
         item {
@@ -981,7 +725,7 @@ private fun GarageHomeContent(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.home_weighted_avg), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            if (state.prefs.privacyMode) "•••" else weightedEcon?.setScale(2, RoundingMode.HALF_EVEN)?.plain()?.let { "$it ${econUnit.label}" } ?: stringResource(R.string.status_unavailable),
+                            if (state.prefs.privacyMode) "•••" else weightedEcon?.let { "${formatNumber(it)} ${econUnit.label}" } ?: stringResource(R.string.status_unavailable),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                         )
@@ -989,97 +733,24 @@ private fun GarageHomeContent(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Last fill", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(lastFuel?.localDatetime?.take(10) ?: "None", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text(lastFuel?.let { formatDay(it.localDatetime, currentLocale()) } ?: "None", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Previous ($prevMonth)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(formatMoney(prevB.net.plain(), active.currency, state.prefs.privacyMode), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text("${stringResource(R.string.home_last_month)} (${formatMonth(prevMonth, currentLocale())})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(formatMoney(prevB.net, active.currency, state.prefs.privacyMode), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
-        val anomaly = Analytics.detectConsumptionAnomaly(domainSegs, econUnit)
-        if (anomaly != null) {
-            item {
-                val dropPct = anomaly.dropFraction.multiply(BigDecimal(100), MC).setScale(1, RoundingMode.HALF_EVEN).plain()
-                PremiumCard(
-                    containerColor = PvlBrandColors.DangerRedBg.copy(alpha = 0.45f),
-                    borderColor = PvlBrandColors.DangerRedFg.copy(alpha = 0.5f),
-                ) {
-                    Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                        IconSquircle(Icons.Default.WarningAmber, PvlBrandColors.DangerRedBg, PvlBrandColors.DangerRedFg)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Efficiency Drop Detected (-$dropPct%)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PvlBrandColors.DangerRedFg)
-                            Text(
-                                "Latest ${anomaly.latestEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} vs baseline ${anomaly.baselineEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (domainSegs.size >= 2) {
-            item {
-                val recentSegPts = domainSegs.takeLast(12).mapIndexedNotNull { idx, seg ->
-                    seg.economy(econUnit)?.let { ChartPoint("#${idx + 1}", it.toDouble()) }
-                }
-                if (recentSegPts.size >= 2) {
-                    ChartWithTableToggle("Fuel Economy (${econUnit.label})", econUnit.label, recentSegPts)
-                }
-            }
-        }
+        item { EfficiencyDropCard(domainSegs, econUnit) }
+        item { EconomyTrendCard(domainSegs, state.fuels, econUnit) }
 
         if (state.tanks.size > 1) {
-            item {
-                PremiumCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Bi-Fuel Running Cost Comparison", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        state.tanks.forEachIndexed { idx, t ->
-                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            val tSegs = state.segments.filter { it.tankId == t.id && it.quality == SegmentQuality.MEASURED.name && it.distanceM > 0 }
-                            val totalDistM = tSegs.sumOf { it.distanceM }
-                            val totalCost = tSegs.mapNotNull { it.costEstimateDecimal?.toDecimalOrNull() }.fold(BigDecimal.ZERO, BigDecimal::add)
-                            val costPerKm = if (totalDistM > 0 && totalCost.signum() > 0) Analytics.perKm(totalCost, totalDistM) else null
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column {
-                                    Text("${t.name} (${t.fuelFamily})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
-                                    Text("${tSegs.size} measured segs • ${formatDistance(totalDistM, distUnit)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(
-                                    if (state.prefs.privacyMode) "•••" else costPerKm?.let { "${it.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/${distUnit.label}" } ?: stringResource(R.string.status_unavailable),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PvlBrandColors.EconGreenFg,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            item { BiFuelCostCard(state, active.currency, distUnit) }
         }
 
-        item {
-            val priced = state.stationPrices.filter { it.currency == active.currency }
-            val cheapest = priced.minByOrNull { it.priceDecimal.toDecimalOrNull() ?: BigDecimal("9999999") }
-            val stationName = cheapest?.let { p -> state.stations.firstOrNull { it.id == p.stationId }?.name }
-            PremiumCard {
-                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconSquircle(Icons.Default.EvStation, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, size = 34.dp, iconSize = 17.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Local Stations & Prices", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        if (cheapest != null && stationName != null) {
-                            Text("Best saved: $stationName • ${cheapest.priceDecimal} ${cheapest.currency}/${cheapest.unit}", style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            Text("Save local stations & fuel prices in Explore (${state.stations.size} saved).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
+        item { StationSummaryCard(state, active.currency, onOpenExplore) }
     }
 }

@@ -59,6 +59,14 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
 
+    fun openTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(Routes.HOME) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     LaunchedEffect(Unit) {
         vm.messages.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
@@ -116,14 +124,8 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                         topTabs.forEach { (route, label, icon) ->
                             NavigationBarItem(
                                 selected = currentRoute == route,
-                                onClick = {
-                                    navController.navigate(route) {
-                                        popUpTo(Routes.HOME) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(icon, contentDescription = label) },
+                                onClick = { openTab(route) },
+                                icon = { Icon(icon, contentDescription = null) },
                                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                 colors = navItemColors,
                             )
@@ -135,19 +137,19 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
     ) { pad ->
         Row(modifier = Modifier.padding(pad).fillMaxSize()) {
             if (showBottomBar && wide) {
-                NavigationRail {
+                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                    val railItemColors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.secondary,
+                        selectedTextColor = MaterialTheme.colorScheme.secondary,
+                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    )
                     topTabs.forEach { (route, label, icon) ->
                         NavigationRailItem(
                             selected = currentRoute == route,
-                            onClick = {
-                                navController.navigate(route) {
-                                    popUpTo(Routes.HOME) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(icon, contentDescription = label) },
+                            onClick = { openTab(route) },
+                            icon = { Icon(icon, contentDescription = null) },
                             label = { Text(label) },
+                            colors = railItemColors,
                         )
                     }
                 }
@@ -167,6 +169,9 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onOpenImport = { navController.navigate(Routes.BACKUP_IMPORT) },
                             onSetVehicleHeroPhoto = vm::setVehicleHeroPhoto,
                             onRemoveVehicleHeroPhoto = vm::removeVehicleHeroPhoto,
+                            onEditFuel = { id -> navController.navigate("fuel_form?id=$id") },
+                            onEditCost = { id -> navController.navigate("cost_form?id=$id") },
+                            onOpenExplore = { openTab(Routes.EXPLORE) },
                         )
                     }
                     composable(Routes.LOGS) {
@@ -180,6 +185,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onEditCost = { id -> navController.navigate("cost_form?id=$id") },
                             onDeleteCost = vm::deleteCost,
                             onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
+                            onOpenGarage = { navController.navigate(Routes.GARAGE) },
                         )
                     }
                     composable(Routes.TRIPS) {
@@ -188,6 +194,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             state = state,
                             onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
                             onOpenLiveTracker = { navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true } },
+                            onOpenGarage = { navController.navigate(Routes.GARAGE) },
                         )
                     }
                     composable(Routes.LIVE_TRIP) {

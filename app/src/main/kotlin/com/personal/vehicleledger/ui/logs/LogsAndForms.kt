@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +23,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,12 +36,20 @@ import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.data.db.AttachmentEntity
-import com.personal.vehicleledger.data.db.CostEntryEntity
 import com.personal.vehicleledger.data.db.FuelEntryEntity
 import com.personal.vehicleledger.data.db.MediaEntity
 import com.personal.vehicleledger.data.db.WeatherObservationEntity
 import com.personal.vehicleledger.providers.OcrScanResult
 import com.personal.vehicleledger.providers.ProviderResult
+import com.personal.vehicleledger.ui.components.LedgerTabRow
+import com.personal.vehicleledger.ui.components.ScreenHeader
+import com.personal.vehicleledger.ui.components.currentLocale
+import com.personal.vehicleledger.ui.components.formatDay
+import com.personal.vehicleledger.ui.components.formatDayTime
+import com.personal.vehicleledger.ui.components.humanizeFillKind
+import com.personal.vehicleledger.ui.components.humanizeFuel
+import com.personal.vehicleledger.ui.components.PrimaryButton
+import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.CameraScannerDialog
@@ -55,7 +64,8 @@ import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
-import com.personal.vehicleledger.ui.theme.PvlBrandColors
+import com.personal.vehicleledger.ui.theme.LedgerTheme
+import com.personal.vehicleledger.ui.theme.LedgerTone
 import com.pvl.domain.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -63,11 +73,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LogsScreen(
     state: MainUiState,
@@ -79,6 +89,7 @@ fun LogsScreen(
     onEditCost: (String) -> Unit,
     onDeleteCost: (String) -> Unit,
     onOpenTrip: (String) -> Unit = {},
+    onOpenGarage: () -> Unit = {},
 ) {
     var tab by remember { mutableIntStateOf(0) } // 0=Fuel, 1=Costs, 2=Timeline
     var query by remember { mutableStateOf("") }
@@ -89,7 +100,12 @@ fun LogsScreen(
 
     if (active == null) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            EmptyStateCard("No Active Vehicle", "Select or create a vehicle in Garage to view logs.")
+            EmptyStateCard(
+                "No Active Vehicle",
+                "Select or create a vehicle in Garage to view logs.",
+                stringResource(R.string.action_go_to_garage),
+                onAction = onOpenGarage,
+            )
         }
         return
     }
@@ -119,18 +135,10 @@ fun LogsScreen(
         }
     }
 
+    val locale = currentLocale()
+
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.nav_logs),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-            )
+        ScreenHeader(stringResource(R.string.nav_logs), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             VehicleSwitcherBar(
                 vehicles = state.vehicles,
                 activeVehicle = active,
@@ -138,15 +146,15 @@ fun LogsScreen(
                 compact = true,
             )
         }
-        TabRow(
-            selectedTabIndex = tab,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.secondary,
-        ) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Fuel (${filteredFuels.size})") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Costs (${filteredCosts.size})") })
-            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.logs_timeline)) })
-        }
+        LedgerTabRow(
+            titles = listOf(
+                "Fuel (${filteredFuels.size})",
+                "Costs (${filteredCosts.size})",
+                stringResource(R.string.logs_timeline),
+            ),
+            selectedIndex = tab,
+            onSelect = { tab = it },
+        )
 
         OutlinedTextField(
             value = query,
@@ -157,8 +165,7 @@ fun LogsScreen(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            ),
+                            ),
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         )
@@ -168,7 +175,7 @@ fun LogsScreen(
                 0 -> {
                     if (filteredFuels.isEmpty()) {
                         Box(Modifier.fillMaxSize().padding(16.dp)) {
-                            EmptyStateCard("No Fuel Entries", "Log your first fill-up offline.", "+ Add Fuel", onAddFuel)
+                            EmptyStateCard("No Fuel Entries", "Log your first fill-up offline.", "+ Add Fuel", Icons.Default.LocalGasStation, onAddFuel)
                         }
                     } else {
                         LazyColumn(
@@ -184,64 +191,26 @@ fun LogsScreen(
                                     Economy.compute(seg.distanceM, BigDecimal(seg.consumedDecimal), econUnit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain()
                                 } else null
 
-                                PremiumCard(onClick = { onEditFuel(f.id) }) {
-                                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        IconSquircle(
-                                            icon = Icons.Default.LocalGasStation,
-                                            backgroundColor = PvlBrandColors.FuelPeachBg,
-                                            iconTint = PvlBrandColors.FuelPeachFg,
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(
-                                                    f.localDatetime.take(16).replace('T', ' '),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                                StatusPill(
-                                                    text = com.personal.vehicleledger.ui.components.humanizeFillKind(f.fillKind) + if (f.missedPrevious == 1) " • Missed" else "",
-                                                    backgroundColor = PvlBrandColors.FuelPeachBg,
-                                                    textColor = PvlBrandColors.FuelPeachFg,
-                                                )
-                                            }
-                                            Text("${f.originalQuantity} ${f.originalUnit} ${f.fuelType}", fontWeight = FontWeight.Bold)
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(
-                                                    "Odo: ${odo?.let { formatDistance(it.logicalM, distUnit) } ?: "-"}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                                econ?.let {
-                                                    StatusPill(
-                                                        text = "$it ${econUnit.label}",
-                                                        backgroundColor = PvlBrandColors.EconGreenBg,
-                                                        textColor = PvlBrandColors.EconGreenFg,
-                                                    )
-                                                }
-                                            }
-                                            if (!f.stationLabel.isNullOrBlank() || !f.notes.isNullOrBlank()) {
-                                                Text(
-                                                    listOfNotNull(f.stationLabel, f.notes).joinToString(" — "),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(formatMoney(f.paidDecimal, f.currency, state.prefs.privacyMode), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            IconButton(onClick = { deleteFuelId = f.id }) {
-                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete fuel entry", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
+                                LedgerEntryCard(
+                                    icon = Icons.Default.LocalGasStation,
+                                    tone = LedgerTheme.colors.fuel,
+                                    title = "${f.originalQuantity} ${f.originalUnit} ${humanizeFuel(f.fuelType)}",
+                                    amount = formatMoney(f.paidDecimal, f.currency, state.prefs.privacyMode),
+                                    dateTime = formatDayTime(f.localDatetime, locale),
+                                    note = listOfNotNull(f.stationLabel, f.notes).filter { it.isNotBlank() }.joinToString(" — "),
+                                    deleteDescription = "Delete fuel entry",
+                                    onClick = { onEditFuel(f.id) },
+                                    onDelete = { deleteFuelId = f.id },
+                                ) {
+                                    odo?.let { EntryDetail(formatDistance(it.logicalM, distUnit)) }
+                                    econ?.let { StatusPill("$it ${econUnit.label}", LedgerTheme.colors.economy) }
+                                    if (f.fillKind != FillKind.FULL.name) StatusPill(humanizeFillKind(f.fillKind), LedgerTheme.colors.neutral)
+                                    if (f.missedPrevious == 1) StatusPill("Missed previous", LedgerTheme.colors.fuel)
                                 }
                             }
                             if (filteredFuels.size > visibleLimit) {
                                 item(key = "load_more_fuel") {
-                                    OutlinedButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                                    SecondaryButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
                                         Text("${stringResource(R.string.logs_load_more)} (${filteredFuels.size - visibleLimit})")
                                     }
                                 }
@@ -252,7 +221,7 @@ fun LogsScreen(
                 1 -> {
                     if (filteredCosts.isEmpty()) {
                         Box(Modifier.fillMaxSize().padding(16.dp)) {
-                            EmptyStateCard("No Cost Entries", "Track maintenance, insurance, tolls, or vehicle income.", "+ Add Cost", onAddCost)
+                            EmptyStateCard("No Cost Entries", "Track maintenance, insurance, tolls, or vehicle income.", "+ Add Cost", Icons.Default.Receipt, onAddCost)
                         }
                     } else {
                         LazyColumn(
@@ -262,53 +231,25 @@ fun LogsScreen(
                             items(filteredCosts.take(visibleLimit), key = { it.id }) { c ->
                                 val catName = catById[c.categoryId]?.name ?: "Other"
                                 val isIncome = c.direction == "INCOME"
-                                PremiumCard(onClick = { onEditCost(c.id) }) {
-                                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        IconSquircle(
-                                            icon = if (isIncome) Icons.Default.Savings else Icons.Default.Receipt,
-                                            backgroundColor = if (isIncome) PvlBrandColors.EconGreenBg else PvlBrandColors.OdoBlueBg,
-                                            iconTint = if (isIncome) PvlBrandColors.EconGreenFg else PvlBrandColors.OdoBlueFg,
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(c.localDatetime.take(10), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                StatusPill(
-                                                    text = catName,
-                                                    backgroundColor = PvlBrandColors.ServiceStoneBg,
-                                                    textColor = PvlBrandColors.ServiceStoneFg,
-                                                )
-                                                if (c.status == "DRAFT") {
-                                                    StatusPill(
-                                                        text = "DRAFT",
-                                                        backgroundColor = PvlBrandColors.FuelPeachBg,
-                                                        textColor = PvlBrandColors.FuelPeachFg,
-                                                    )
-                                                }
-                                            }
-                                            Text(c.title, fontWeight = FontWeight.Bold)
-                                            c.notes?.let {
-                                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            val prefix = if (isIncome) "+" else ""
-                                            Text(
-                                                prefix + formatMoney(c.amountDecimal, c.currency, state.prefs.privacyMode),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isIncome) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            IconButton(onClick = { deleteCostId = c.id }) {
-                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete cost entry", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
+                                LedgerEntryCard(
+                                    icon = if (isIncome) Icons.Default.Savings else Icons.Default.Receipt,
+                                    tone = if (isIncome) LedgerTheme.colors.economy else LedgerTheme.colors.odometer,
+                                    title = c.title,
+                                    amount = (if (isIncome) "+" else "") + formatMoney(c.amountDecimal, c.currency, state.prefs.privacyMode),
+                                    amountColor = if (isIncome) LedgerTheme.colors.economy.content else MaterialTheme.colorScheme.onSurface,
+                                    dateTime = formatDay(c.localDatetime, locale),
+                                    note = c.notes.orEmpty(),
+                                    deleteDescription = "Delete cost entry",
+                                    onClick = { onEditCost(c.id) },
+                                    onDelete = { deleteCostId = c.id },
+                                ) {
+                                    StatusPill(catName, LedgerTheme.colors.neutral)
+                                    if (c.status == "DRAFT") StatusPill("Draft", LedgerTheme.colors.fuel)
                                 }
                             }
                             if (filteredCosts.size > visibleLimit) {
                                 item(key = "load_more_cost") {
-                                    OutlinedButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                                    SecondaryButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
                                         Text("${stringResource(R.string.logs_load_more)} (${filteredCosts.size - visibleLimit})")
                                     }
                                 }
@@ -326,9 +267,9 @@ fun LogsScreen(
                         }
                     }
                     val timeline = remember(filteredFuels, filteredCosts, filteredTrips, state.prefs.privacyMode, distUnit) {
-                        (filteredFuels.map { TimelineItem("f_${it.id}", it.localDatetime, "FUEL: ${it.originalQuantity} ${it.originalUnit}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode), 0) } +
-                            filteredCosts.map { TimelineItem("c_${it.id}", it.localDatetime, "${it.direction}: ${it.title}", formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode), 1) } +
-                            filteredTrips.map { TimelineItem("t_${it.id}", it.startLocal, "TRIP: ${it.startLabel ?: "Recorded"}", it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-", 2) })
+                        (filteredFuels.map { TimelineItem("f_${it.id}", it.localDatetime, "${it.originalQuantity} ${it.originalUnit} ${humanizeFuel(it.fuelType)}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode), TIMELINE_FUEL) } +
+                            filteredCosts.map { TimelineItem("c_${it.id}", it.localDatetime, it.title, (if (it.direction == Direction.INCOME.name) "+" else "") + formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode), if (it.direction == Direction.INCOME.name) TIMELINE_INCOME else TIMELINE_COST) } +
+                            filteredTrips.map { TimelineItem("t_${it.id}", it.startLocal, listOfNotNull(it.startLabel, it.endLabel).joinToString(" → ").ifBlank { "Recorded trip" }, it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-", TIMELINE_TRIP) })
                             .sortedByDescending { it.dt }
                     }
                     LazyColumn(
@@ -337,16 +278,17 @@ fun LogsScreen(
                     ) {
                         items(timeline.take(visibleLimit), key = { it.key }) { item ->
                             val (icon, bg, fg) = when (item.kind) {
-                                0 -> Triple(Icons.Default.LocalGasStation, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg)
-                                1 -> Triple(Icons.Default.Receipt, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg)
-                                else -> Triple(Icons.Default.Route, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
+                                TIMELINE_FUEL -> Triple(Icons.Default.LocalGasStation, LedgerTheme.colors.fuel.container, LedgerTheme.colors.fuel.content)
+                                TIMELINE_COST -> Triple(Icons.Default.Receipt, LedgerTheme.colors.odometer.container, LedgerTheme.colors.odometer.content)
+                                TIMELINE_INCOME -> Triple(Icons.Default.Savings, LedgerTheme.colors.economy.container, LedgerTheme.colors.economy.content)
+                                else -> Triple(Icons.Default.Route, LedgerTheme.colors.economy.container, LedgerTheme.colors.economy.content)
                             }
                             PremiumCard(
                                 onClick = {
                                     val rawId = item.key.substringAfter('_')
                                     when (item.kind) {
-                                        0 -> onEditFuel(rawId)
-                                        1 -> onEditCost(rawId)
+                                        TIMELINE_FUEL -> onEditFuel(rawId)
+                                        TIMELINE_COST, TIMELINE_INCOME -> onEditCost(rawId)
                                         else -> onOpenTrip(rawId)
                                     }
                                 },
@@ -355,7 +297,7 @@ fun LogsScreen(
                                     IconSquircle(icon, bg, fg, size = 32.dp, iconSize = 16.dp, cornerRadius = 9.dp)
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(item.dt.take(16).replace('T', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(formatDayTime(item.dt, locale), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     Spacer(Modifier.width(8.dp))
@@ -365,7 +307,7 @@ fun LogsScreen(
                         }
                         if (timeline.size > visibleLimit) {
                             item(key = "load_more_timeline") {
-                                OutlinedButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                                SecondaryButton(onClick = { visibleLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
                                     Text("${stringResource(R.string.logs_load_more)} (${timeline.size - visibleLimit})")
                                 }
                             }
@@ -431,6 +373,74 @@ fun LogsScreen(
     }
 }
 
+private const val TIMELINE_FUEL = 0
+private const val TIMELINE_COST = 1
+private const val TIMELINE_INCOME = 2
+private const val TIMELINE_TRIP = 3
+
+/**
+ * One fuel or cost record. The title and amount share the first line; the [details] wrap below
+ * them, so large text sizes add lines instead of cutting numbers off.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LedgerEntryCard(
+    icon: ImageVector,
+    tone: LedgerTone,
+    title: String,
+    amount: String,
+    dateTime: String,
+    note: String,
+    deleteDescription: String,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    amountColor: Color = MaterialTheme.colorScheme.onSurface,
+    details: @Composable FlowRowScope.() -> Unit,
+) {
+    PremiumCard(onClick = onClick) {
+        Row(modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconSquircle(icon = icon, backgroundColor = tone.container, iconTint = tone.content)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(amount, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = amountColor)
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    EntryDetail(dateTime)
+                    details()
+                }
+                if (note.isNotEmpty()) {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = deleteDescription, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FlowRowScope.EntryDetail(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.align(Alignment.CenterVertically),
+    )
+}
+
 private val LocalDateTimeSaver: Saver<LocalDateTime, String> = Saver(
     save = { it.toString() },
     restore = { runCatching { LocalDateTime.parse(it) }.getOrElse { LocalDateTime.now() } },
@@ -457,7 +467,7 @@ internal fun fuelUnitPricePrefill(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FuelFormScreen(
     vm: MainViewModel,
@@ -737,7 +747,7 @@ fun FuelFormScreen(
             }
 
             Text("Fill Type", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(FillKind.FULL, FillKind.PARTIAL, FillKind.VIRTUAL).forEach { k ->
                     val label = if (k == FillKind.VIRTUAL) "Gauge Level" else k.name
                     FilterChip(selected = fillKind == k, onClick = { fillKind = k }, label = { Text(label) })
@@ -811,7 +821,7 @@ fun FuelFormScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = weatherText, onValueChange = { weatherText = it }, label = { Text("Weather (manual or opt-in)") }, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = {
+                    SecondaryButton(onClick = {
                         scope.launch {
                             val todayInZone = java.time.LocalDate.now(ZoneId.of(active.timezone))
                             val savedLoc = if (existing?.latitude != null && existing.longitude != null) {
@@ -854,9 +864,9 @@ fun FuelFormScreen(
                 AttachedReceiptsStrip(vm = vm, attachmentsFlow = attsFlow)
             }
 
-            Button(
+            PrimaryButton(
                 onClick = {
-                    val cmd = buildFuelCommand() ?: return@Button
+                    val cmd = buildFuelCommand() ?: return@PrimaryButton
                     scope.launch(Dispatchers.Main) {
                         val res = withContext(Dispatchers.IO) { vm.saveFuel(cmd, attachUri) }
                         when (res) {
@@ -874,9 +884,7 @@ fun FuelFormScreen(
                         }
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) { Text("Save Fuel Entry") }
             Spacer(Modifier.height(80.dp))
         }
@@ -931,7 +939,7 @@ fun FuelFormScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     ocr.candidates.quantity?.let { qtyText = it.plain() }
                     ocr.candidates.unitPrice?.let { unitPriceText = it.plain() }
                     ocr.candidates.total?.let { paidText = it.plain() }
@@ -1130,7 +1138,7 @@ fun CostFormScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = newCategoryName, onValueChange = { newCategoryName = it }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { vm.addCostCategory(newCategoryName); newCategoryName = "" }) { Text("Add") }
+                SecondaryButton(onClick = { vm.addCostCategory(newCategoryName); newCategoryName = "" }) { Text("Add") }
             }
 
             OutlinedTextField(value = vendorText, onValueChange = { vendorText = it }, label = { Text("Vendor / Place (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1169,9 +1177,9 @@ fun CostFormScreen(
                 )
             }
 
-            Button(
+            PrimaryButton(
                 onClick = {
-                    val cmd = buildCostCommand() ?: return@Button
+                    val cmd = buildCostCommand() ?: return@PrimaryButton
                     scope.launch(Dispatchers.Main) {
                         val res = withContext(Dispatchers.IO) { vm.saveCost(cmd, attachUri) }
                         when (res) {
@@ -1189,9 +1197,7 @@ fun CostFormScreen(
                         }
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) { Text("Save") }
             Spacer(Modifier.height(80.dp))
         }

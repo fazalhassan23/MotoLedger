@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -23,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +54,14 @@ import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
 import com.personal.vehicleledger.tracking.TripTrackingService
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import com.personal.vehicleledger.ui.components.LedgerTopBar
+import com.personal.vehicleledger.ui.components.ScreenHeader
+import com.personal.vehicleledger.ui.components.currentLocale
+import com.personal.vehicleledger.ui.components.formatDayTime
+import com.personal.vehicleledger.ui.components.humanizeCode
+import com.personal.vehicleledger.ui.components.humanizeStatus
+import com.personal.vehicleledger.ui.components.PrimaryButton
+import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChartPoint
@@ -67,6 +74,7 @@ import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
 import com.personal.vehicleledger.ui.components.formatDistance
+import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.WorkRule
@@ -88,6 +96,7 @@ fun TripsScreen(
     state: MainUiState,
     onOpenTrip: (String) -> Unit,
     onOpenLiveTracker: () -> Unit = {},
+    onOpenGarage: () -> Unit = {},
 ) {
     val active = state.activeVehicle
     val context = LocalContext.current
@@ -126,7 +135,12 @@ fun TripsScreen(
 
     if (active == null) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            EmptyStateCard("No Active Vehicle", "Add a vehicle in Garage before recording trips.")
+            EmptyStateCard(
+                "No Active Vehicle",
+                "Add a vehicle in Garage before recording trips.",
+                stringResource(R.string.action_go_to_garage),
+                onAction = onOpenGarage,
+            )
         }
         return
     }
@@ -135,18 +149,11 @@ fun TripsScreen(
     val catById = remember(state.tripCategories) { state.tripCategories.associateBy { it.id } }
     var tripLimit by remember(active.id) { mutableIntStateOf(100) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.nav_trips),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-            )
+    Column(
+        modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ScreenHeader(stringResource(R.string.nav_trips)) {
             VehicleSwitcherBar(
                 vehicles = state.vehicles,
                 activeVehicle = active,
@@ -158,17 +165,19 @@ fun TripsScreen(
         PremiumCard(onClick = if (state.activeSession != null) onOpenLiveTracker else null) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    IconSquircle(Icons.Default.GpsFixed, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, size = 34.dp, iconSize = 18.dp)
+                    IconSquircle(Icons.Default.GpsFixed, LedgerTheme.colors.fuel.container, LedgerTheme.colors.fuel.content, size = 34.dp, iconSize = 18.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.trips_recorder_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("Background-safe GPS tracking with Bluetooth auto-start.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = { showAutomationDialog = true }) { Text("Auto-Trip Rules") }
+                    IconButton(onClick = { showAutomationDialog = true }) {
+                        Icon(Icons.Default.Tune, contentDescription = "Auto-Trip Rules")
+                    }
                 }
                 val sess = state.activeSession
                 if (sess == null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
+                        PrimaryButton(
                             onClick = {
                                 val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                 if (hasFine) {
@@ -187,18 +196,15 @@ fun TripsScreen(
                                     permissionLauncher.launch(perms.toTypedArray())
                                 }
                             },
-                            shape = RoundedCornerShape(13.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                            modifier = Modifier.weight(1f).height(44.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.trips_start_gps))
                         }
-                        OutlinedButton(
+                        SecondaryButton(
                             onClick = { showManualDialog = true },
-                            shape = RoundedCornerShape(13.dp),
-                            modifier = Modifier.weight(1f).height(44.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.EditRoad, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -232,9 +238,9 @@ fun TripsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         StatusPill(
-                            text = "${sess.status} • ${sess.trigger}",
-                            backgroundColor = if (sess.status == "RECORDING") PvlBrandColors.EconGreenBg else PvlBrandColors.ServiceStoneBg,
-                            textColor = if (sess.status == "RECORDING") PvlBrandColors.EconGreenFg else PvlBrandColors.ServiceStoneFg,
+                            text = "${humanizeStatus(sess.status)} • ${humanizeCode(sess.trigger)}",
+                            backgroundColor = if (sess.status == "RECORDING") LedgerTheme.colors.economy.container else LedgerTheme.colors.neutral.container,
+                            textColor = if (sess.status == "RECORDING") LedgerTheme.colors.economy.content else LedgerTheme.colors.neutral.content,
                         )
                         Text(
                             text = listOfNotNull(elapsedText, liveDistText, speedText).joinToString(" • "),
@@ -256,16 +262,15 @@ fun TripsScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (sess.status == "RECORDING") {
-                            OutlinedButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE)) }) { Text("Pause") }
+                            SecondaryButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE)) }) { Text("Pause") }
                         } else {
-                            Button(onClick = { ContextCompat.startForegroundService(context, Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)) }) { Text("Resume") }
+                            PrimaryButton(onClick = { ContextCompat.startForegroundService(context, Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)) }) { Text("Resume") }
                         }
-                        Button(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP)) }) { Text("Stop & Save") }
+                        PrimaryButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP)) }) { Text("Stop & Save") }
                         TextButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_DISCARD)) }) { Text("Discard") }
                     }
-                    OutlinedButton(
+                    SecondaryButton(
                         onClick = onOpenLiveTracker,
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -279,13 +284,13 @@ fun TripsScreen(
         // Summary
         val totalDistM = state.trips.sumOf { it.distanceM ?: 0L }
         Text(
-            "${state.trips.size} trip(s) • Total: ${formatDistance(totalDistM, distUnit)}",
+            pluralStringResource(R.plurals.trips_summary, state.trips.size, state.trips.size, formatDistance(totalDistM, distUnit)),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         if (state.trips.isEmpty()) {
-            EmptyStateCard("No Trips Yet", "Start a live GPS recording or log a manual trip offline.")
+            EmptyStateCard("No Trips Yet", "Start a live GPS recording or log a manual trip offline.", icon = Icons.Default.Route)
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(state.trips.take(tripLimit), key = { it.id }) { t ->
@@ -294,24 +299,21 @@ fun TripsScreen(
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconSquircle(
                                 icon = Icons.Default.Route,
-                                backgroundColor = PvlBrandColors.EconGreenBg,
-                                iconTint = PvlBrandColors.EconGreenFg,
+                                backgroundColor = LedgerTheme.colors.economy.container,
+                                iconTint = LedgerTheme.colors.economy.content,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(t.startLocal.take(16).replace('T', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    StatusPill(
-                                        text = "$cat • ${t.source}",
-                                        backgroundColor = PvlBrandColors.ServiceStoneBg,
-                                        textColor = PvlBrandColors.ServiceStoneFg,
-                                    )
-                                }
                                 Text(
                                     listOfNotNull(t.startLabel, t.endLabel).joinToString(" → ").ifBlank { "Trip ${t.id.take(6)}" },
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${formatDayTime(t.startLocal, currentLocale())} • $cat",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 t.estimateDecimal?.let { rawEst ->
                                     val cleanEst = rawEst.toDecimalOrNull()?.setScale(2, RoundingMode.HALF_EVEN)?.plain() ?: rawEst
@@ -332,7 +334,7 @@ fun TripsScreen(
                 }
                 if (state.trips.size > tripLimit) {
                     item(key = "load_more_trips") {
-                        OutlinedButton(onClick = { tripLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
+                        SecondaryButton(onClick = { tripLimit += 100 }, modifier = Modifier.fillMaxWidth()) {
                             Text("${stringResource(R.string.logs_load_more)} (${state.trips.size - tripLimit})")
                         }
                     }
@@ -427,7 +429,7 @@ private fun TripAutomationDialog(
                 if (tab == 0) {
                     Text("Bind a vehicle Bluetooth device to auto-start & stop GPS trip tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!btGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        OutlinedButton(onClick = { btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }, modifier = Modifier.fillMaxWidth()) {
+                        SecondaryButton(onClick = { btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }, modifier = Modifier.fillMaxWidth()) {
                             Text("Grant Bluetooth Access to Pick Paired Device")
                         }
                     } else if (pairedDevices.isNotEmpty()) {
@@ -448,7 +450,7 @@ private fun TripAutomationDialog(
                         FilterChip(selected = disconnectPolicy == "STOP", onClick = { disconnectPolicy = "STOP" }, label = { Text("On Disconnect: Stop") })
                         FilterChip(selected = disconnectPolicy == "PAUSE", onClick = { disconnectPolicy = "PAUSE" }, label = { Text("Pause") })
                     }
-                    Button(
+                    PrimaryButton(
                         onClick = {
                             vm.saveBluetoothBinding(vehicleId, btAddress, btLabel, disconnectPolicy)
                             btAddress = ""; btLabel = ""
@@ -489,7 +491,7 @@ private fun TripAutomationDialog(
                             FilterChip(selected = workCatId == c.id, onClick = { workCatId = c.id }, label = { Text(c.name) })
                         }
                     }
-                    Button(
+                    PrimaryButton(
                         onClick = {
                             val sh = (startHourText.toIntOrNull() ?: 9).coerceIn(0, 23)
                             val sm = (startMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
@@ -561,9 +563,9 @@ private fun ManualTripDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val d = distText.toDecimalOrNull() ?: return@Button
-                if (d.signum() <= 0) return@Button
+            PrimaryButton(onClick = {
+                val d = distText.toDecimalOrNull() ?: return@PrimaryButton
+                if (d.signum() <= 0) return@PrimaryButton
                 val m = distUnit.toMetres(d)
                 val dur = minsText.toLongOrNull()?.let { it * 60_000L }
                 onSave(startDateTime, m, dur, startLabel, endLabel, catId, rateText.toDecimalOrNull(), notes)
@@ -603,9 +605,9 @@ fun TripDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Trip Detail") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            LedgerTopBar(
+                title = listOfNotNull(trip.startLabel, trip.endLabel).joinToString(" → ").ifBlank { "Trip Detail" },
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { showEditTrip = true }) { Icon(Icons.Default.Edit, contentDescription = "Edit trip") }
                     IconButton(onClick = {
@@ -625,7 +627,7 @@ fun TripDetailScreen(
             PremiumCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${trip.startLocal.take(16).replace('T', ' ')} • ${trip.source} (${com.personal.vehicleledger.ui.components.humanizeStatus(trip.status)})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${formatDayTime(trip.startLocal, currentLocale())} • ${humanizeCode(trip.source)} (${humanizeStatus(trip.status)})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("Distance: ${trip.distanceM?.let { formatDistance(it, distUnit) } ?: "Unknown"}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -705,17 +707,17 @@ fun TripDetailScreen(
             }
 
             if (trip.odoId == null && (trip.distanceM ?: 0L) > 0) {
-                Button(onClick = { vm.approveTripOdo(trip.id) }, modifier = Modifier.fillMaxWidth()) {
+                PrimaryButton(onClick = { vm.approveTripOdo(trip.id) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Propose & Apply Odometer Update (+${formatDistance(trip.distanceM!!, distUnit)})")
                 }
             } else if (trip.odoId != null) {
                 Text("Odometer observation recorded from this trip.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
 
-            OutlinedButton(
+            SecondaryButton(
                 onClick = { showDeleteConfirm = true },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                destructive = true,
             ) { Text("Delete Trip") }
         }
     }
@@ -768,7 +770,7 @@ fun TripDetailScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     val m = distText.toDecimalOrNull()?.takeIf { it.signum() >= 0 }?.let { distUnit.toMetres(it) } ?: trip.distanceM
                     val dur = minsText.toLongOrNull()?.let { it * 60_000L }
                     vm.updateTrip(trip, editDateTime, m, dur, startLabel, endLabel, catId, rateText.toDecimalOrNull(), notes)

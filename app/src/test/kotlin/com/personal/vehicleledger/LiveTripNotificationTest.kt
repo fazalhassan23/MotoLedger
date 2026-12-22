@@ -78,7 +78,7 @@ class LiveTripNotificationTest {
         assertEquals("TVS NTorq • Recording (Bluetooth)", model.title)
         assertEquals("Waiting for GPS lock… (±12 m)", model.collapsedText)
         assertTrue(model.expandedText.contains("Work"))
-        assertTrue(model.expandedText.contains("Odo: 5235 km"))
+        assertTrue(model.expandedText.contains("Odo: 5,235 km"))
         assertTrue(model.usesChronometer)
         assertEquals(1_000_000L, model.chronometerBaseEpochMs)
         assertFalse(model.expandedText.contains("BDT"))
@@ -127,7 +127,7 @@ class LiveTripNotificationTest {
         // 12.4 / 33.14 = 0.37417... -> ~0.37 L ; 0.37417... * 130 = 48.64 BDT
         assertEquals("12.4 km • 38 km/h • ~48.64 BDT", model.collapsedText)
         assertTrue(model.expandedText.contains("12.4 km • 38 km/h • Avg 26 km/h • Max 61 km/h"))
-        assertTrue(model.expandedText.contains("~0.37 L • ~48.64 BDT • Est. Odo: 5247.4 km"))
+        assertTrue(model.expandedText.contains("~0.37 L • ~48.64 BDT • Est. Odo: 5,247.4 km"))
         assertTrue(model.expandedText.contains("Moving 28:40 • 1 stop(s) • GPS ±8 m • Work"))
         assertTrue(model.usesChronometer)
         assertEquals(1_940_000L, model.chronometerBaseEpochMs) // 2_060_000 - (60_000 + 60_000)
@@ -316,7 +316,7 @@ class LiveTripNotificationTest {
         assertTrue("Expected vehicle title, got: $title", title.contains("Test NTorq • Recording"))
         assertTrue("Expected ~1.1 km in collapsed text, got: $text", text.contains("1.1 km"))
         assertTrue("Expected BDT estimate in expanded text, got: $bigText", bigText.contains("BDT"))
-        assertTrue("Expected Est. Odo in expanded text, got: $bigText", bigText.contains("Est. Odo: 1161.1 km"))
+        assertTrue("Expected Est. Odo in expanded text, got: $bigText", bigText.contains("Est. Odo: 1,161.1 km"))
         assertEquals(2, liveNotif.actions?.size ?: 0)
 
         // Pause -> Discard via service actions

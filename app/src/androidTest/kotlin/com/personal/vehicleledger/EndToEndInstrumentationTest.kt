@@ -108,7 +108,7 @@ class EndToEndInstrumentationTest {
 
         // Verify Dashboard displays computed 12.5 km/L and 8700 BDT fuel spend
         composeRule.onAllNodesWithText("12.5").assertCountEquals(2) // Latest + Weighted
-        composeRule.onNodeWithText("Fuel: 8700 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Fuel: 8,700 BDT").assertIsDisplayed()
 
         // Attempt lower odometer (1100 km) -> blocked with Confirm Odometer Reset? dialog
         composeRule.onNodeWithText("+ Fuel").performClick()
@@ -154,20 +154,20 @@ class EndToEndInstrumentationTest {
         }
 
         // Verify Home spending summary: Other 1500, Income 200, Net 1300
-        composeRule.onNodeWithText("Other: 1500 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Other: 1,500 BDT").assertIsDisplayed()
         composeRule.onNodeWithText("Income: 200 BDT").assertIsDisplayed()
-        composeRule.onNodeWithText("Net: 1300 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Net: 1,300 BDT").assertIsDisplayed()
 
         // Open More -> Analytics
         composeRule.onNodeWithText("More").performClick()
         composeRule.onNodeWithText("Analytics & Charts").performClick()
-        composeRule.onNodeWithText("Net spend: 1300 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Net spend: 1,300 BDT").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
 
         // Open Calculator
         composeRule.onNodeWithText("Fuel & Range Calculator").performClick()
         composeRule.onNodeWithText("Required Fuel: 24").assertIsDisplayed()
-        composeRule.onNodeWithText("Estimated Cost: 3000 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Estimated Cost: 3,000 BDT").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
 
         // Open Reports & verify Seller redaction

@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,6 +40,23 @@ import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.importexport.PdfReportRenderer
 import com.personal.vehicleledger.importexport.SelectiveExporter
+import com.personal.vehicleledger.ui.components.LedgerTabRow
+import com.personal.vehicleledger.ui.components.LedgerTopBar
+import com.personal.vehicleledger.ui.components.OverflowAction
+import com.personal.vehicleledger.ui.components.OverflowMenu
+import com.personal.vehicleledger.ui.components.ScreenHeader
+import com.personal.vehicleledger.ui.components.SwitchRow
+import com.personal.vehicleledger.ui.components.TopBarVehicleSwitcher
+import com.personal.vehicleledger.ui.components.currentLocale
+import com.personal.vehicleledger.ui.components.formatDay
+import com.personal.vehicleledger.ui.components.formatDistancePlain
+import com.personal.vehicleledger.ui.components.formatMonth
+import com.personal.vehicleledger.ui.components.formatNumber
+import com.personal.vehicleledger.ui.components.humanizeCode
+import com.personal.vehicleledger.ui.components.humanizeFuel
+import com.personal.vehicleledger.ui.components.humanizeStatus
+import com.personal.vehicleledger.ui.components.PrimaryButton
+import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.CameraScannerDialog
@@ -53,14 +69,15 @@ import com.personal.vehicleledger.ui.components.MediaLightboxDialog
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.ScanMode
 import com.personal.vehicleledger.ui.components.StatusPill
-import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
 import com.personal.vehicleledger.ui.components.vehicleIconForKind
 import com.personal.vehicleledger.ui.components.TcoDonutChart
 import com.personal.vehicleledger.ui.components.TcoStackedMonthlyBarChart
 import com.personal.vehicleledger.ui.components.TcoUnitEconomicsCard
-import com.personal.vehicleledger.ui.theme.PvlBrandColors
+import com.personal.vehicleledger.ui.home.EfficiencyDropCard
+import com.personal.vehicleledger.ui.home.economyChartPoints
+import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.pvl.domain.MaintenancePresets
 import com.pvl.domain.VehiclePresetType
 import com.pvl.domain.*
@@ -76,6 +93,7 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun MoreMenuScreen(
@@ -89,30 +107,27 @@ fun MoreMenuScreen(
 ) {
     val groups = listOf(
         "Fleet & Maintenance" to listOf(
-            MoreMenuRow(stringResource(R.string.more_garage), "Vehicles, fuel tanks, archive", Icons.Default.DirectionsCar, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenGarage),
-            MoreMenuRow(stringResource(R.string.more_reminders), "Service alerts and repeating costs", Icons.Default.NotificationsActive, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, onOpenReminders),
+            MoreMenuRow(stringResource(R.string.more_garage), "Vehicles, fuel tanks, archive", Icons.Default.DirectionsCar, LedgerTheme.colors.odometer.container, LedgerTheme.colors.odometer.content, onOpenGarage),
+            MoreMenuRow(stringResource(R.string.more_reminders), "Service alerts and repeating costs", Icons.Default.NotificationsActive, LedgerTheme.colors.fuel.container, LedgerTheme.colors.fuel.content, onOpenReminders),
         ),
         "Insights & Exports" to listOf(
-            MoreMenuRow(stringResource(R.string.more_analytics), "Economy trends, spend and price charts", Icons.Default.Analytics, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg, onOpenAnalytics),
-            MoreMenuRow(stringResource(R.string.more_reports), "Seller packet, tax logs and summaries", Icons.Default.Description, PvlBrandColors.ExpenseVioletBg, PvlBrandColors.ExpenseVioletFg, onOpenReports),
-            MoreMenuRow(stringResource(R.string.more_calculator), "Trip budget, range and consumption math", Icons.Default.Calculate, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenCalculator),
+            MoreMenuRow(stringResource(R.string.more_analytics), "Economy trends, spend and price charts", Icons.Default.Analytics, LedgerTheme.colors.economy.container, LedgerTheme.colors.economy.content, onOpenAnalytics),
+            MoreMenuRow(stringResource(R.string.more_reports), "Seller packet, tax logs and summaries", Icons.Default.Description, LedgerTheme.colors.expense.container, LedgerTheme.colors.expense.content, onOpenReports),
+            MoreMenuRow(stringResource(R.string.more_calculator), "Trip budget, range and consumption math", Icons.Default.Calculate, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, onOpenCalculator),
         ),
         "Backup & Preferences" to listOf(
-            MoreMenuRow(stringResource(R.string.more_backup), "Migrate archives and encrypted backups", Icons.Default.Backup, PvlBrandColors.OdoBlueBg, PvlBrandColors.OdoBlueFg, onOpenBackupImport),
-            MoreMenuRow(stringResource(R.string.more_settings), "Appearance, language and API status", Icons.Default.Settings, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, onOpenSettings),
+            MoreMenuRow(stringResource(R.string.more_backup), "Migrate archives and encrypted backups", Icons.Default.Backup, LedgerTheme.colors.odometer.container, LedgerTheme.colors.odometer.content, onOpenBackupImport),
+            MoreMenuRow(stringResource(R.string.more_settings), "Appearance, language and API status", Icons.Default.Settings, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, onOpenSettings),
         ),
     )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 14.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.more_header_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.more_header_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            ScreenHeader(stringResource(R.string.more_header_title), subtitle = stringResource(R.string.more_header_subtitle))
         }
         items(groups) { (groupTitle, rows) ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,7 +163,7 @@ private data class MoreMenuRow(
     val onClick: () -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
@@ -165,9 +180,9 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Garage") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            LedgerTopBar(
+                title = "Garage",
+                onBack = onBack,
                 actions = { IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, contentDescription = "Add vehicle") } },
             )
         }
@@ -188,56 +203,50 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconSquircle(
                                     icon = vehicleIconForKind(v.kind),
-                                    backgroundColor = if (isActive) PvlBrandColors.FuelPeachBg else PvlBrandColors.ServiceStoneBg,
-                                    iconTint = if (isActive) PvlBrandColors.FuelPeachFg else PvlBrandColors.ServiceStoneFg,
+                                    backgroundColor = if (isActive) LedgerTheme.colors.fuel.container else LedgerTheme.colors.neutral.container,
+                                    iconTint = if (isActive) LedgerTheme.colors.fuel.content else LedgerTheme.colors.neutral.content,
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(v.name + if (v.archived == 1) " (Archived)" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("${v.kind} • ${v.currency} • ${v.distanceUnit} • ${v.timezone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${humanizeCode(v.kind)} • ${v.currency} • ${v.distanceUnit.lowercase()} • ${v.timezone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     listOfNotNull(v.make, v.model, v.modelYear?.toString(), v.plate).takeIf { it.isNotEmpty() }?.let {
                                         Text(it.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 if (isActive) {
-                                    StatusPill("Active", PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
+                                    StatusPill("Active", LedgerTheme.colors.economy.container, LedgerTheme.colors.economy.content)
                                 }
                             }
                             val vTanks = tanksByVehicle[v.id].orEmpty()
                             if (vTanks.isNotEmpty()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     vTanks.forEach { t ->
                                         val econLbl = runCatching { EconomyUnit.valueOf(t.economyUnit).label }.getOrDefault(t.economyUnit)
                                         AssistChip(
                                             onClick = { editTank = t },
-                                            label = { Text("${t.name}: ${t.fuelFamily} • $econLbl", style = MaterialTheme.typography.labelSmall) },
+                                            label = { Text("${t.name}: ${humanizeFuel(t.fuelFamily)} • $econLbl", style = MaterialTheme.typography.labelSmall) },
                                         )
                                     }
                                 }
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                if (!isActive && v.archived == 0) {
-                                    FilledTonalButton(
-                                        onClick = { vm.selectVehicle(v.id) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    ) { Text("Select") }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!isActive && v.archived == 0) {
+                                        PrimaryButton(onClick = { vm.selectVehicle(v.id) }) { Text("Select") }
+                                    }
+                                    SecondaryButton(onClick = { gloveboxVehicle = v }) { Text("Glovebox") }
+                                    TextButton(onClick = { editVehicle = v }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Edit") }
                                 }
-                                TextButton(onClick = { editVehicle = v }) { Text("Edit") }
-                                TextButton(onClick = { addTankForVehicle = v }) { Text("+ Tank") }
-                                TextButton(onClick = { gloveboxVehicle = v }) { Text("Glovebox") }
-                                TextButton(onClick = { vm.archiveVehicle(v, v.archived == 0) }) { Text(if (v.archived == 0) "Archive" else "Restore") }
-                                TextButton(
-                                    onClick = {
-                                        scope.launch { deleteCandidate = v to vm.container.repo.previewDeleteVehicle(v.id) }
-                                    },
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                ) { Text("Delete") }
+                                OverflowMenu(
+                                    listOf(
+                                        OverflowAction("Add tank") { addTankForVehicle = v },
+                                        OverflowAction(if (v.archived == 0) "Archive" else "Restore") { vm.archiveVehicle(v, v.archived == 0) },
+                                        OverflowAction("Delete", destructive = true) {
+                                            scope.launch { deleteCandidate = v to vm.container.repo.previewDeleteVehicle(v.id) }
+                                        },
+                                    ),
+                                )
                             }
                         }
                     }
@@ -319,11 +328,11 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     val parsedDate = if (purchaseDateText.isBlank()) null else runCatching { LocalDate.parse(purchaseDateText.trim()) }.getOrNull()
                     if (purchaseDateText.isNotBlank() && parsedDate == null) {
                         dialogErr = "Invalid purchase date (use YYYY-MM-DD or tap calendar)."
-                        return@Button
+                        return@PrimaryButton
                     }
                     vm.addVehicle(
                         name, kind, make, model, null, null, null, currency, distUnit, fuelFam,
@@ -356,7 +365,7 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = { vm.addSecondTank(v.id, tName, ff, cap.toDecimalOrNull(), null); addTankForVehicle = null }) { Text("Add Tank") }
+                PrimaryButton(onClick = { vm.addSecondTank(v.id, tName, ff, cap.toDecimalOrNull(), null); addTankForVehicle = null }) { Text("Add Tank") }
             },
             dismissButton = { TextButton(onClick = { addTankForVehicle = null }) { Text("Cancel") } },
         )
@@ -410,11 +419,11 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     val parsedDate = if (purchaseDateText.isBlank()) null else runCatching { LocalDate.parse(purchaseDateText.trim()) }.getOrNull()
                     if (purchaseDateText.isNotBlank() && parsedDate == null) {
                         dialogErr = "Invalid purchase date (use YYYY-MM-DD or tap calendar)."
-                        return@Button
+                        return@PrimaryButton
                     }
                     vm.updateVehicle(
                         v, name, kind, make, model, yearText.toIntOrNull(), vin, plate, insurance,
@@ -461,7 +470,7 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     vm.updateTank(t, tName, dispUnit, econUnit, cap.toDecimalOrNull(), res.toDecimalOrNull())
                     editTank = null
                 }) { Text("Save") }
@@ -560,21 +569,21 @@ private fun VehicleGloveboxDialog(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showScanner = true }, modifier = Modifier.weight(1f)) {
+                    SecondaryButton(onClick = { showScanner = true }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Camera")
                     }
-                    OutlinedButton(onClick = { galleryPicker.launch("image/*") }, modifier = Modifier.weight(1f)) {
+                    SecondaryButton(onClick = { galleryPicker.launch("image/*") }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Gallery")
                     }
                 }
                 if (stagedUri != null) {
-                    Button(
+                    PrimaryButton(
                         onClick = {
-                            val uri = stagedUri ?: return@Button
+                            val uri = stagedUri ?: return@PrimaryButton
                             vm.addVehicleDocument(vehicle.id, uri, selectedRole, caption, if (trackExpiry) expiryDate else null)
                             stagedUri = null
                             caption = ""
@@ -602,7 +611,7 @@ private fun VehicleGloveboxDialog(
                                         modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
                                     )
                                 } else {
-                                    IconSquircle(Icons.Default.Description, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg)
+                                    IconSquircle(Icons.Default.Description, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(att.caption ?: att.role.replace('_', ' '), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -650,7 +659,7 @@ private fun VehicleGloveboxDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     val active = state.activeVehicle
@@ -693,18 +702,11 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Reminders & Recurring") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            LedgerTopBar(
+                title = "Reminders",
+                onBack = onBack,
                 actions = {
-                    if (state.vehicles.count { it.archived == 0 } > 1) {
-                        VehicleSwitcherBar(
-                            vehicles = state.vehicles,
-                            activeVehicle = active,
-                            onSelectVehicle = vm::selectVehicle,
-                            compact = true,
-                        )
-                    }
+                    TopBarVehicleSwitcher(state.vehicles, active, vm::selectVehicle)
                     IconButton(onClick = { if (tab == 0) showAddRem = true else showAddTemplate = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Add")
                     }
@@ -719,14 +721,11 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
 
         Column(modifier = Modifier.padding(pad).fillMaxSize()) {
-            TabRow(
-                selectedTabIndex = tab,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.secondary,
-            ) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Reminders (${state.reminders.size})") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Recurring (${state.templates.size})") })
-            }
+            LedgerTabRow(
+                titles = listOf("Reminders (${state.reminders.size})", "Recurring (${state.templates.size})"),
+                selectedIndex = tab,
+                onSelect = { tab = it },
+            )
             if (tab == 0) {
                 val defaultPresetType = when (active.kind.uppercase()) {
                     "MOTORCYCLE", "SCOOTER", "BIKE" -> VehiclePresetType.MOTORCYCLE
@@ -741,7 +740,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!notifGranted) {
                         item(key = "notif_perm_warning") {
-                            PremiumCard(containerColor = PvlBrandColors.FuelPeachBg.copy(alpha = 0.5f)) {
+                            PremiumCard(containerColor = LedgerTheme.colors.fuel.container) {
                                 Row(
                                     modifier = Modifier.padding(12.dp).fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -750,6 +749,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     Text(
                                         "Notifications are off — reminder alerts won't appear.",
                                         style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f),
                                     )
                                     TextButton(onClick = { ensureNotifPermission() }) { Text("Enable") }
@@ -760,8 +760,8 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     item(key = "quick_presets") {
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Quick Maintenance Presets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Quick Maintenance Presets", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                     if (missingPresets.isNotEmpty()) {
                                         TextButton(
                                             onClick = {
@@ -811,21 +811,28 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
                         val st = Reminders.evaluate(spec, today, state.latestOdoM)
                         val (pillBg, pillFg) = when (st.severity) {
-                            ReminderSeverity.URGENT, ReminderSeverity.DUE -> PvlBrandColors.DangerRedBg to PvlBrandColors.DangerRedFg
-                            ReminderSeverity.UPCOMING -> PvlBrandColors.FuelPeachBg to PvlBrandColors.FuelPeachFg
-                            else -> PvlBrandColors.EconGreenBg to PvlBrandColors.EconGreenFg
+                            ReminderSeverity.DUE -> LedgerTheme.colors.danger.container to LedgerTheme.colors.danger.content
+                            ReminderSeverity.URGENT, ReminderSeverity.UPCOMING -> LedgerTheme.colors.fuel.container to LedgerTheme.colors.fuel.content
+                            else -> LedgerTheme.colors.economy.container to LedgerTheme.colors.economy.content
                         }
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconSquircle(Icons.Default.Build, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, size = 32.dp, iconSize = 16.dp)
+                                    IconSquircle(Icons.Default.Build, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, size = 32.dp, iconSize = 16.dp)
                                     Spacer(Modifier.width(10.dp))
                                     Text(r.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    StatusPill("${com.personal.vehicleledger.ui.components.humanizeStatus(r.status)} • ${com.personal.vehicleledger.ui.components.humanizeStatus(st.severity.name)}", pillBg, pillFg)
+                                    StatusPill(
+                                        // An open reminder is described by how close it is; "Active" adds nothing.
+                                        if (r.status == "ACTIVE") humanizeStatus(st.severity.name) else humanizeStatus(r.status),
+                                        pillBg,
+                                        pillFg,
+                                    )
                                 }
-                                r.dueDate?.let { Text("Due date: $it (${st.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall) }
+                                r.dueDate?.let { Text("Due date: ${formatDay(it, currentLocale())} (${st.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 r.dueOdoM?.let { dueM ->
-                                    val remStr = st.distanceRemainingM?.let { rem -> formatDistance(rem, distUnit) } ?: "Odometer unknown"
+                                    val remStr = st.distanceRemainingM?.let { rem ->
+                                        if (rem < 0) "${formatDistance(-rem, distUnit)} overdue" else "${formatDistance(rem, distUnit)} left"
+                                    } ?: "Odometer unknown"
                                     Text("Due odo: ${formatDistance(dueM, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val odoPts = remember(state.odoObservations) {
                                         state.odoObservations.filter { it.valid == 1 }.mapNotNull { o ->
@@ -836,7 +843,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     if (pred != null) {
                                         val dailyKm = pred.avgDailyMetres.divide(BigDecimal(1000), 1, RoundingMode.HALF_EVEN).plain()
                                         Text(
-                                            "Predicted due: ${pred.estimatedDate} (~${pred.daysRemaining}d at $dailyKm km/day)",
+                                            "Predicted due: ${formatDay(pred.estimatedDate.toString(), currentLocale())} (~${pred.daysRemaining}d at $dailyKm km/day)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.secondary,
                                         )
@@ -853,34 +860,41 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     LinearProgressIndicator(
                                         progress = { p.toFloat() },
                                         color = pillFg,
+                                        drawStopIndicator = {},
                                         trackColor = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                                     )
                                 }
-                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
-                                        Button(
-                                            onClick = { logServiceReminder = r },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                        ) { Text("Log Service") }
-                                        OutlinedButton(onClick = { completeOnlyReminder = r }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
-                                        TextButton(onClick = { vm.snoozeReminder(r) }) { Text("Snooze 3d") }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
+                                            PrimaryButton(onClick = { logServiceReminder = r }) { Text("Log Service") }
+                                            SecondaryButton(onClick = { completeOnlyReminder = r }) { Text("Complete") }
+                                        }
                                     }
-                                    if (r.occurrence > 0) {
-                                        TextButton(onClick = {
-                                            scope.launch {
-                                                val linkedId = vm.getLastReminderLinkedCostId(r.id)
-                                                if (linkedId != null) {
-                                                    undoLinkedCostReminder = r
-                                                } else {
-                                                    vm.undoReminder(r.id, deleteLinkedCost = false)
-                                                }
+                                    OverflowMenu(
+                                        buildList {
+                                            if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
+                                                add(OverflowAction("Snooze 3 days") { vm.snoozeReminder(r) })
                                             }
-                                        }) { Text("Undo") }
-                                    }
-                                    TextButton(onClick = { editReminder = r }) { Text("Edit") }
-                                    TextButton(onClick = { deleteReminder = r }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                            if (r.occurrence > 0) {
+                                                add(
+                                                    OverflowAction("Undo last completion") {
+                                                        scope.launch {
+                                                            val linkedId = vm.getLastReminderLinkedCostId(r.id)
+                                                            if (linkedId != null) {
+                                                                undoLinkedCostReminder = r
+                                                            } else {
+                                                                vm.undoReminder(r.id, deleteLinkedCost = false)
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                            add(OverflowAction("Edit") { editReminder = r })
+                                            add(OverflowAction("Delete", destructive = true) { deleteReminder = r })
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -897,19 +911,17 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         }
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("${t.title} (${com.personal.vehicleledger.ui.components.humanizeStatus(t.status)})", fontWeight = FontWeight.Bold)
-                                Text("$catName • ${t.direction} • $intervalLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Expected: ${formatMoney(t.amountDecimal, t.currency, state.prefs.privacyMode)} • Next: ${t.nextDate ?: t.anchorDate}", style = MaterialTheme.typography.bodySmall)
+                                Text("${t.title} (${humanizeStatus(t.status)})", fontWeight = FontWeight.Bold)
+                                Text("$catName • ${humanizeCode(t.direction)} • $intervalLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Expected: ${formatMoney(t.amountDecimal, t.currency, state.prefs.privacyMode)} • Next: ${formatDay(t.nextDate ?: t.anchorDate, currentLocale())}", style = MaterialTheme.typography.bodySmall)
                                 Text("Forecast templates are excluded from actual spending until posted.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (t.status == "ACTIVE") {
-                                        Button(
+                                        PrimaryButton(
                                             onClick = { vm.postTemplateNow(t) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                                         ) { Text("Post Next") }
                                     }
-                                    OutlinedButton(onClick = { vm.toggleRecurringTemplateStatus(t) }, shape = RoundedCornerShape(10.dp)) {
+                                    SecondaryButton(onClick = { vm.toggleRecurringTemplateStatus(t) }) {
                                         Text(if (t.status == "ACTIVE") "Pause" else "Resume")
                                     }
                                     TextButton(onClick = { editTemplate = t }) { Text("Edit") }
@@ -948,15 +960,15 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     val d = if (dueDateText.isBlank()) null else runCatching { LocalDate.parse(dueDateText.trim()) }.getOrNull()
-                    if (dueDateText.isNotBlank() && d == null) { dialogErr = "Invalid due date (use YYYY-MM-DD)."; return@Button }
+                    if (dueDateText.isNotBlank() && d == null) { dialogErr = "Invalid due date (use YYYY-MM-DD)."; return@PrimaryButton }
                     val odoDec = if (dueOdoText.isBlank()) null else dueOdoText.toDecimalOrNull()
-                    if (dueOdoText.isNotBlank() && (odoDec == null || odoDec.signum() < 0)) { dialogErr = "Invalid due odometer."; return@Button }
+                    if (dueOdoText.isNotBlank() && (odoDec == null || odoDec.signum() < 0)) { dialogErr = "Invalid due odometer."; return@PrimaryButton }
                     val rm = if (repMonths.isBlank()) null else repMonths.toDecimalOrNull()?.toInt()
-                    if (repMonths.isNotBlank() && (rm == null || rm <= 0)) { dialogErr = "Invalid repeat months."; return@Button }
+                    if (repMonths.isNotBlank() && (rm == null || rm <= 0)) { dialogErr = "Invalid repeat months."; return@PrimaryButton }
                     val rKmDec = if (repKm.isBlank()) null else repKm.toDecimalOrNull()
-                    if (repKm.isNotBlank() && (rKmDec == null || rKmDec.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@Button }
+                    if (repKm.isNotBlank() && (rKmDec == null || rKmDec.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@PrimaryButton }
                     vm.saveReminder(active.id, title, d, odoDec?.let { du.toMetres(it) }, rm, rKmDec?.let { du.toMetres(it) }, 7, 500_000L, null)
                     ensureNotifPermission()
                     showAddRem = false
@@ -1012,14 +1024,14 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                PrimaryButton(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@PrimaryButton }
                     val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
-                    if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@Button }
+                    if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@PrimaryButton }
                     val aDate = runCatching { LocalDate.parse(anchor.trim()) }.getOrNull()
-                    if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@Button }
+                    if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@PrimaryButton }
                     val ivVal = intervalText.toDecimalOrNull()?.toInt()
-                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@Button }
+                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@PrimaryButton }
                     vm.saveRecurringTemplate(
                         active.id, categoryId, title, amtVal, active.currency, direction, aDate,
                         intervalMonths = if (!useDays) ivVal else null,
@@ -1080,17 +1092,17 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                PrimaryButton(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@PrimaryButton }
                     val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
-                    if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@Button }
+                    if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@PrimaryButton }
                     val aDate = runCatching { LocalDate.parse(anchor.trim()) }.getOrNull()
-                    if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@Button }
+                    if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@PrimaryButton }
                     val ivVal = intervalText.toDecimalOrNull()?.toInt()
-                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@Button }
+                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@PrimaryButton }
                     if (aDate.toString() != tpl.anchorDate && aDate.isBefore(today)) {
                         confirmPastAnchor = aDate
-                        return@Button
+                        return@PrimaryButton
                     }
                     vm.updateRecurringTemplate(
                         tpl, categoryId, title, amtVal, direction, aDate,
@@ -1112,7 +1124,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 title = { Text("Post Past Occurrences?") },
                 text = { Text("You changed the start date to $pastDate (in the past). Do you want to post missed past occurrences from $pastDate, or only schedule upcoming dates from today?") },
                 confirmButton = {
-                    Button(onClick = {
+                    PrimaryButton(onClick = {
                         vm.updateRecurringTemplate(
                             tpl, categoryId, title, amtVal, direction, pastDate,
                             intervalMonths = if (!useDays) ivVal else null,
@@ -1191,21 +1203,21 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
                     if (parsedDate == null) {
                         dialogErr = "Enter a valid date (YYYY-MM-DD)."
-                        return@Button
+                        return@PrimaryButton
                     }
                     val odoVal = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
                     if (odoText.isNotBlank() && (odoVal == null || odoVal.signum() < 0)) {
                         dialogErr = "Enter a valid odometer number."
-                        return@Button
+                        return@PrimaryButton
                     }
                     val amtVal = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
                     if (amountText.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) {
                         dialogErr = "Enter a valid non-negative cost amount."
-                        return@Button
+                        return@PrimaryButton
                     }
                     vm.completeReminderWithCost(
                         reminder = rem,
@@ -1254,16 +1266,16 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
                     if (parsedDate == null) {
                         dialogErr = "Enter a valid date (YYYY-MM-DD)."
-                        return@Button
+                        return@PrimaryButton
                     }
                     val odoVal = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
                     if (odoText.isNotBlank() && odoVal == null) {
                         dialogErr = "Enter a valid odometer number."
-                        return@Button
+                        return@PrimaryButton
                     }
                     vm.completeReminder(rem.id, createCostDraft = false, completedDate = parsedDate, completedOdoM = odoVal?.let { du.toMetres(it) })
                     completeOnlyReminder = null
@@ -1279,7 +1291,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             title = { Text("Undo Completion?") },
             text = { Text("This completion has a linked service cost. Do you want to remove the linked cost too?") },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     vm.undoReminder(rem.id, deleteLinkedCost = true)
                     undoLinkedCostReminder = null
                 }) { Text("Undo & Remove Cost") }
@@ -1323,16 +1335,16 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                PrimaryButton(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@PrimaryButton }
                     val d = if (dueDateText.isBlank()) null else runCatching { LocalDate.parse(dueDateText.trim()) }.getOrNull()
-                    if (dueDateText.isNotBlank() && d == null) { dialogErr = "Invalid due date (YYYY-MM-DD)."; return@Button }
+                    if (dueDateText.isNotBlank() && d == null) { dialogErr = "Invalid due date (YYYY-MM-DD)."; return@PrimaryButton }
                     val odoDec = if (dueOdoText.isBlank()) null else dueOdoText.toDecimalOrNull()
-                    if (dueOdoText.isNotBlank() && (odoDec == null || odoDec.signum() < 0)) { dialogErr = "Invalid due odometer."; return@Button }
+                    if (dueOdoText.isNotBlank() && (odoDec == null || odoDec.signum() < 0)) { dialogErr = "Invalid due odometer."; return@PrimaryButton }
                     val rm = if (repMonths.isBlank()) null else repMonths.toDecimalOrNull()?.toInt()
-                    if (repMonths.isNotBlank() && (rm == null || rm <= 0)) { dialogErr = "Invalid repeat months."; return@Button }
+                    if (repMonths.isNotBlank() && (rm == null || rm <= 0)) { dialogErr = "Invalid repeat months."; return@PrimaryButton }
                     val rd = if (repDist.isBlank()) null else repDist.toDecimalOrNull()
-                    if (repDist.isNotBlank() && (rd == null || rd.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@Button }
+                    if (repDist.isNotBlank() && (rd == null || rd.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@PrimaryButton }
                     vm.updateReminder(rem, title, d, odoDec?.let { du.toMetres(it) }, rm, rd?.let { du.toMetres(it) }, note)
                     editReminder = null
                 }) { Text("Save") }
@@ -1364,24 +1376,16 @@ private enum class AnalyticsRange(val label: String) {
     ALL("All"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Analytics & Charts") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            LedgerTopBar(
+                title = "Analytics",
+                onBack = onBack,
                 actions = {
-                    if (state.vehicles.count { it.archived == 0 } > 1) {
-                        VehicleSwitcherBar(
-                            vehicles = state.vehicles,
-                            activeVehicle = active,
-                            onSelectVehicle = onSelectVehicle,
-                            compact = true,
-                        )
-                    }
+                    TopBarVehicleSwitcher(state.vehicles, active, onSelectVehicle)
                 },
             )
         }
@@ -1451,7 +1455,6 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
         }
         val totalSpanM = measuredSegs.sumOf { it.distanceM }
         val runningCostPerKm = if (totalSpanM > 0 && totals.net.signum() > 0) Analytics.perKm(totals.net, totalSpanM) else null
-        val anomaly = Analytics.detectConsumptionAnomaly(measuredSegs, econUnit)
         val leaderboard = Analytics.stationLeaderboard(measuredSegs, stationByFuelId, econUnit)
         val categorySpend = Analytics.byCategory(costRecs, active.currency)
         val tripTaxSummary = Analytics.summarizeTripsByClass(
@@ -1471,12 +1474,11 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                 .minByOrNull { it.second.daysRemaining }
         }
 
-        val econPts = measuredSegs.mapIndexedNotNull { i, s ->
-            s.economy(econUnit)?.let { ChartPoint("#${i + 1}", it.toDouble()) }
-        }
-        val spendPts = byMonth.entries.map { (m, b) -> ChartPoint(m.toString(), b.gross.toDouble()) }
+        val locale = currentLocale()
+        val econPts = economyChartPoints(measuredSegs, state.fuels, econUnit, locale)
+        val spendPts = byMonth.entries.map { (m, b) -> ChartPoint(formatMonth(m, locale), b.gross.toDouble()) }
         val pricePts = filteredFuels.filter { tank == null || it.tankId == tank.id }.reversed().mapNotNull { f ->
-            f.unitPriceDecimal?.toDecimalOrNull()?.let { ChartPoint(f.localDatetime.take(10), it.toDouble()) }
+            f.unitPriceDecimal?.toDecimalOrNull()?.let { ChartPoint(formatDay(f.localDatetime, locale), it.toDouble()) }
         }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1503,17 +1505,17 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
             PremiumCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IconSquircle(Icons.Default.Analytics, PvlBrandColors.EconGreenBg, PvlBrandColors.EconGreenFg)
+                        IconSquircle(Icons.Default.Analytics, LedgerTheme.colors.economy.container, LedgerTheme.colors.economy.content)
                         Column {
-                            Text("${selectedRange.label} Totals (${active.currency})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(if (selectedRange == AnalyticsRange.ALL) "All-time totals" else "${selectedRange.label} totals", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("Fuel fills: ${filteredFuels.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Text("Fuel spend: ${formatMoney(totals.fuel.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Other expenses: ${formatMoney(totals.expense.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Income: ${formatMoney(totals.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Net spend: ${formatMoney(totals.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Fuel spend: ${formatMoney(totals.fuel, active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Other expenses: ${formatMoney(totals.expense, active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Income: ${formatMoney(totals.income, active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Net spend: ${formatMoney(totals.net, active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (runningCostPerKm != null && !state.prefs.privacyMode) {
                         val perUnit = if (distUnit == DistanceUnit.MI) {
                             totals.net.divide(distUnit.fromMetres(totalSpanM), MC)
@@ -1521,7 +1523,7 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                         Text(
                             "Running cost (measured intervals): ${perUnit.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/${distUnit.label}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = PvlBrandColors.EconGreenFg,
+                            color = LedgerTheme.colors.economy.content,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -1529,25 +1531,14 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                 }
             }
 
-            if (anomaly != null) {
-                val dropPct = anomaly.dropFraction.multiply(BigDecimal(100), MC).setScale(1, RoundingMode.HALF_EVEN).plain()
-                PremiumCard(containerColor = PvlBrandColors.DangerRedBg.copy(alpha = 0.45f), borderColor = PvlBrandColors.DangerRedFg.copy(alpha = 0.5f)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Efficiency Anomaly (-$dropPct%)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PvlBrandColors.DangerRedFg)
-                        Text(
-                            "Latest fill (${anomaly.latestEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()}) vs baseline (${anomaly.baselineEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}).",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
+            EfficiencyDropCard(measuredSegs, econUnit)
 
             nextPredictedService?.let { (rem, pred) ->
                 PremiumCard {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Predictive Next Service ETA", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         val dailyKm = pred.avgDailyMetres.divide(BigDecimal(1000), 1, RoundingMode.HALF_EVEN).plain()
-                        Text("${rem.title}: predicted ${pred.estimatedDate} (~${pred.daysRemaining} days at $dailyKm km/day)", style = MaterialTheme.typography.bodySmall)
+                        Text("${rem.title}: predicted ${formatDay(pred.estimatedDate.toString(), locale)} (~${pred.daysRemaining} days at $dailyKm km/day)", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -1559,14 +1550,17 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                         Text("Expense Breakdown by Category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         categorySpend.entries.forEach { (cat, amt) ->
                             val frac = amt.divide(totalCat, MC).toFloat().coerceIn(0f, 1f)
-                            val pct = (frac * 100f).toInt()
+                            val pct = (frac * 100f).roundToInt()
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(cat, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                                    Text("${formatMoney(amt.plain(), active.currency, state.prefs.privacyMode)} ($pct%)", style = MaterialTheme.typography.bodySmall)
+                                    Text("${formatMoney(amt, active.currency, state.prefs.privacyMode)} ($pct%)", style = MaterialTheme.typography.bodySmall)
                                 }
                                 LinearProgressIndicator(
                                     progress = { frac },
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    drawStopIndicator = {},
                                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                                 )
                             }
@@ -1581,7 +1575,7 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                         Text("Work vs Private Tax Mileage", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
                             "Work/Business: ${tripTaxSummary.workCount} trips • ${formatDistance(tripTaxSummary.workDistanceM, distUnit)}" +
-                                if (!state.prefs.privacyMode && tripTaxSummary.workEstimate.signum() > 0) " • Est. ${tripTaxSummary.workEstimate.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}" else "",
+                                if (!state.prefs.privacyMode && tripTaxSummary.workEstimate.signum() > 0) " • Est. ${formatMoney(tripTaxSummary.workEstimate, active.currency)}" else "",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
@@ -1611,7 +1605,7 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                                     "${row.weightedEconomy.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = PvlBrandColors.EconGreenFg,
+                                    color = LedgerTheme.colors.economy.content,
                                 )
                             }
                         }
@@ -1621,7 +1615,7 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
 
             ChartWithTableToggle("Fuel Economy History", econUnit.label, econPts)
             ChartWithTableToggle("Monthly Gross Spending", active.currency, spendPts, isBar = true)
-            ChartWithTableToggle("Fuel Unit Price Trend", "${active.currency}/unit", pricePts)
+            ChartWithTableToggle("Fuel Unit Price Trend", "${active.currency}/${tank?.canonicalUnit ?: "unit"}", pricePts)
         }
     }
 }
@@ -1688,7 +1682,7 @@ internal fun buildReportDataset(
         fuels = filteredFuels.map { f ->
             ReportFuelItem(
                 date = f.localDatetime.take(10),
-                odoDisplay = odoById[f.odoId]?.let { formatDistance(it.logicalM, distUnit) } ?: "-",
+                odoDisplay = odoById[f.odoId]?.let { formatDistancePlain(it.logicalM, distUnit) } ?: "-",
                 quantity = f.originalQuantity.toDecimalOrNull() ?: BigDecimal.ZERO,
                 unit = runCatching { QuantityUnit.valueOf(f.originalUnit) }.getOrDefault(QuantityUnit.L),
                 paid = f.paidDecimal?.toDecimalOrNull(),
@@ -1709,7 +1703,7 @@ internal fun buildReportDataset(
                 amount = c.amountDecimal?.toDecimalOrNull(),
                 currency = c.currency,
                 direction = Direction.valueOf(c.direction),
-                odoDisplay = c.odoId?.let { odoById[it] }?.let { formatDistance(it.logicalM, distUnit) },
+                odoDisplay = c.odoId?.let { odoById[it] }?.let { formatDistancePlain(it.logicalM, distUnit) },
                 notes = c.notes,
             )
         },
@@ -1763,7 +1757,7 @@ internal fun buildReportDataset(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
@@ -1775,18 +1769,11 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Reports") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            LedgerTopBar(
+                title = "Reports",
+                onBack = onBack,
                 actions = {
-                    if (state.vehicles.count { it.archived == 0 } > 1) {
-                        VehicleSwitcherBar(
-                            vehicles = state.vehicles,
-                            activeVehicle = active,
-                            onSelectVehicle = onSelectVehicle,
-                            compact = true,
-                        )
-                    }
+                    TopBarVehicleSwitcher(state.vehicles, active, onSelectVehicle)
                 },
             )
         }
@@ -1806,33 +1793,29 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
         val previewText = remember(doc) { ReportBuilder.toPlainText(doc) }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 ReportRangePreset.entries.forEach { preset ->
                     FilterChip(
                         selected = selectedRange == preset,
                         onClick = { selectedRange = preset },
-                        label = { Text(preset.label, maxLines = 1) },
-                        modifier = Modifier.weight(1f),
+                        label = { Text(preset.label) },
                     )
                 }
             }
 
             val hasCapitalTco = active.purchasePriceDecimal != null && active.resaleValueDecimal != null
-            ReportType.entries.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    pair.forEach { rt ->
-                        val chipLabel = if (rt == ReportType.COST_OF_OWNERSHIP && !hasCapitalTco) "Operating Cost" else rt.title
-                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(chipLabel, maxLines = 1) }, modifier = Modifier.weight(1f))
-                    }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ReportType.entries.forEach { type ->
+                    val label = if (type == ReportType.COST_OF_OWNERSHIP && !hasCapitalTco) "Operating Cost" else type.title
+                    FilterChip(selected = selectedType == type, onClick = { selectedType = type }, label = { Text(label) })
                 }
             }
 
             if (selectedType == ReportType.SELLER) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = sellerIncludeVin, onCheckedChange = { sellerIncludeVin = it })
-                    Text("Include VIN/Plate", modifier = Modifier.weight(1f))
-                    Checkbox(checked = sellerIncludePrices, onCheckedChange = { sellerIncludePrices = it })
-                    Text("Include Prices")
+                PremiumCard {
+                    SwitchRow("Include VIN and plate", sellerIncludeVin, { sellerIncludeVin = it })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SwitchRow("Include prices", sellerIncludePrices, { sellerIncludePrices = it })
                 }
             }
 
@@ -1856,19 +1839,17 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
+                PrimaryButton(
                     onClick = {
                         val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.pdf", "application/pdf") { out ->
                             PdfReportRenderer.render(doc, out)
                         }
                         context.startActivity(Intent.createChooser(intent, "Share PDF Report"))
                     },
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                     modifier = Modifier.weight(1f),
                 ) { Text("Share PDF") }
 
-                OutlinedButton(
+                SecondaryButton(
                     onClick = {
                         val csv = ReportBuilder.toCsv(doc, spreadsheetSafe = true)
                         val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.csv", "text/csv") { out ->
@@ -1876,7 +1857,6 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
                         }
                         context.startActivity(Intent.createChooser(intent, "Share CSV"))
                     },
-                    shape = RoundedCornerShape(13.dp),
                     modifier = Modifier.weight(1f),
                 ) { Text("Share CSV") }
             }
@@ -1888,7 +1868,7 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, onBack: () -> Unit) {
     val active = state.activeVehicle
@@ -1906,24 +1886,17 @@ fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {},
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Fuel Calculator") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            LedgerTopBar(
+                title = "Fuel Calculator",
+                onBack = onBack,
                 actions = {
-                    if (state.vehicles.count { it.archived == 0 } > 1) {
-                        VehicleSwitcherBar(
-                            vehicles = state.vehicles,
-                            activeVehicle = active,
-                            onSelectVehicle = onSelectVehicle,
-                            compact = true,
-                        )
-                    }
+                    TopBarVehicleSwitcher(state.vehicles, active, onSelectVehicle)
                 },
             )
         }
     ) { pad ->
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Trip Fuel & Cost") })
                 FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Range") })
                 FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("Efficiency") })
@@ -1936,10 +1909,10 @@ fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {},
                 val d = distKm.toDecimalOrNull(); val e = economy.toDecimalOrNull(); val p = unitPrice.toDecimalOrNull()
                 if (d != null && e != null) {
                     when (val res = TripCalculator.required(d, e, econUnit, p)) {
-                        is DomainResult.Ok -> PremiumCard(containerColor = PvlBrandColors.EconGreenBg) {
+                        is DomainResult.Ok -> PremiumCard(containerColor = LedgerTheme.colors.economy.container) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Required Fuel: ${res.value.quantity.setScale(2, RoundingMode.HALF_EVEN).plain()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                res.value.cost?.let { Text("Estimated Cost: ${it.setScale(2, RoundingMode.HALF_EVEN).plain()} $currency", style = MaterialTheme.typography.bodyMedium) }
+                                Text("Required Fuel: ${formatNumber(res.value.quantity)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                res.value.cost?.let { Text("Estimated Cost: ${formatMoney(it, currency)}", style = MaterialTheme.typography.bodyMedium) }
                             }
                         }
                         is DomainResult.Err -> Text(res.error.describe(), color = MaterialTheme.colorScheme.error)
@@ -1952,8 +1925,8 @@ fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {},
                 val lv = level.toDecimalOrNull(); val rv = reserve.toDecimalOrNull(); val e = economy.toDecimalOrNull()
                 if (lv != null && e != null) {
                     when (val res = TripCalculator.rangeKm(lv, rv, e, econUnit)) {
-                        is DomainResult.Ok -> ElevatedCard(Modifier.fillMaxWidth()) {
-                            Text("Usable Range: ${res.value.setScale(1, RoundingMode.HALF_EVEN).plain()} km", modifier = Modifier.padding(14.dp), fontWeight = FontWeight.Bold)
+                        is DomainResult.Ok -> PremiumCard(containerColor = LedgerTheme.colors.economy.container) {
+                            Text("Usable Range: ${res.value.setScale(1, RoundingMode.HALF_EVEN).plain()} km", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         is DomainResult.Err -> Text(res.error.describe(), color = MaterialTheme.colorScheme.error)
                     }
@@ -1964,8 +1937,8 @@ fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {},
                 val d = distKm.toDecimalOrNull(); val q = qty.toDecimalOrNull()
                 if (d != null && q != null) {
                     when (val res = TripCalculator.efficiency(d, q, econUnit)) {
-                        is DomainResult.Ok -> ElevatedCard(Modifier.fillMaxWidth()) {
-                            Text("Efficiency: ${res.value.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}", modifier = Modifier.padding(14.dp), fontWeight = FontWeight.Bold)
+                        is DomainResult.Ok -> PremiumCard(containerColor = LedgerTheme.colors.economy.container) {
+                            Text("Efficiency: ${res.value.setScale(2, RoundingMode.HALF_EVEN).plain()} ${econUnit.label}", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         is DomainResult.Err -> Text(res.error.describe(), color = MaterialTheme.colorScheme.error)
                     }
