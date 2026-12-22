@@ -766,10 +766,10 @@ class LedgerRepository(
             reminderDao.upsert(
                 r.copy(
                     status = if (next != null) "ACTIVE" else "COMPLETED",
-                    dueDate = next?.dueDate?.toString() ?: r.dueDate,
-                    dueOdoM = next?.dueOdoM ?: r.dueOdoM,
+                    dueDate = if (next != null) next.dueDate?.toString() else r.dueDate,
+                    dueOdoM = if (next != null) next.dueOdoM else r.dueOdoM,
                     anchorDate = next?.anchorDate?.toString() ?: r.anchorDate,
-                    anchorOdoM = next?.anchorOdoM ?: r.anchorOdoM,
+                    anchorOdoM = if (next != null) next.anchorOdoM else r.anchorOdoM,
                     occurrence = nextOcc,
                     updatedMs = now,
                 )
@@ -778,22 +778,44 @@ class LedgerRepository(
         }
     }
 
-    suspend fun undoLastReminderCompletion(reminderId: String): Boolean {
-        return db.withTransaction {
-            val r = reminderDao.getById(reminderId) ?: return@withTransaction false
-            val comp = reminderDao.getCompletion(reminderId, r.occurrence) ?: return@withTransaction false
+    suspend fun lastReminderCompletion(reminderId: String): ReminderCompletionEntity? {
+        val r = reminderDao.getById(reminderId) ?: return null
+        return reminderDao.getCompletion(reminderId, r.occurrence)
+    }
+
+    suspend fun undoLastReminderCompletion(reminderId: String, deleteLinkedCost: Boolean = false): Boolean {
+        val orphans = db.withTransaction {
+            val r = reminderDao.getById(reminderId) ?: return@withTransaction null
+            val comp = reminderDao.getCompletion(reminderId, r.occurrence) ?: return@withTransaction null
+            val prevOcc = (r.occurrence - 1).coerceAtLeast(0)
+            val prevComp = if (prevOcc > 0) reminderDao.getCompletion(reminderId, prevOcc) else null
             reminderDao.deleteCompletion(comp.id)
+            var deadMedia: List<MediaEntity> = emptyList()
+            if (deleteLinkedCost && comp.linkedCostId != null) {
+                val linked = costDao.getById(comp.linkedCostId)
+                if (linked != null) {
+                    importDao.markTombstoneByTargetId(linked.id)
+                    costDao.deleteById(linked.id)
+                    linked.odoId?.let { odoDao.deleteObservation(it) }
+                    deadMedia = mediaDao.findUnreferencedMedia()
+                    deadMedia.forEach { mediaDao.deleteMediaById(it.id) }
+                }
+            }
             reminderDao.upsert(
                 r.copy(
                     status = "ACTIVE",
                     dueDate = comp.previousDueDate,
                     dueOdoM = comp.previousDueOdoM,
-                    occurrence = (r.occurrence - 1).coerceAtLeast(0),
+                    anchorDate = prevComp?.completedDate,
+                    anchorOdoM = prevComp?.completedOdoM,
+                    occurrence = prevOcc,
                     updatedMs = clockMillis(),
                 )
             )
-            true
-        }
+            deadMedia
+        } ?: return false
+        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+        return true
     }
 
     suspend fun latestValidOdoM(vehicleId: String): Long? {

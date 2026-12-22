@@ -634,6 +634,9 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var showAddRem by remember { mutableStateOf(false) }
     var showAddTemplate by remember { mutableStateOf(false) }
     var logServiceReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var completeOnlyReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var undoLinkedCostReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    val scope = rememberCoroutineScope()
     val today = LocalDate.now()
 
     Scaffold(
@@ -765,6 +768,13 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                         )
                                     }
                                 }
+                                if (r.repeatDistanceM != null && r.dueOdoM == null && r.status == "ACTIVE") {
+                                    Text(
+                                        "Odometer reading needed to schedule next distance target.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                                 st.progress?.let { p ->
                                     LinearProgressIndicator(
                                         progress = { p.toFloat() },
@@ -780,10 +790,19 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                                         ) { Text("Log Service") }
-                                        OutlinedButton(onClick = { vm.completeReminder(r.id, createCostDraft = false) }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
+                                        OutlinedButton(onClick = { completeOnlyReminder = r }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
                                         TextButton(onClick = { vm.snoozeReminder(r) }) { Text("Snooze 3d") }
                                         if (r.occurrence > 0) {
-                                            TextButton(onClick = { vm.undoReminder(r.id) }) { Text("Undo") }
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    val linkedId = vm.getLastReminderLinkedCostId(r.id)
+                                                    if (linkedId != null) {
+                                                        undoLinkedCostReminder = r
+                                                    } else {
+                                                        vm.undoReminder(r.id, deleteLinkedCost = false)
+                                                    }
+                                                }
+                                            }) { Text("Undo") }
                                         }
                                     }
                                 }
@@ -883,19 +902,28 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     logServiceReminder?.let { rem ->
         val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
         val initOdo = state.latestOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
+        var dateText by remember(rem) { mutableStateOf(today.toString()) }
         var odoText by remember(rem) { mutableStateOf(initOdo) }
         var amountText by remember(rem) { mutableStateOf("") }
         var vendorText by remember(rem) { mutableStateOf("") }
         var notesText by remember(rem) { mutableStateOf("") }
+        var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { logServiceReminder = null },
             title = { Text("Log Service: ${rem.title}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(
+                        value = dateText,
+                        onValueChange = { dateText = it; dialogErr = null },
+                        label = { Text("Completion Date (YYYY-MM-DD)") },
+                        singleLine = true,
+                    )
                     OutlinedTextField(
                         value = odoText,
-                        onValueChange = { odoText = it },
+                        onValueChange = { odoText = it; dialogErr = null },
                         label = { Text("Odometer (${du.label})") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -913,9 +941,14 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             },
             confirmButton = {
                 Button(onClick = {
+                    val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+                    if (parsedDate == null) {
+                        dialogErr = "Enter a valid date (YYYY-MM-DD)."
+                        return@Button
+                    }
                     vm.completeReminderWithCost(
                         reminder = rem,
-                        completedDate = today,
+                        completedDate = parsedDate,
                         odoRaw = odoText.toDecimalOrNull(),
                         odoUnit = du,
                         amount = amountText.toDecimalOrNull(),
@@ -926,6 +959,84 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 }) { Text("Save & Complete") }
             },
             dismissButton = { TextButton(onClick = { logServiceReminder = null }) { Text("Cancel") } },
+        )
+    }
+
+    completeOnlyReminder?.let { rem ->
+        val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+        val initOdo = state.latestOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
+        var dateText by remember(rem) { mutableStateOf(today.toString()) }
+        var odoText by remember(rem) { mutableStateOf(initOdo) }
+        var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { completeOnlyReminder = null },
+            title = { Text("Complete: ${rem.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(
+                        value = dateText,
+                        onValueChange = { dateText = it; dialogErr = null },
+                        label = { Text("Completion Date (YYYY-MM-DD)") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = odoText,
+                        onValueChange = { odoText = it; dialogErr = null },
+                        label = { Text("Odometer (${du.label}, optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    if (rem.repeatDistanceM != null && odoText.isBlank()) {
+                        Text(
+                            "Without an odometer reading, this repeating reminder will stay active until a reading is entered.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+                    if (parsedDate == null) {
+                        dialogErr = "Enter a valid date (YYYY-MM-DD)."
+                        return@Button
+                    }
+                    val odoVal = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
+                    if (odoText.isNotBlank() && odoVal == null) {
+                        dialogErr = "Enter a valid odometer number."
+                        return@Button
+                    }
+                    vm.completeReminder(rem.id, createCostDraft = false, completedDate = parsedDate, completedOdoM = odoVal?.let { du.toMetres(it) })
+                    completeOnlyReminder = null
+                }) { Text("Complete") }
+            },
+            dismissButton = { TextButton(onClick = { completeOnlyReminder = null }) { Text("Cancel") } },
+        )
+    }
+
+    undoLinkedCostReminder?.let { rem ->
+        AlertDialog(
+            onDismissRequest = { undoLinkedCostReminder = null },
+            title = { Text("Undo Completion?") },
+            text = { Text("This completion has a linked service cost. Do you want to remove the linked cost too?") },
+            confirmButton = {
+                Button(onClick = {
+                    vm.undoReminder(rem.id, deleteLinkedCost = true)
+                    undoLinkedCostReminder = null
+                }) { Text("Undo & Remove Cost") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        vm.undoReminder(rem.id, deleteLinkedCost = false)
+                        undoLinkedCostReminder = null
+                    }) { Text("Keep Cost") }
+                    TextButton(onClick = { undoLinkedCostReminder = null }) { Text("Cancel") }
+                }
+            },
         )
     }
 }

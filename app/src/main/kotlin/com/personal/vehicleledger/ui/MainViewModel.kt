@@ -425,10 +425,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notify("Reminder saved")
     }
 
-    fun completeReminder(id: String, createCostDraft: Boolean) = viewModelScope.launch {
-        val res = repo.completeReminder(id, LocalDate.now(), uiState.value.latestOdoM, createCostDraft)
+    fun completeReminder(
+        id: String,
+        createCostDraft: Boolean,
+        completedDate: LocalDate = LocalDate.now(),
+        completedOdoM: Long? = uiState.value.latestOdoM,
+    ) = viewModelScope.launch {
+        val rem = db.reminderDao().getById(id)
+        val res = repo.completeReminder(id, completedDate, completedOdoM, createCostDraft)
         when (res) {
-            is DomainResult.Ok -> notify(if (createCostDraft) "Completed & cost draft created" else "Reminder completed")
+            is DomainResult.Ok -> {
+                val needsOdo = rem?.repeatDistanceM != null && completedOdoM == null
+                notify(
+                    when {
+                        needsOdo -> "Completed. Enter an odometer reading to set the next distance target."
+                        createCostDraft -> "Completed & cost draft created"
+                        else -> "Reminder completed"
+                    }
+                )
+            }
             is DomainResult.Err -> notify(res.error.describe())
         }
     }
@@ -442,7 +457,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         vendor: String?,
         notes: String?,
     ) = viewModelScope.launch {
-        val odoM = odoRaw?.let { odoUnit.toMetres(it) } ?: uiState.value.latestOdoM
+        val odoM = odoRaw?.let { odoUnit.toMetres(it) }
         val vehicle = db.vehicleDao().getById(reminder.vehicleId) ?: return@launch
         val actualCost = if (odoRaw != null || amount != null || !vendor.isNullOrBlank() || !notes.isNullOrBlank()) {
             SaveCostCommand(
@@ -465,12 +480,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         refreshWidgets()
-        notify("Service logged")
+        if (reminder.repeatDistanceM != null && odoM == null) {
+            notify("Service logged. Enter an odometer reading to set the next distance target.")
+        } else {
+            notify("Service logged")
+        }
     }
 
-    fun undoReminder(reminderId: String) = viewModelScope.launch {
-        val ok = repo.undoLastReminderCompletion(reminderId)
-        notify(if (ok) "Last completion undone" else "Nothing to undo")
+    suspend fun getLastReminderLinkedCostId(reminderId: String): String? =
+        repo.lastReminderCompletion(reminderId)?.linkedCostId
+
+    fun undoReminder(reminderId: String, deleteLinkedCost: Boolean = false) = viewModelScope.launch {
+        val ok = repo.undoLastReminderCompletion(reminderId, deleteLinkedCost)
+        notify(
+            when {
+                !ok -> "Nothing to undo"
+                deleteLinkedCost -> "Last completion and linked cost undone"
+                else -> "Last completion undone"
+            }
+        )
     }
 
     fun snoozeReminder(r: ReminderEntity, days: Long = 3) = viewModelScope.launch {

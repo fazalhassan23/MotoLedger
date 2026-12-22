@@ -168,4 +168,52 @@ class AuditFixTests {
         assertTrue(db.odometerDao().getValidObservations(v).none { it.id == tripOdoId })
         assertEquals(2, db.odometerDao().getValidObservations(v).size)
     }
+
+    @Test
+    fun a5_dateAndDistanceReminderClearsOldTargetAndUndoRestoresAnchorAndDeletesCost() = runBlocking {
+        val v = veh()
+        db.reminderDao().upsert(
+            ReminderEntity(
+                id = "rem_both", vehicleId = v, title = "Major Service",
+                dueDate = "2026-03-01", dueOdoM = 5_000_000L,
+                anchorDate = "2025-09-01", anchorOdoM = 2_000_000L,
+                repeatMonths = 6, repeatDistanceM = 3_000_000L,
+                status = "ACTIVE", createdMs = 1, updatedMs = 1,
+            )
+        )
+        // Complete without odometer -> stays ACTIVE, next dueDate advances, old dueOdoM is NOT kept
+        val res1 = repo.completeReminder("rem_both", LocalDate.of(2026, 2, 20), null)
+        assertTrue(res1 is DomainResult.Ok)
+        val after1 = db.reminderDao().getById("rem_both")!!
+        assertEquals("ACTIVE", after1.status)
+        assertEquals("2026-08-20", after1.dueDate)
+        assertNull("Old distance target must not be kept", after1.dueOdoM)
+
+        // Complete again with odometer and linked cost
+        val costCmd = SaveCostCommand(
+            vehicleId = v, categoryId = "cat_service", title = "Major Service",
+            localDateTime = LocalDateTime.of(2026, 8, 15, 9, 0), zone = "Asia/Dhaka",
+            odoRaw = BigDecimal("6000"), odoUnit = DistanceUnit.KM,
+            amount = BigDecimal("2500"), currency = "BDT",
+        )
+        val res2 = repo.completeReminder("rem_both", LocalDate.of(2026, 8, 15), 6_000_000L, actualCost = costCmd)
+        assertTrue(res2 is DomainResult.Ok)
+        val linkedCostId = (res2 as DomainResult.Ok).value!!
+        assertNotNull(db.costDao().getById(linkedCostId))
+        val after2 = db.reminderDao().getById("rem_both")!!
+        assertEquals("2027-02-15", after2.dueDate)
+        assertEquals(9_000_000L, after2.dueOdoM)
+        assertEquals("2026-08-15", after2.anchorDate)
+        assertEquals(6_000_000L, after2.anchorOdoM)
+
+        // Undo with deleteLinkedCost = true -> restores previous anchor (2026-02-20, null) and removes cost
+        assertTrue(repo.undoLastReminderCompletion("rem_both", deleteLinkedCost = true))
+        val undone = db.reminderDao().getById("rem_both")!!
+        assertEquals("ACTIVE", undone.status)
+        assertEquals("2026-08-20", undone.dueDate)
+        assertNull(undone.dueOdoM)
+        assertEquals("2026-02-20", undone.anchorDate)
+        assertNull(undone.anchorOdoM)
+        assertNull(db.costDao().getById(linkedCostId))
+    }
 }

@@ -131,7 +131,6 @@ object Reminders {
         if (spec.repeatMonths == null && spec.repeatDistanceM == null) return null
         val date = spec.repeatMonths?.let { completedOn.plusMonths(it.toLong()) }
         val odo = if (spec.repeatDistanceM != null && completedOdoM != null) completedOdoM + spec.repeatDistanceM else null
-        if (date == null && odo == null) return null
         return NextSchedule(date, odo, completedOn, completedOdoM)
     }
 }
