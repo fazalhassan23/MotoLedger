@@ -709,3 +709,62 @@ fun DateTimeSelectorRow(
         )
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickerField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    optional: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val parsed = remember(value) { runCatching { java.time.LocalDate.parse(value.trim()) }.getOrNull() }
+    val isError = value.isNotBlank() && parsed == null
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        isError = isError,
+        supportingText = if (isError) {
+            { Text("Use YYYY-MM-DD or tap calendar") }
+        } else null,
+        singleLine = true,
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (optional && value.isNotBlank()) {
+                    IconButton(onClick = { onValueChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear date")
+                    }
+                }
+                IconButton(onClick = { showPicker = true }) {
+                    Icon(Icons.Default.CalendarToday, contentDescription = "Pick date")
+                }
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    )
+
+    if (showPicker) {
+        val initDate = parsed ?: java.time.LocalDate.now()
+        val initMillis = initDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initMillis)
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let {
+                        val sel = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        onValueChange(sel.toString())
+                    }
+                    showPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+}

@@ -911,7 +911,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title (e.g. Oil & Filter)") })
-                    OutlinedTextField(value = dueDateText, onValueChange = { dueDateText = it; dialogErr = null }, label = { Text("Due Date (YYYY-MM-DD, opt)") })
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Due Date (opt)", value = dueDateText, onValueChange = { dueDateText = it; dialogErr = null }, optional = true)
                     OutlinedTextField(value = dueOdoText, onValueChange = { dueOdoText = it; dialogErr = null }, label = { Text("Due Odometer (${du.label}, opt)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = repMonths, onValueChange = { repMonths = it; dialogErr = null }, label = { Text("Repeat months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
@@ -965,7 +965,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         }
                     }
                     OutlinedTextField(value = amt, onValueChange = { amt = it; dialogErr = null }, label = { Text("Expected Amount (${active.currency})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(value = anchor, onValueChange = { anchor = it; dialogErr = null }, label = { Text("Anchor Date (YYYY-MM-DD)") })
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Anchor Date", value = anchor, onValueChange = { anchor = it; dialogErr = null })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(selected = !useDays, onClick = { useDays = false }, label = { Text("Months") })
                         FilterChip(selected = useDays, onClick = { useDays = true }, label = { Text("Days") })
@@ -1032,7 +1032,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         }
                     }
                     OutlinedTextField(value = amt, onValueChange = { amt = it; dialogErr = null }, label = { Text("Expected Amount (${tpl.currency})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(value = anchor, onValueChange = { anchor = it; dialogErr = null }, label = { Text("Anchor Date (YYYY-MM-DD)") })
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Anchor Date", value = anchor, onValueChange = { anchor = it; dialogErr = null })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(selected = !useDays, onClick = { useDays = false }, label = { Text("Months") })
                         FilterChip(selected = useDays, onClick = { useDays = true }, label = { Text("Days") })
@@ -1102,12 +1102,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    OutlinedTextField(
-                        value = dateText,
-                        onValueChange = { dateText = it; dialogErr = null },
-                        label = { Text("Completion Date (YYYY-MM-DD)") },
-                        singleLine = true,
-                    )
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
                     OutlinedTextField(
                         value = odoText,
                         onValueChange = { odoText = it; dialogErr = null },
@@ -1172,12 +1167,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    OutlinedTextField(
-                        value = dateText,
-                        onValueChange = { dateText = it; dialogErr = null },
-                        label = { Text("Completion Date (YYYY-MM-DD)") },
-                        singleLine = true,
-                    )
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
                     OutlinedTextField(
                         value = odoText,
                         onValueChange = { odoText = it; dialogErr = null },
@@ -1254,7 +1244,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title") })
-                    OutlinedTextField(value = dueDateText, onValueChange = { dueDateText = it; dialogErr = null }, label = { Text("Due Date (YYYY-MM-DD, opt)") })
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Due Date (opt)", value = dueDateText, onValueChange = { dueDateText = it; dialogErr = null }, optional = true)
                     OutlinedTextField(value = dueOdoText, onValueChange = { dueOdoText = it; dialogErr = null }, label = { Text("Due Odometer (${du.label}, opt)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = repMonths, onValueChange = { repMonths = it; dialogErr = null }, label = { Text("Repeat months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))

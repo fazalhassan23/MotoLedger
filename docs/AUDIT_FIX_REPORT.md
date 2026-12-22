@@ -46,8 +46,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | D3 | Fixed | `a8f6914` | `app/.../Daos.kt`, `app/.../LedgerRepository.kt`, `app/.../MainViewModel.kt`, `app/.../ExploreScreen.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d3_deletingStationPreservesStationNameOnPastFills` | Added Edit, Delete (with confirm + stationLabel backfill on past fills), and multi-fuel Price Update for fuel stations |
 | D4 | Fixed | `0fa5566` | `app/.../ExploreScreen.kt` | `StationRanking` unit tests + build + lint | Cheapest station ranking & area average now use the active vehicle's tank fuel family & display unit instead of hardcoded petrol/L |
 | D5 | Fixed | `48d5197` | `app/.../LogsAndForms.kt` | Build + lint | Used `rememberSaveable` on fuel & cost form inputs to survive rotation; added `BackHandler` + unsaved changes `ConfirmDialog` on `CostFormScreen` |
-| D6 | Fixed | _(pending commit)_ | `app/.../MoreScreens.kt` | Build + lint + phone test listed | Requests `POST_NOTIFICATIONS` on Android 13+ when creating reminders and shows a warning banner/message if denied |
-| D7 | Not done | — | — | — | Pending |
+| D6 | Fixed | `cd51f87` | `app/.../MoreScreens.kt` | Build + lint + phone test listed | Requests `POST_NOTIFICATIONS` on Android 13+ when creating reminders and shows a warning banner/message if denied |
+| D7 | Fixed | _(pending commit)_ | `app/.../CommonComponents.kt`, `app/.../MoreScreens.kt` | Build + lint | Added reusable `DatePickerField` with Material 3 `DatePickerDialog` and inline error state across reminder, recurring, and completion dialogs |
 | D8 | Not done | — | — | — | Pending |
 | D9 | Not done | — | — | — | Pending |
 | D10 | Not done | — | — | — | Pending |
