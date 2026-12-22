@@ -68,4 +68,53 @@ class AuditFixTests {
         assertEquals(0, reposted)
         assertEquals(listOf("2026-02-28", "2026-03-31"), db.costDao().getByVehicle(v).mapNotNull { it.occurrenceDate }.sorted())
     }
+
+    @Test
+    fun a3_implausibleJumpRequiresConfirmationAndConfirmedValueSucceeds() = runBlocking {
+        val v = veh()
+        val tank = db.vehicleDao().getTanks(v).first().id
+        val firstFuel = repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("125"),
+                paid = BigDecimal("625"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        assertTrue(firstFuel is DomainResult.Ok)
+
+        // Next day 11,000 km on cost -> IMPLAUSIBLE_JUMP
+        val jumpCost = repo.saveCostEntry(
+            SaveCostCommand(
+                vehicleId = v, categoryId = "cat_service", title = "Oil",
+                localDateTime = LocalDateTime.of(2026, 3, 2, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("11000"), amount = BigDecimal("500"), currency = "BDT",
+            )
+        )
+        assertTrue(jumpCost is DomainResult.Err)
+        assertEquals("IMPLAUSIBLE_JUMP", ((jumpCost as DomainResult.Err).error as DomainError.Validation).code)
+
+        // Confirmed jump on fuel succeeds
+        val confirmedFuel = repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 2, 10, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("11000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("125"),
+                paid = BigDecimal("625"), currency = "BDT", fillKind = FillKind.FULL,
+                approveLargeOdometerJump = true,
+            )
+        )
+        assertTrue(confirmedFuel is DomainResult.Ok)
+
+        // Cost reset confirmation creates reset segment and succeeds
+        val resetCost = repo.saveCostEntry(
+            SaveCostCommand(
+                vehicleId = v, categoryId = "cat_service", title = "Dash replaced",
+                localDateTime = LocalDateTime.of(2026, 3, 3, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("100"), amount = BigDecimal("2000"), currency = "BDT",
+                approveOdometerReset = true, resetReason = "OWNER_CONFIRMED_RESET",
+            )
+        )
+        assertTrue(resetCost is DomainResult.Ok)
+    }
 }

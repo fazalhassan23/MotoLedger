@@ -49,6 +49,7 @@ data class SaveFuelCommand(
     val notes: String? = null,
     val approveOdometerReset: Boolean = false,
     val resetReason: String? = null,
+    val approveLargeOdometerJump: Boolean = false,
 )
 
 data class SaveCostCommand(
@@ -71,6 +72,8 @@ data class SaveCostCommand(
     val templateId: String? = null,
     val occurrenceDate: String? = null,
     val approveOdometerReset: Boolean = false,
+    val resetReason: String? = null,
+    val approveLargeOdometerJump: Boolean = false,
 )
 
 data class DeletePreview(
@@ -247,6 +250,122 @@ class LedgerRepository(
         orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
     }
 
+    private suspend fun resolveAndUpsertOdometerInTx(
+        vehicleId: String,
+        existingOdoId: String?,
+        localIso: String,
+        eventMs: Long?,
+        zone: String,
+        precision: String,
+        sourceOrdinal: Int,
+        odoRaw: BigDecimal,
+        odoUnit: DistanceUnit,
+        origin: String,
+        approveReset: Boolean,
+        resetReason: String?,
+        approveLargeJump: Boolean,
+        now: Long,
+    ): DomainResult<String> {
+        if (odoRaw.signum() < 0) {
+            return DomainResult.Err(DomainError.Validation("odometer", "NEGATIVE", "Odometer cannot be negative"))
+        }
+        val rawM = odoUnit.toMetres(odoRaw)
+        val segments = odoDao.getSegments(vehicleId)
+        val baseSeg = segments.firstOrNull() ?: OdoSegmentEntity(
+            id = UUID.randomUUID().toString(),
+            vehicleId = vehicleId,
+            startMs = eventMs ?: now,
+            rawStartM = 0L,
+            offsetM = 0L,
+            reason = "INITIAL",
+            createdMs = now,
+        ).also { odoDao.upsertSegment(it) }
+
+        val effectiveSegments = if (segments.isEmpty()) listOf(baseSeg) else segments
+        val segDefs = effectiveSegments.map {
+            val startLocal = it.startMs?.let { ms ->
+                runCatching { LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.of(zone)).toString() }.getOrNull()
+            } ?: ""
+            OdoSegmentDef(it.id, startLocal, it.offsetM)
+        }
+        val matchedSeg = segDefs.filter { it.startLocal <= localIso }.maxByOrNull { it.startLocal }
+        var chosenSegId = matchedSeg?.id ?: baseSeg.id
+        var logicalM = rawM + (matchedSeg?.offsetM ?: 0L)
+
+        val obsStream = odoDao.getValidObservations(vehicleId).map {
+            OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM)
+        }
+        val check = Odometer.check(obsStream, localIso, sourceOrdinal, logicalM, excludeId = existingOdoId)
+        if (check is Odometer.Check.LowerThanPrevious) {
+            if (!approveReset) {
+                return DomainResult.Err(
+                    DomainError.Validation(
+                        "odometer",
+                        "LOWER_THAN_PREVIOUS",
+                        "Reading is lower than prior ${check.previous.logicalM / 1000} km; confirm odometer reset or correct value."
+                    )
+                )
+            }
+            val newOffset = check.previous.logicalM - rawM
+            val resetSeg = OdoSegmentEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                startMs = eventMs ?: now,
+                rawStartM = rawM,
+                offsetM = newOffset,
+                reason = resetReason?.ifBlank { null } ?: "OWNER_RESET",
+                createdMs = now,
+            )
+            odoDao.upsertSegment(resetSeg)
+            chosenSegId = resetSeg.id
+            logicalM = rawM + newOffset
+        } else if (check is Odometer.Check.HigherThanNext) {
+            return DomainResult.Err(
+                DomainError.Validation(
+                    "odometer",
+                    "HIGHER_THAN_NEXT",
+                    "Backdated reading exceeds later observation (${check.next.logicalM / 1000} km)."
+                )
+            )
+        }
+
+        if (!approveLargeJump) {
+            val jump = Odometer.checkJump(obsStream, localIso, sourceOrdinal, logicalM, excludeId = existingOdoId)
+            if (jump != null) {
+                val deltaDisplay = odoUnit.fromMetres(jump.deltaM).setScale(0, java.math.RoundingMode.HALF_EVEN).plain()
+                val prevDisplay = odoUnit.fromMetres(jump.previous.logicalM).setScale(0, java.math.RoundingMode.HALF_EVEN).plain()
+                return DomainResult.Err(
+                    DomainError.Validation(
+                        "odometer",
+                        "IMPLAUSIBLE_JUMP",
+                        "Odometer jumped +$deltaDisplay ${odoUnit.label} since ${jump.previous.localDateTime.take(10)} ($prevDisplay ${odoUnit.label}). Confirm if this reading is accurate."
+                    )
+                )
+            }
+        }
+
+        val odoId = existingOdoId ?: UUID.randomUUID().toString()
+        odoDao.upsertObservation(
+            OdoObservationEntity(
+                id = odoId,
+                vehicleId = vehicleId,
+                segmentId = chosenSegId,
+                eventMs = eventMs,
+                localDatetime = localIso,
+                zone = zone,
+                timePrecision = precision,
+                sourceOrdinal = sourceOrdinal,
+                rawDecimal = odoRaw.plain(),
+                rawUnit = odoUnit.name,
+                rawM = rawM,
+                logicalM = logicalM,
+                origin = origin,
+                valid = 1,
+            )
+        )
+        return DomainResult.Ok(odoId)
+    }
+
     suspend fun saveFuelEntry(cmd: SaveFuelCommand): DomainResult<String> {
         if (cmd.odoRaw.signum() < 0) return DomainResult.Err(DomainError.Validation("odometer", "NEGATIVE", "Odometer cannot be negative"))
         if (cmd.quantity.signum() <= 0) return DomainResult.Err(DomainError.Validation("quantity", "MUST_BE_POSITIVE", "Fuel quantity must be positive"))
@@ -259,84 +378,32 @@ class LedgerRepository(
         val now = clockMillis()
         val localIso = cmd.localDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val eventMs = runCatching { cmd.localDateTime.atZone(ZoneId.of(cmd.zone)).toInstant().toEpochMilli() }.getOrNull()
-        val rawM = cmd.odoUnit.toMetres(cmd.odoRaw)
 
         val err = db.withTransaction {
             val tank = vehicleDao.getTanks(cmd.vehicleId).firstOrNull { it.id == cmd.tankId }
                 ?: return@withTransaction DomainError.Validation("tank", "NOT_FOUND")
             val existing = cmd.id?.let { fuelDao.getById(it) }
-            val segments = odoDao.getSegments(cmd.vehicleId)
-            val baseSeg = segments.lastOrNull() ?: OdoSegmentEntity(
-                id = UUID.randomUUID().toString(),
-                vehicleId = cmd.vehicleId,
-                startMs = eventMs ?: now,
-                rawStartM = 0L,
-                offsetM = 0L,
-                reason = "INITIAL",
-                createdMs = now,
-            ).also { odoDao.upsertSegment(it) }
-
-            val obsStream = odoDao.getValidObservations(cmd.vehicleId).map {
-                OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM)
-            }
-            val latestPrior = obsStream.filter { it.id != existing?.odoId && it.localDateTime <= localIso }
-                .maxWithOrNull(compareBy({ it.localDateTime }, { it.ordinal }))
-
-            val segDefs = segments.map {
-                OdoSegmentDef(it.id, it.startMs?.let { ms -> LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.of(cmd.zone)).toString() } ?: "", it.offsetM)
-            }
-            var chosenSegId = baseSeg.id
-            var logicalM = Odometer.logical(rawM, localIso, segDefs)
-
-            val check = Odometer.check(obsStream, localIso, existing?.sourceOrdinal ?: 0, logicalM, excludeId = existing?.odoId)
-            if (check is Odometer.Check.LowerThanPrevious) {
-                if (!cmd.approveOdometerReset) {
-                    return@withTransaction DomainError.Validation(
-                        "odometer",
-                        "LOWER_THAN_PREVIOUS",
-                        "Reading is lower than prior ${check.previous.logicalM / 1000} km; confirm odometer reset or correct value."
-                    )
-                }
-                val newOffset = check.previous.logicalM - rawM
-                val resetSeg = OdoSegmentEntity(
-                    id = UUID.randomUUID().toString(),
+            val odoId = when (
+                val odoRes = resolveAndUpsertOdometerInTx(
                     vehicleId = cmd.vehicleId,
-                    startMs = eventMs ?: now,
-                    rawStartM = rawM,
-                    offsetM = newOffset,
-                    reason = cmd.resetReason?.ifBlank { null } ?: "OWNER_RESET",
-                    createdMs = now,
-                )
-                odoDao.upsertSegment(resetSeg)
-                chosenSegId = resetSeg.id
-                logicalM = rawM + newOffset
-            } else if (check is Odometer.Check.HigherThanNext) {
-                return@withTransaction DomainError.Validation(
-                    "odometer",
-                    "HIGHER_THAN_NEXT",
-                    "Backdated reading exceeds later observation (${check.next.logicalM / 1000} km)."
-                )
-            }
-
-            val odoId = existing?.odoId ?: UUID.randomUUID().toString()
-            odoDao.upsertObservation(
-                OdoObservationEntity(
-                    id = odoId,
-                    vehicleId = cmd.vehicleId,
-                    segmentId = chosenSegId,
+                    existingOdoId = existing?.odoId,
+                    localIso = localIso,
                     eventMs = eventMs,
-                    localDatetime = localIso,
                     zone = cmd.zone,
-                    timePrecision = cmd.precision,
+                    precision = cmd.precision,
                     sourceOrdinal = existing?.sourceOrdinal ?: 0,
-                    rawDecimal = cmd.odoRaw.plain(),
-                    rawUnit = cmd.odoUnit.name,
-                    rawM = rawM,
-                    logicalM = logicalM,
+                    odoRaw = cmd.odoRaw,
+                    odoUnit = cmd.odoUnit,
                     origin = "FUEL",
-                    valid = 1,
+                    approveReset = cmd.approveOdometerReset,
+                    resetReason = cmd.resetReason,
+                    approveLargeJump = cmd.approveLargeOdometerJump,
+                    now = now,
                 )
-            )
+            ) {
+                is DomainResult.Err -> return@withTransaction odoRes.error
+                is DomainResult.Ok -> odoRes.value
+            }
 
             val canonicalQ = cmd.quantityUnit.canonical(cmd.quantity)
             val canonicalPricePerUnit = cmd.unitPrice?.let { cmd.quantityUnit.pricePerCanonical(it) }
@@ -461,45 +528,39 @@ class LedgerRepository(
 
     suspend fun saveCostEntry(cmd: SaveCostCommand): DomainResult<String> {
         if (cmd.title.isBlank()) return DomainResult.Err(DomainError.Validation("title", "REQUIRED"))
+        if (cmd.odoRaw != null && cmd.odoRaw.signum() < 0) {
+            return DomainResult.Err(DomainError.Validation("odometer", "NEGATIVE", "Odometer cannot be negative"))
+        }
         val now = clockMillis()
         val localIso = cmd.localDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val eventMs = runCatching { cmd.localDateTime.atZone(ZoneId.of(cmd.zone)).toInstant().toEpochMilli() }.getOrNull()
         val entryId = cmd.id ?: UUID.randomUUID().toString()
 
-        db.withTransaction {
+        val err = db.withTransaction {
             val existing = cmd.id?.let { costDao.getById(it) }
             var odoId = existing?.odoId
-            if (cmd.odoRaw != null && cmd.odoRaw.signum() >= 0) {
-                val rawM = cmd.odoUnit.toMetres(cmd.odoRaw)
-                val seg = odoDao.getSegments(cmd.vehicleId).lastOrNull() ?: OdoSegmentEntity(
-                    id = UUID.randomUUID().toString(),
-                    vehicleId = cmd.vehicleId,
-                    startMs = eventMs ?: now,
-                    rawStartM = 0L,
-                    offsetM = 0L,
-                    reason = "INITIAL",
-                    createdMs = now,
-                ).also { odoDao.upsertSegment(it) }
-                val logicalM = rawM + seg.offsetM
-                odoId = odoId ?: UUID.randomUUID().toString()
-                odoDao.upsertObservation(
-                    OdoObservationEntity(
-                        id = odoId!!,
+            if (cmd.odoRaw != null) {
+                when (
+                    val odoRes = resolveAndUpsertOdometerInTx(
                         vehicleId = cmd.vehicleId,
-                        segmentId = seg.id,
+                        existingOdoId = odoId,
+                        localIso = localIso,
                         eventMs = eventMs,
-                        localDatetime = localIso,
                         zone = cmd.zone,
-                        timePrecision = cmd.precision,
-                        sourceOrdinal = 0,
-                        rawDecimal = cmd.odoRaw.plain(),
-                        rawUnit = cmd.odoUnit.name,
-                        rawM = rawM,
-                        logicalM = logicalM,
+                        precision = cmd.precision,
+                        sourceOrdinal = existing?.sourceOrdinal ?: 0,
+                        odoRaw = cmd.odoRaw,
+                        odoUnit = cmd.odoUnit,
                         origin = "COST",
-                        valid = 1,
+                        approveReset = cmd.approveOdometerReset,
+                        resetReason = cmd.resetReason,
+                        approveLargeJump = cmd.approveLargeOdometerJump,
+                        now = now,
                     )
-                )
+                ) {
+                    is DomainResult.Err -> return@withTransaction odoRes.error
+                    is DomainResult.Ok -> odoId = odoRes.value
+                }
             } else if (odoId != null) {
                 odoDao.deleteObservation(odoId!!)
                 odoId = null
@@ -530,8 +591,9 @@ class LedgerRepository(
                     updatedMs = now,
                 )
             )
+            null
         }
-        return DomainResult.Ok(entryId)
+        return if (err != null) DomainResult.Err(err) else DomainResult.Ok(entryId)
     }
 
     suspend fun deleteCostEntry(costId: String) {

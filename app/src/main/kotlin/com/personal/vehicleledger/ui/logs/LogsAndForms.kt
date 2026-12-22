@@ -497,6 +497,7 @@ fun FuelFormScreen(
     var ocrResult by remember { mutableStateOf<OcrScanResult?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var needResetConfirm by remember { mutableStateOf<String?>(null) }
+    var needJumpConfirm by remember { mutableStateOf<String?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var cameraScanMode by remember { mutableStateOf<ScanMode?>(null) }
 
@@ -771,6 +772,8 @@ fun FuelFormScreen(
                                 val err = res.error
                                 if (err is DomainError.Validation && err.code == "LOWER_THAN_PREVIOUS") {
                                     needResetConfirm = err.detail
+                                } else if (err is DomainError.Validation && err.code == "IMPLAUSIBLE_JUMP") {
+                                    needJumpConfirm = err.detail
                                 } else {
                                     errorMsg = err.describe()
                                 }
@@ -824,6 +827,56 @@ fun FuelFormScreen(
                 }
             },
             onDismiss = { needResetConfirm = null },
+        )
+    }
+
+    needJumpConfirm?.let { detail ->
+        ConfirmDialog(
+            title = "Confirm Large Odometer Jump?",
+            body = detail,
+            confirmText = "Save Reading",
+            onConfirm = {
+                val odoV = odoText.toDecimalOrNull() ?: return@ConfirmDialog
+                val qV = priceResolution.quantity ?: qtyText.toDecimalOrNull() ?: return@ConfirmDialog
+                val exclM = excludedKmText.toDecimalOrNull()?.let { distUnit.toMetres(it) } ?: 0L
+                needJumpConfirm = null
+                scope.launch(Dispatchers.Main) {
+                    val res = withContext(Dispatchers.IO) {
+                        vm.saveFuel(
+                            SaveFuelCommand(
+                                id = existing?.id,
+                                vehicleId = active.id,
+                                tankId = tank?.id.orEmpty(),
+                                localDateTime = entryDateTime,
+                                zone = active.timezone,
+                                odoRaw = odoV,
+                                odoUnit = distUnit,
+                                fuelType = fuelFamily,
+                                quantity = qV,
+                                quantityUnit = qtyUnit,
+                                unitPrice = priceResolution.unitPrice,
+                                paid = priceResolution.paid,
+                                discount = discountText.toDecimalOrNull(),
+                                discountInput = discountText.toDecimalOrNull(),
+                                currency = active.currency,
+                                fillKind = fillKind,
+                                missedPrevious = missedPrevious,
+                                excludedDistanceM = exclM,
+                                beforeLevel = beforePctText.toDecimalOrNull(),
+                                afterLevel = afterPctText.toDecimalOrNull(),
+                                stationLabel = stationText,
+                                city = cityText,
+                                weatherId = weatherId,
+                                notes = notesText,
+                                approveLargeOdometerJump = true,
+                            ),
+                            attachUri,
+                        )
+                    }
+                    if (res is DomainResult.Ok) { vm.notify("Fuel entry saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
+                }
+            },
+            onDismiss = { needJumpConfirm = null },
         )
     }
 
@@ -922,6 +975,8 @@ fun CostFormScreen(
     var attachUri by remember { mutableStateOf<Uri?>(null) }
     var showCameraScanner by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var needResetConfirm by remember { mutableStateOf<String?>(null) }
+    var needJumpConfirm by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -1036,32 +1091,47 @@ fun CostFormScreen(
                 AttachedReceiptsStrip(vm = vm, attachmentsFlow = attsFlow)
             }
 
+            fun buildCostCommand(approveReset: Boolean = false, approveJump: Boolean = false): SaveCostCommand? {
+                val amt = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
+                if (amountText.isNotBlank() && amt == null) { errorMsg = "Invalid amount"; return null }
+                return SaveCostCommand(
+                    id = existing?.id,
+                    vehicleId = active.id,
+                    categoryId = categoryId,
+                    title = title,
+                    localDateTime = entryDateTime,
+                    zone = active.timezone,
+                    odoRaw = odoText.toDecimalOrNull(),
+                    odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
+                    amount = amt,
+                    currency = active.currency,
+                    direction = direction,
+                    vendor = vendorText,
+                    notes = notesText,
+                    approveOdometerReset = approveReset,
+                    resetReason = if (approveReset) "OWNER_CONFIRMED_RESET" else null,
+                    approveLargeOdometerJump = approveJump,
+                )
+            }
+
             Button(
                 onClick = {
-                    val amt = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
-                    if (amountText.isNotBlank() && amt == null) { errorMsg = "Invalid amount"; return@Button }
+                    val cmd = buildCostCommand() ?: return@Button
                     scope.launch(Dispatchers.Main) {
-                        val res = withContext(Dispatchers.IO) {
-                            vm.saveCost(
-                                SaveCostCommand(
-                                    id = existing?.id,
-                                    vehicleId = active.id,
-                                    categoryId = categoryId,
-                                    title = title,
-                                    localDateTime = entryDateTime,
-                                    zone = active.timezone,
-                                    odoRaw = odoText.toDecimalOrNull(),
-                                    odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
-                                    amount = amt,
-                                    currency = active.currency,
-                                    direction = direction,
-                                    vendor = vendorText,
-                                    notes = notesText,
-                                ),
-                                attachUri,
-                            )
+                        val res = withContext(Dispatchers.IO) { vm.saveCost(cmd, attachUri) }
+                        when (res) {
+                            is DomainResult.Ok -> { vm.notify("Cost saved"); onDone() }
+                            is DomainResult.Err -> {
+                                val err = res.error
+                                if (err is DomainError.Validation && err.code == "LOWER_THAN_PREVIOUS") {
+                                    needResetConfirm = err.detail
+                                } else if (err is DomainError.Validation && err.code == "IMPLAUSIBLE_JUMP") {
+                                    needJumpConfirm = err.detail
+                                } else {
+                                    errorMsg = err.describe()
+                                }
+                            }
                         }
-                        if (res is DomainResult.Ok) { vm.notify("Cost saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -1070,6 +1140,73 @@ fun CostFormScreen(
             ) { Text("Save") }
             Spacer(Modifier.height(80.dp))
         }
+    }
+
+    needResetConfirm?.let { detail ->
+        ConfirmDialog(
+            title = "Confirm Odometer Reset?",
+            body = detail,
+            confirmText = "Create Reset Segment",
+            onConfirm = {
+                val amt = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
+                val cmd = SaveCostCommand(
+                    id = existing?.id,
+                    vehicleId = active.id,
+                    categoryId = categoryId,
+                    title = title,
+                    localDateTime = entryDateTime,
+                    zone = active.timezone,
+                    odoRaw = odoText.toDecimalOrNull(),
+                    odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
+                    amount = amt,
+                    currency = active.currency,
+                    direction = direction,
+                    vendor = vendorText,
+                    notes = notesText,
+                    approveOdometerReset = true,
+                    resetReason = "OWNER_CONFIRMED_RESET",
+                )
+                needResetConfirm = null
+                scope.launch(Dispatchers.Main) {
+                    val res = withContext(Dispatchers.IO) { vm.saveCost(cmd, attachUri) }
+                    if (res is DomainResult.Ok) { vm.notify("Cost saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
+                }
+            },
+            onDismiss = { needResetConfirm = null },
+        )
+    }
+
+    needJumpConfirm?.let { detail ->
+        ConfirmDialog(
+            title = "Confirm Large Odometer Jump?",
+            body = detail,
+            confirmText = "Save Reading",
+            onConfirm = {
+                val amt = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
+                val cmd = SaveCostCommand(
+                    id = existing?.id,
+                    vehicleId = active.id,
+                    categoryId = categoryId,
+                    title = title,
+                    localDateTime = entryDateTime,
+                    zone = active.timezone,
+                    odoRaw = odoText.toDecimalOrNull(),
+                    odoUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM),
+                    amount = amt,
+                    currency = active.currency,
+                    direction = direction,
+                    vendor = vendorText,
+                    notes = notesText,
+                    approveLargeOdometerJump = true,
+                )
+                needJumpConfirm = null
+                scope.launch(Dispatchers.Main) {
+                    val res = withContext(Dispatchers.IO) { vm.saveCost(cmd, attachUri) }
+                    if (res is DomainResult.Ok) { vm.notify("Cost saved"); onDone() } else errorMsg = (res as DomainResult.Err).error.describe()
+                }
+            },
+            onDismiss = { needJumpConfirm = null },
+        )
     }
 
     if (showCameraScanner) {

@@ -18,8 +18,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | ID | Status | Commit | Files changed | Test that proves it | Notes |
 | --- | --- | --- | --- | --- | --- |
 | A1 | Fixed | `dea653e` | `core/domain/.../Odometer.kt`, `app/.../Daos.kt`, `app/.../LedgerRepository.kt`, `app/.../Workers.kt`, `app/.../AuditFixTests.kt` | `AuditRegressionTest.a1_*`, `AuditFixTests.a1_stuckScheduleRecoversAndCatchesUpAndDeletedCostNotReposted` | `Recurrence.nextAfter` advances from anchor; stuck schedules recover; `postDueRecurringCosts` catches up missed occurrences; edit/delete preserve schedule progress |
-| A2 | Fixed | _(pending commit)_ | `core/domain/.../TcoEngine.kt`, `core/domain/.../ReportBuilder.kt`, `app/.../MoreScreens.kt`, `core/domain/.../TcoEngineTest.kt` | `AuditRegressionTest.a2_depreciationIsProratedToThePeriod`, `TcoEngineTest.A2 proration...` | Prorates depreciation over ownership days; All ends today and returns exact full amount; limited period without purchase date excludes depreciation with disclaimer |
-| A3 | Not done | — | — | — | Pending |
+| A2 | Fixed | `54d6336` | `core/domain/.../TcoEngine.kt`, `core/domain/.../ReportBuilder.kt`, `app/.../MoreScreens.kt`, `core/domain/.../TcoEngineTest.kt` | `AuditRegressionTest.a2_depreciationIsProratedToThePeriod`, `TcoEngineTest.A2 proration...` | Prorates depreciation over ownership days; All ends today and returns exact full amount; limited period without purchase date excludes depreciation with disclaimer |
+| A3 | Fixed | _(pending commit)_ | `core/domain/.../Odometer.kt`, `app/.../LedgerRepository.kt`, `app/.../LogsAndForms.kt`, `app/.../MainViewModel.kt`, `app/.../AuditFixTests.kt` | `AuditRegressionTest.a3_*`, `AuditFixTests.a3_implausibleJumpRequiresConfirmationAndConfirmedValueSucceeds` | Unified odometer validation across fuel, cost, and service forms; backdated segment resolution; reset & implausible-jump (`> max(2500 km, 2000 km/day)`) confirmations |
 | A4 | Not done | — | — | — | Pending |
 | A5 | Not done | — | — | — | Pending |
 | A6 | Not done | — | — | — | Pending |

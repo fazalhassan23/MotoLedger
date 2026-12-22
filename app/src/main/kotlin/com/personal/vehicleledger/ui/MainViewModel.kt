@@ -444,7 +444,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) = viewModelScope.launch {
         val odoM = odoRaw?.let { odoUnit.toMetres(it) } ?: uiState.value.latestOdoM
         val vehicle = db.vehicleDao().getById(reminder.vehicleId) ?: return@launch
-        val actualCost = if (amount != null || !vendor.isNullOrBlank() || !notes.isNullOrBlank()) {
+        val actualCost = if (odoRaw != null || amount != null || !vendor.isNullOrBlank() || !notes.isNullOrBlank()) {
             SaveCostCommand(
                 vehicleId = reminder.vehicleId,
                 categoryId = reminder.categoryId ?: "cat_service",
