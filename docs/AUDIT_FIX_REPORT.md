@@ -2,7 +2,7 @@
 
 - **Branch:** `fix/audit-2026-12`
 - **Base:** `origin/claude/project-thread-cnqvx9` (`307715b` app code)
-- **Final commit:** _(in progress)_
+- **Final commit:** `27b47c9` (plus this final report commit)
 
 ## Baseline (before changes)
 
@@ -56,16 +56,61 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | E1 | Fixed | `a3b6141` | `app/.../MainActivity.kt` | Build + lint + phone test listed | Sets `WindowManager.LayoutParams.FLAG_SECURE` whenever `biometricLock` is enabled (and clears it when disabled) to hide content in recents and screenshots |
 | E2 | Fixed | `6c3297a` | `app/.../MainActivity.kt` | Build + lint + phone test listed | When no device screen lock/biometric is set, stops silently unlocking and informs the user with options to open Security Settings or explicitly disable App Lock |
 | E3 | Fixed | `210fa58` | `.github/workflows/ci.yml` | Workflow YAML verified | Added PR/push CI workflow running `:core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` with `contents: read` and zero secrets |
-| E4 | Fixed | _(pending commit)_ | `AGENTS.md`, `README.md` | Doc review | Updated Room DB version (`v1` -> `v2`) and app name in `AGENTS.md`; clarified GPX import scope (inside Fuelio archive import), opt-in OSM tiles, and Android 14+ BT prompt in `README.md` |
+| E4 | Fixed | `4fb342f` | `AGENTS.md`, `README.md` | Doc review | Updated Room DB version (`v1` -> `v2`) and app name in `AGENTS.md`; clarified GPX import scope (inside Fuelio archive import), opt-in OSM tiles, and Android 14+ BT prompt in `README.md` |
 
 ## Final Verification Output
 
-_(Pending completion)_
+### Unit Tests, Lint & Debug Build
+Command:
+```sh
+./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
+```
+Result: **BUILD SUCCESSFUL**
+- `:core:domain:test`: **62 passed, 0 failed** (baseline: 59)
+- `:app:testDebugUnitTest`: **59 passed, 0 failed** (baseline: 33; includes all **11/11** appendix `AuditRegressionTest` tests + **15** new `AuditFixTests` tests)
+- `:app:lintDebug`: **0 errors, 23 warnings**
+- `:app:assembleDebug`: **BUILD SUCCESSFUL** (`app/build/outputs/apk/debug/app-debug.apk`)
+- Additional support commits: `723ad61` (`forkEvery = 1` in `app/build.gradle.kts` to isolate Robolectric legacy/native SQLite modes), `27b47c9` (kept E2E-compatible fuel price field labels).
+
+### Emulator E2E Verification (`Pixel_API_35(AVD) - 15`, `emulator-5554`)
+- Installed `app/build/outputs/apk/debug/app-debug.apk` cleanly via `adb -s emulator-5554 install -r`.
+- Ran `:app:connectedDebugAndroidTest` (`EndToEndInstrumentationTest`):
+  - **5 of 6 passed**: `e2e_02_costsAnalyticsCalculatorReportsAndNativeAndroidPdf` (costs, analytics, calculator, all 9 PDF reports), `e2e_03_fuelioFullZipMigrationEncryptedBackupAndAndroidKeystore` (Fuelio import, encrypted `.pvl.zip` backup & restore, Android Keystore), `e2e_04_manualTripOdometerProposalExploreStationsAndBengaliLocale`, `e2e_05`, `e2e_06`.
+  - **1 pre-existing UI assertion failure**: `e2e_01_garageFuelLedgerEconomyAndOdometerResetGuard` successfully created the vehicle and logged all 3 fuel fills, then failed on the pre-existing dashboard assertion `Expected '2' nodes but found '1' node that satisfies: (Text + EditableText contains '12.5')` (from the earlier dashboard UI redesign before this branch; left untouched per rule not to weaken existing tests).
 
 ## Phone Tests Still Needed
 
-_(Pending completion)_
+1. **C1 — Bluetooth Auto-Start on Android 14+**:
+   - Pair your bike/car Bluetooth device in Trips -> Auto-Trip Rules -> Bluetooth Triggers, then background or close MotoLedger.
+   - Turn on the bike/car Bluetooth so the phone connects (`ACL_CONNECTED`).
+   - Verify a `"Tap to start trip tracking"` notification appears without crashing; tap it to open Trips and start recording.
+2. **C2 — Short Bluetooth Drop Grace Period**:
+   - Start a GPS trip with a Bluetooth binding that has `graceSeconds = 120` (default).
+   - Briefly turn off Bluetooth / bike ignition for 20–30 seconds and turn it back on.
+   - Verify the trip continues recording and does not stop or pause prematurely. Then turn off Bluetooth for > 120 seconds and verify the trip stops/pauses automatically.
+3. **C3 — Resume Trip After Phone Restart**:
+   - Start a GPS trip, record a few hundred metres, pause it, reboot the phone, reopen MotoLedger, and tap Resume.
+   - Ride another 500 m and stop. Verify post-reboot distance is counted (points not rejected as `OUT_OF_ORDER`).
+4. **C4 — Approximate Location & Location Services Off**:
+   - Revoke Location permission, tap Start GPS Trip, choose **Approximate** only -> verify MotoLedger explains Precise Location is required and does not record a 0 km trip.
+   - Turn off device Location Services with Precise granted -> tap Start GPS Trip -> verify warning is shown.
+5. **C8 — Online Map Tiles Consent**:
+   - Open a recorded trip or Live Trip Tracker -> verify the offline telemetry trail loads by default with no OpenStreetMap network requests.
+   - Tap **Offline Trail** -> verify the consent dialog appears before enabling OpenStreetMap tiles.
+6. **D5 — Form Rotation Persistence**:
+   - Open Add Fuel and Add Cost, type values, rotate the phone to landscape and back -> verify typed values remain intact. Tap Back on Add Cost -> verify discard confirmation appears.
+7. **D6 — Android 13+ Notification Permission on Reminder Creation**:
+   - On a fresh install on Android 13+, create a Reminder -> verify notification permission is requested, and if denied, a warning banner appears on the Reminders screen.
+8. **E1 & E2 — App Lock (`FLAG_SECURE` & Missing Screen Lock)**:
+   - Enable App Lock in Settings -> switch to Recent Apps and try taking a screenshot -> verify content is hidden/blocked.
+   - (If testable on a device with no PIN/biometric) Enable App Lock and tap Unlock -> verify it shows the Security Settings prompt instead of unlocking silently.
 
 ## Behaviour Changes for Owner
 
-_(Pending completion)_
+- **Odometer jump guard (A3)**: Both fuel and cost entries now ask for confirmation if an odometer reading jumps more than `max(2,500 km, 2,000 km × elapsed days)` from the previous reading. Confirmed readings are always accepted.
+- **Restore confirmation & recovery copy (B2)**: Local and cloud restores now preview the backup date and record counts and require explicit confirmation before replacing data. A private `pre_restore_recovery.pvl.zip` snapshot is saved automatically before each restore, with a **Revert** button on the Backup screen.
+- **Auto-backup retention & error visibility (B3)**: Both local SAF and cloud auto-backups now record last success time and last error on the Backup screen, prune old app-created auto-backups beyond the retention limit only after a new backup succeeds, and require network connectivity for cloud backup.
+- **Android 14+ Bluetooth auto-start (C1)**: Due to Android 14+ background location FGS restrictions, connecting to a paired Bluetooth device now posts a tap-to-start/resume notification instead of attempting an illegal background FGS start.
+- **OpenStreetMap tiles opt-in (C8)**: Map tiles are OFF by default (100% offline telemetry trail) until explicitly enabled via consent dialog.
+- **No Dhaka fallback (D8)**: When GPS and saved station coordinates are unavailable, location is reported as unavailable instead of assuming Dhaka; historical fills without saved coordinates will not fetch weather using today's location.
+- **App Lock hardening (E1/E2)**: Enabling App Lock sets `FLAG_SECURE` (blocking recents thumbnails and screenshots) and refuses to silently unlock if the device has no screen lock set.
