@@ -72,27 +72,32 @@ data class Stop(val startEpochMs: Long, val endEpochMs: Long, val lat: Double, v
 
 /** ALG-05 trip filtering and statistics. */
 object TripMath {
-    /** Accepts/rejects samples: accuracy, duplicates, out-of-order and implausible jumps. */
+    /** Accepts/rejects a single sample relative to the last accepted sample. */
+    fun filterSample(prev: GpsSample?, s: GpsSample, cfg: FilterConfig = FilterConfig()): SampleDecision {
+        val reason = when {
+            s.lat !in -90.0..90.0 || s.lon !in -180.0..180.0 -> "INVALID_COORDINATE"
+            s.accuracyM != null && s.accuracyM > cfg.maxAccuracyM -> "LOW_ACCURACY"
+            prev != null && s.segment == prev.segment && s.elapsedMs <= prev.elapsedMs -> "OUT_OF_ORDER"
+            prev != null && s.lat == prev.lat && s.lon == prev.lon && s.segment == prev.segment -> "DUPLICATE"
+            prev != null && s.segment == prev.segment && s.elapsedMs - prev.elapsedMs < cfg.gapMs -> {
+                val d = Geo.haversine(GeoPoint(prev.lat, prev.lon), GeoPoint(s.lat, s.lon))
+                val dt = (s.elapsedMs - prev.elapsedMs) / 1000.0
+                val slack = (s.accuracyM ?: 0f) + (prev.accuracyM ?: 0f)
+                if ((d - slack) / dt > cfg.maxPlausibleSpeedMps) "IMPOSSIBLE_JUMP" else null
+            }
+            else -> null
+        }
+        return SampleDecision(s, reason == null, reason)
+    }
+
+    /** Accepts/rejects samples: accuracy, duplicates, out-of-order (within same segment) and implausible jumps. */
     fun filter(samples: List<GpsSample>, cfg: FilterConfig = FilterConfig()): List<SampleDecision> {
         val out = mutableListOf<SampleDecision>()
         var last: GpsSample? = null
         for (s in samples) {
-            val prev = last
-            val reason = when {
-                s.lat !in -90.0..90.0 || s.lon !in -180.0..180.0 -> "INVALID_COORDINATE"
-                s.accuracyM != null && s.accuracyM > cfg.maxAccuracyM -> "LOW_ACCURACY"
-                prev != null && s.elapsedMs <= prev.elapsedMs -> "OUT_OF_ORDER"
-                prev != null && s.lat == prev.lat && s.lon == prev.lon && s.segment == prev.segment -> "DUPLICATE"
-                prev != null && s.segment == prev.segment && s.elapsedMs - prev.elapsedMs < cfg.gapMs -> {
-                    val d = Geo.haversine(GeoPoint(prev.lat, prev.lon), GeoPoint(s.lat, s.lon))
-                    val dt = (s.elapsedMs - prev.elapsedMs) / 1000.0
-                    val slack = (s.accuracyM ?: 0f) + (prev.accuracyM ?: 0f)
-                    if ((d - slack) / dt > cfg.maxPlausibleSpeedMps) "IMPOSSIBLE_JUMP" else null
-                }
-                else -> null
-            }
-            out += SampleDecision(s, reason == null, reason)
-            if (reason == null) last = s
+            val dec = filterSample(last, s, cfg)
+            out += dec
+            if (dec.accepted) last = s
         }
         return out
     }
