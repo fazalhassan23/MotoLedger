@@ -436,6 +436,9 @@ interface MediaDao {
     @Query("SELECT * FROM attachment WHERE vehicle_id = :vehicleId")
     fun observeForVehicle(vehicleId: String): Flow<List<AttachmentEntity>>
 
+    @Query("SELECT * FROM attachment WHERE vehicle_id = :vehicleId")
+    suspend fun getForVehicle(vehicleId: String): List<AttachmentEntity>
+
     @Query("SELECT * FROM attachment")
     suspend fun getAllAttachments(): List<AttachmentEntity>
 

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Schedule
@@ -160,7 +161,8 @@ fun VehicleSwitcherBar(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 0.5.dp,
             modifier = Modifier
-                .then(if (compact) Modifier else Modifier.fillMaxWidth())
+                .defaultMinSize(minHeight = 48.dp)
+                .then(if (compact) Modifier.widthIn(max = 220.dp) else Modifier.fillMaxWidth())
                 .testTag("vehicle_switcher"),
         ) {
             Row(
@@ -177,7 +179,7 @@ fun VehicleSwitcherBar(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Column(modifier = if (compact) Modifier else Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f, fill = !compact)) {
                     Text(
                         activeVehicle?.name ?: "No active vehicle",
                         style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
@@ -206,9 +208,25 @@ fun VehicleSwitcherBar(
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             activeOnly.forEach { v ->
+                val isSelected = v.id == activeVehicle?.id
                 DropdownMenuItem(
                     leadingIcon = { Icon(vehicleIconForKind(v.kind), contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    text = { Text("${v.name} (${v.currency})") },
+                    text = {
+                        Text(
+                            "${v.name} (${v.currency})",
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = "Active",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else null,
                     onClick = {
                         expanded = false
                         onSelectVehicle(v.id)

@@ -9,9 +9,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,7 +36,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,7 +50,11 @@ import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.TripPointEntity
 import com.personal.vehicleledger.data.db.TripStopEntity
 import com.personal.vehicleledger.importexport.SelectiveExporter
+import com.personal.vehicleledger.tracking.LiveTripNotification
+import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
 import com.personal.vehicleledger.tracking.TripTrackingService
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChartPoint
@@ -56,6 +64,7 @@ import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
+import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.DistanceUnit
@@ -77,6 +86,7 @@ fun TripsScreen(
     vm: MainViewModel,
     state: MainUiState,
     onOpenTrip: (String) -> Unit,
+    onOpenLiveTracker: () -> Unit = {},
 ) {
     val active = state.activeVehicle
     val context = LocalContext.current
@@ -90,6 +100,7 @@ fun TripsScreen(
         val coarse = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if ((fine || coarse) && active != null) {
             ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
+            onOpenLiveTracker()
         } else {
             vm.notify("Location permission denied; manual trip entry remains available.")
         }
@@ -107,8 +118,26 @@ fun TripsScreen(
     var tripLimit by remember(active.id) { mutableIntStateOf(100) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.nav_trips),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+            VehicleSwitcherBar(
+                vehicles = state.vehicles,
+                activeVehicle = active,
+                onSelectVehicle = vm::selectVehicle,
+                compact = true,
+            )
+        }
         // Active Session / Controls
-        PremiumCard {
+        PremiumCard(onClick = if (state.activeSession != null) onOpenLiveTracker else null) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     IconSquircle(Icons.Default.GpsFixed, PvlBrandColors.FuelPeachBg, PvlBrandColors.FuelPeachFg, size = 34.dp, iconSize = 18.dp)
@@ -126,6 +155,7 @@ fun TripsScreen(
                                 val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                 if (hasLoc) {
                                     ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
+                                    onOpenLiveTracker()
                                 } else {
                                     val perms = buildList {
                                         add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -154,7 +184,54 @@ fun TripsScreen(
                         }
                     }
                 } else {
-                    Text("Session status: ${sess.status} (${sess.trigger})", fontWeight = FontWeight.Medium)
+                    val rt = remember(sess.stateJson) { LiveTripNotification.parseRuntimeState(sess.stateJson) }
+                    val nowMs by produceState(initialValue = System.currentTimeMillis(), sess.status, sess.startedMs) {
+                        value = System.currentTimeMillis()
+                        while (sess.status == "RECORDING") {
+                            delay(1_000L)
+                            value = System.currentTimeMillis()
+                        }
+                    }
+                    val activeMs = (rt ?: TrackingSessionRuntimeState()).activeElapsedMs(
+                        nowMs = nowMs,
+                        fallbackStartedMs = sess.startedMs,
+                        paused = sess.status == "PAUSED",
+                    )
+                    val elapsedText = LiveTripNotification.formatDuration(activeMs)
+                    val liveDistText = formatDistance(rt?.distanceM ?: 0L, distUnit)
+                    val speedText = if (sess.status == "RECORDING") {
+                        rt?.currentSpeedMps?.let { LiveTripNotification.formatSpeed(it, distUnit) }
+                    } else {
+                        null
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusPill(
+                            text = "${sess.status} • ${sess.trigger}",
+                            backgroundColor = if (sess.status == "RECORDING") PvlBrandColors.EconGreenBg else PvlBrandColors.ServiceStoneBg,
+                            textColor = if (sess.status == "RECORDING") PvlBrandColors.EconGreenFg else PvlBrandColors.ServiceStoneFg,
+                        )
+                        Text(
+                            text = listOfNotNull(elapsedText, liveDistText, speedText).joinToString(" • "),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    val subTelemetry = listOfNotNull(
+                        rt?.let { "${it.acceptedPoints} pts" },
+                        rt?.movingAvgSpeedMps?.let { "Avg ${LiveTripNotification.formatSpeed(it, distUnit)}" },
+                        rt?.lastAccuracyM?.let { "GPS ±${it.roundToInt()} m" },
+                    ).joinToString(" • ")
+                    if (subTelemetry.isNotEmpty()) {
+                        Text(
+                            text = subTelemetry,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (sess.status == "RECORDING") {
                             OutlinedButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE)) }) { Text("Pause") }
@@ -163,6 +240,15 @@ fun TripsScreen(
                         }
                         Button(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP)) }) { Text("Stop & Save") }
                         TextButton(onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_DISCARD)) }) { Text("Discard") }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenLiveTracker,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.trips_open_live_tracker))
                     }
                 }
             }
@@ -528,7 +614,7 @@ fun TripDetailScreen(
             // Route polyline canvas & scrubber
             if (acceptedPts.size >= 2) {
                 Text("Route & Scrubber", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                RouteCanvas(points = acceptedPts, stops = stops, highlightIndex = selectedIdx)
+                RouteCanvas(points = acceptedPts, stops = stops, highlightIndex = selectedIdx, distUnit = distUnit)
                 Slider(value = scrubberPos, onValueChange = { scrubberPos = it })
                 selectedPt?.let { pt ->
                     Text(
@@ -621,23 +707,57 @@ fun TripDetailScreen(
 }
 
 @Composable
-private fun RouteCanvas(points: List<TripPointEntity>, stops: List<TripStopEntity>, highlightIndex: Int) {
-    val minLat = points.minOf { it.latitude }
-    val maxLat = points.maxOf { it.latitude }
-    val minLon = points.minOf { it.longitude }
-    val maxLon = points.maxOf { it.longitude }
-    val dLat = (maxLat - minLat).let { if (it < 1e-6) 1e-4 else it }
-    val dLon = (maxLon - minLon).let { if (it < 1e-6) 1e-4 else it }
+private fun RouteCanvas(
+    points: List<TripPointEntity>,
+    stops: List<TripStopEntity>,
+    highlightIndex: Int,
+    distUnit: DistanceUnit = DistanceUnit.KM,
+) {
+    var zoomFactor by remember(points) { mutableFloatStateOf(1f) }
+    var panOffsetPx by remember(points) { mutableStateOf(Offset.Zero) }
+
+    val refLat = remember(points) { points.map { it.latitude }.average() }
+    val refLon = remember(points) { points.map { it.longitude }.average() }
+    val easts = remember(points, refLat, refLon) { points.map { LiveTrackerMapMath.eastM(it.longitude, refLat, refLon) } }
+    val norths = remember(points, refLat) { points.map { LiveTrackerMapMath.northM(it.latitude, refLat) } }
+    val midE = remember(easts) { (easts.min() + easts.max()) / 2.0 }
+    val midN = remember(norths) { (norths.min() + norths.max()) / 2.0 }
+    val spanM = remember(easts, norths) {
+        kotlin.math.max(250.0, kotlin.math.max(easts.max() - easts.min(), norths.max() - norths.min()) * 1.25)
+    }
+
+    val density = LocalDensity.current
+    val maxScaleBarPx = with(density) { 88.dp.toPx() }
+    val estCanvasPx = with(density) { 210.dp.toPx() }.coerceAtLeast(1f)
+    val metresPerPx = (spanM / estCanvasPx) / zoomFactor
+    val (scaleWidthPx, scaleLabel) = remember(metresPerPx, maxScaleBarPx, distUnit) {
+        LiveTrackerMapMath.computeNiceScaleBar(metresPerPx, maxScaleBarPx, distUnit)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(240.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(PvlBrandColors.TelemetrySurface)
+            .pointerInput(points) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    if (zoom != 1f) zoomFactor = (zoomFactor * zoom).coerceIn(0.4f, 10f)
+                    if (pan != Offset.Zero) panOffsetPx += pan
+                }
+            }
     ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(200.dp).padding(18.dp)) {
+        OpenStreetMapTrailBackground(
+            points = points,
+            modifier = Modifier.matchParentSize(),
+        )
+        Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
             val w = size.width
             val h = size.height
+            val cx = w / 2f + panOffsetPx.x
+            val cy = h / 2f + panOffsetPx.y
+            val pxPerMetre = (1.0 / metresPerPx).toFloat()
+
             val gridStep = 28.dp.toPx()
             var gx = 0f
             while (gx < w) {
@@ -650,10 +770,10 @@ private fun RouteCanvas(points: List<TripPointEntity>, stops: List<TripStopEntit
                 gy += gridStep
             }
 
-            fun toOffset(p: TripPointEntity): Offset {
-                val x = ((p.longitude - minLon) / dLon * w).toFloat()
-                val y = (h - (p.latitude - minLat) / dLat * h).toFloat()
-                return Offset(x, y)
+            fun toOffset(lat: Double, lon: Double): Offset {
+                val e = (LiveTrackerMapMath.eastM(lon, refLat, refLon) - midE).toFloat()
+                val n = (LiveTrackerMapMath.northM(lat, refLat) - midN).toFloat()
+                return Offset(cx + e * pxPerMetre, cy - n * pxPerMetre)
             }
 
             val grouped = points.groupBy { it.segmentNo }
@@ -661,7 +781,7 @@ private fun RouteCanvas(points: List<TripPointEntity>, stops: List<TripStopEntit
                 if (segPts.size >= 2) {
                     val path = Path()
                     segPts.forEachIndexed { i, p ->
-                        val o = toOffset(p)
+                        val o = toOffset(p.latitude, p.longitude)
                         if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
                     }
                     drawPath(
@@ -677,22 +797,63 @@ private fun RouteCanvas(points: List<TripPointEntity>, stops: List<TripStopEntit
                 }
             }
             points.firstOrNull()?.let { startPt ->
-                drawCircle(color = PvlBrandColors.TelemetryStartPin, radius = 8f, center = toOffset(startPt))
+                drawCircle(color = PvlBrandColors.TelemetryStartPin, radius = 8f, center = toOffset(startPt.latitude, startPt.longitude))
             }
             points.lastOrNull()?.let { endPt ->
-                drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 8f, center = toOffset(endPt))
+                drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 8f, center = toOffset(endPt.latitude, endPt.longitude))
             }
             stops.forEach { stop ->
                 if (stop.latitude != null && stop.longitude != null) {
-                    val sx = ((stop.longitude - minLon) / dLon * w).toFloat()
-                    val sy = (h - (stop.latitude - minLat) / dLat * h).toFloat()
-                    drawCircle(color = Color(0xFFF59E0B), radius = 9f, center = Offset(sx, sy))
+                    drawCircle(color = Color(0xFFF59E0B), radius = 9f, center = toOffset(stop.latitude, stop.longitude))
                 }
             }
             points.getOrNull(highlightIndex)?.let { hp ->
-                val center = toOffset(hp)
+                val center = toOffset(hp.latitude, hp.longitude)
                 drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 12f, center = center)
                 drawCircle(color = PvlBrandColors.TelemetryRouteStroke, radius = 7f, center = center)
+            }
+        }
+
+        if (scaleWidthPx > 0f) {
+            val barDp = with(density) { scaleWidthPx.toDp() }
+            Column(
+                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(scaleLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+                Box(modifier = Modifier.width(barDp).height(3.dp).background(Color.White.copy(alpha = 0.85f), RoundedCornerShape(2.dp)))
+            }
+        }
+
+        Row(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Surface(
+                onClick = { zoomFactor = (zoomFactor / 1.5f).coerceIn(0.4f, 10f) },
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xBB0C1814),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "Zoom out", tint = Color.White, modifier = Modifier.padding(6.dp).size(16.dp))
+            }
+            Surface(
+                onClick = { zoomFactor = (zoomFactor * 1.5f).coerceIn(0.4f, 10f) },
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xBB0C1814),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Zoom in", tint = Color.White, modifier = Modifier.padding(6.dp).size(16.dp))
+            }
+            if (zoomFactor != 1f || panOffsetPx != Offset.Zero) {
+                Surface(
+                    onClick = { zoomFactor = 1f; panOffsetPx = Offset.Zero },
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xBB0C1814),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                ) {
+                    Text("Reset", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+                }
             }
         }
     }

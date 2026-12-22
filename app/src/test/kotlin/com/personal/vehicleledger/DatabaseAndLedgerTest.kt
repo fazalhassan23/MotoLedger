@@ -2,8 +2,10 @@ package com.personal.vehicleledger
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.MediaStoreManager
+import com.personal.vehicleledger.data.PreferencesRepository
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.data.db.BluetoothBindingEntity
@@ -376,4 +378,178 @@ class DatabaseAndLedgerTest {
         // Out-of-range hours clamp cleanly to [0, 23] (23:00 - 07:30 = 15h 30m = 930m)
         assertEquals(15 * 60L + 30L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 24))
     }
+
+    @Test
+    fun `feedback diagnostics builds non-PII report, GitHub URL, and persists crash logs`() {
+        val store = com.personal.vehicleledger.support.CrashReportStore(context)
+        store.clearLastCrash()
+        assertNull(store.readLastCrash())
+
+        store.writeCrash("main", IllegalStateException("Synthetic test crash"))
+        val saved = store.readLastCrash()
+        assertNotNull(saved)
+        assertTrue(saved!!.contains("Synthetic test crash"))
+
+        val diag = com.personal.vehicleledger.support.FeedbackDiagnostics.buildDiagnosticBlock(
+            localeTag = "en",
+            themeMode = "SYSTEM",
+            capabilitySummary = listOf("Weather=READY"),
+            crashLog = saved,
+        )
+        assertTrue(diag.contains("MotoLedger"))
+        assertTrue(diag.contains("Weather=READY"))
+        assertTrue(diag.contains("Synthetic test crash"))
+
+        val url = com.personal.vehicleledger.support.FeedbackDiagnostics.buildGitHubIssueUrl(
+            kind = com.personal.vehicleledger.support.FeedbackKind.BUG,
+            summary = "Chart glitch",
+            details = "Steps to reproduce",
+            diagnostics = diag,
+        )
+        assertTrue(url.startsWith("https://github.com/fazalhassan23/MotoLedger/issues/new?"))
+        assertTrue(url.contains("labels=bug"))
+
+        val plain = com.personal.vehicleledger.support.FeedbackDiagnostics.buildPlainReport(
+            kind = com.personal.vehicleledger.support.FeedbackKind.BUG,
+            summary = "Chart glitch",
+            details = "Steps to reproduce",
+            diagnostics = diag,
+        )
+        assertTrue(plain.contains("Chart glitch"))
+        assertTrue(plain.contains("Steps to reproduce"))
+
+        store.clearLastCrash()
+        assertNull(store.readLastCrash())
+    }
+
+    @Test
+    fun `home layout preference persists, preserves other prefs, and defaults to Classic`() = runBlocking {
+        val prefsRepo = PreferencesRepository(context)
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+
+        prefsRepo.update { it.copy(themeMode = "DARK", privacyMode = true, homeLayout = HomeLayout.GARAGE.id) }
+        val reloaded = PreferencesRepository(context).current()
+        assertEquals(HomeLayout.GARAGE.id, reloaded.homeLayout)
+        assertEquals("DARK", reloaded.themeMode)
+        assertTrue(reloaded.privacyMode)
+
+        // Older backup JSON without homeLayout defaults to Classic
+        prefsRepo.restoreFromJson("""{"themeMode":"LIGHT","localeTag":"bn"}""")
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+        assertEquals("LIGHT", prefsRepo.current().themeMode)
+
+        // Invalid homeLayout normalizes to Classic
+        prefsRepo.update { it.copy(homeLayout = "UNKNOWN_LAYOUT") }
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+
+        // Reset to defaults restores Classic
+        prefsRepo.update { it.copy(homeLayout = HomeLayout.GARAGE.id) }
+        prefsRepo.resetToDefaults()
+        assertEquals(HomeLayout.CLASSIC.id, prefsRepo.current().homeLayout)
+    }
+
+    @Test
+    fun `vehicle hero photo uses dedicated role, replaces cleanly, and survives removal`() = runBlocking {
+        val vId = (repo.createVehicleWithDefaultTank("NTorq 125") as DomainResult.Ok).value
+        val docAtt = repo.attachMediaBytesToVehicle(vId, byteArrayOf(1, 2, 3), "image/png", "ins.png", "INSURANCE", "Policy")
+        val hero1 = repo.replaceVehicleHeroPhoto(vId, byteArrayOf(10, 20, 30), "image/jpeg", "hero1.jpg")
+        assertEquals(LedgerRepository.ROLE_HERO_PHOTO, hero1.role)
+
+        val hero2 = repo.replaceVehicleHeroPhoto(vId, byteArrayOf(40, 50, 60), "image/jpeg", "hero2.jpg")
+        assertEquals(LedgerRepository.ROLE_HERO_PHOTO, hero2.role)
+        val attsAfterReplace = db.mediaDao().getForVehicle(vId)
+        assertEquals(2, attsAfterReplace.size)
+        assertTrue(attsAfterReplace.any { it.id == docAtt.id && it.role == "INSURANCE" })
+        assertTrue(attsAfterReplace.any { it.id == hero2.id && it.role == LedgerRepository.ROLE_HERO_PHOTO })
+
+        repo.removeVehicleHeroPhoto(vId)
+        val attsAfterRemove = db.mediaDao().getForVehicle(vId)
+        assertEquals(1, attsAfterRemove.size)
+        assertEquals("INSURANCE", attsAfterRemove.single().role)
+    }
+    @Test
+    fun `capital values persist exactly and absent values remain unknown`() = runBlocking {
+        val id = (repo.createVehicleWithDefaultTank(
+            "Capital car", purchasePrice = BigDecimal("250000.123456789"),
+            purchaseDate = "2026-01-01", resaleValue = BigDecimal("200000.123456788"),
+        ) as DomainResult.Ok).value
+        val vehicle = db.vehicleDao().getById(id)!!
+        assertEquals("250000.123456789", vehicle.purchasePriceDecimal)
+        assertEquals("2026-01-01", vehicle.purchaseDate)
+        assertEquals("200000.123456788", vehicle.resaleValueDecimal)
+        val unknownId = (repo.createVehicleWithDefaultTank("Unknown capital") as DomainResult.Ok).value
+        val unknown = db.vehicleDao().getById(unknownId)!!
+        assertNull(unknown.purchasePriceDecimal)
+        assertNull(unknown.purchaseDate)
+        assertNull(unknown.resaleValueDecimal)
+    }
+
+    @Test
+    fun `quick fuel defaults stay within tank and editing an unknown price preserves unknown`() = runBlocking {
+        val id = (repo.createVehicleWithDefaultTank("Quick log") as DomainResult.Ok).value
+        val tankId = db.vehicleDao().getTanks(id).single().id
+        repo.saveFuelEntry(SaveFuelCommand(
+            vehicleId = id, tankId = tankId, localDateTime = LocalDateTime.of(2026, 1, 1, 9, 0),
+            zone = "Asia/Dhaka", odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM,
+            fuelType = FuelFamily.PETROL, quantity = BigDecimal("10"), quantityUnit = QuantityUnit.L,
+            unitPrice = BigDecimal("123.456789"), paid = null, currency = "BDT", fillKind = FillKind.FULL,
+        ))
+        val fuel = db.fuelDao().getByVehicle(id).single()
+        val fuels = listOf(fuel.copy(id = "unknown", unitPriceDecimal = null), fuel)
+        assertEquals("123.456789", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(null, fuels, tankId))
+        assertEquals("", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(null, fuels, "other-tank"))
+        assertEquals("", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(fuels.first(), fuels, tankId))
+        assertEquals("123.456789", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(fuel, emptyList(), tankId))
+    }
+
+    @Test
+    fun `service completion links actual cost and failed cost write rolls back all changes`() = runBlocking {
+        val id = (repo.createVehicleWithDefaultTank("Service car") as DomainResult.Ok).value
+        val reminder = com.personal.vehicleledger.data.db.ReminderEntity(
+            id = "actual-service", vehicleId = id, title = "Oil change", categoryId = "cat_service",
+            dueDate = "2026-02-01", dueOdoM = 5_000_000L, repeatMonths = 6, repeatDistanceM = 5_000_000L,
+            status = "ACTIVE", createdMs = 1000L, updatedMs = 1000L,
+        )
+        db.reminderDao().upsert(reminder)
+        val cost = SaveCostCommand(
+            vehicleId = id, categoryId = "cat_service", title = reminder.title,
+            localDateTime = LocalDateTime.of(2026, 2, 10, 9, 0), zone = "Asia/Dhaka",
+            odoRaw = BigDecimal("5200"), amount = BigDecimal("1250.123456789"), currency = "BDT",
+            vendor = "Garage", notes = "Synthetic service",
+        )
+        // Failing the completion after a successful cost insert must roll back cost + odometer writes.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_completion BEFORE INSERT ON reminder_completion BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+        )
+        var failed = false
+        try {
+            repo.completeReminder(reminder.id, LocalDate.of(2026, 2, 10), 5_200_000L, actualCost = cost)
+        } catch (_: android.database.sqlite.SQLiteException) {
+            failed = true
+        } finally {
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_completion")
+        }
+        assertTrue("Injected completion failure must propagate", failed)
+        assertEquals(reminder, db.reminderDao().getById(reminder.id))
+        assertTrue(db.costDao().getAll().isEmpty())
+        assertTrue(db.odometerDao().getAllObservations().isEmpty())
+        val rejected = repo.completeReminder(reminder.id, LocalDate.of(2026, 2, 10), null, actualCost = cost.copy(title = ""))
+        assertTrue(rejected is DomainResult.Err)
+        assertEquals(0, db.reminderDao().getById(reminder.id)!!.occurrence)
+        val result = repo.completeReminder(reminder.id, LocalDate.of(2026, 2, 10), 5_200_000L, actualCost = cost)
+        assertTrue(result is DomainResult.Ok)
+        val saved = db.costDao().getAll().single()
+        assertEquals("ACTUAL", saved.status)
+        assertEquals("1250.123456789", saved.amountDecimal)
+        assertEquals("Garage", saved.vendor)
+        assertEquals(saved.id, db.reminderDao().getCompletion(reminder.id, 1)!!.linkedCostId)
+        val updated = db.reminderDao().getById(reminder.id)!!
+        assertEquals("2026-08-10", updated.dueDate)
+        assertEquals(10_200_000L, updated.dueOdoM)
+        assertTrue(repo.undoLastReminderCompletion(reminder.id))
+        assertEquals("2026-02-01", db.reminderDao().getById(reminder.id)!!.dueDate)
+        // Undo restores the reminder schedule and retains the actual expense in the ledger.
+        assertEquals(saved.id, db.costDao().getAll().single().id)
+    }
+
 }

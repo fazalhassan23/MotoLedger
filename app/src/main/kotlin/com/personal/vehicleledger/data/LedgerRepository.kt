@@ -132,6 +132,9 @@ class LedgerRepository(
         tankCapacity: BigDecimal? = null,
         tankReserve: BigDecimal? = null,
         initialOdoRaw: BigDecimal? = null,
+        purchasePrice: BigDecimal? = null,
+        purchaseDate: String? = null,
+        resaleValue: BigDecimal? = null,
     ): DomainResult<String> {
         if (name.isBlank()) return DomainResult.Err(DomainError.Validation("name", "REQUIRED", "Vehicle name is required"))
         if (currency.length != 3) return DomainResult.Err(DomainError.Validation("currency", "INVALID_ISO", "3-letter currency code required"))
@@ -165,6 +168,9 @@ class LedgerRepository(
                     distanceUnit = distanceUnit.name,
                     timezone = timezone,
                     sortOrder = order,
+                    purchasePriceDecimal = purchasePrice?.plain(),
+                    purchaseDate = purchaseDate?.trim()?.ifEmpty { null },
+                    resaleValueDecimal = resaleValue?.plain(),
                     createdMs = now,
                     updatedMs = now,
                 )
@@ -580,6 +586,7 @@ class LedgerRepository(
         completedDate: LocalDate,
         completedOdoM: Long?,
         createCostDraft: Boolean = false,
+        actualCost: SaveCostCommand? = null,
     ): DomainResult<String?> {
         val now = clockMillis()
         return db.withTransaction {
@@ -600,7 +607,16 @@ class LedgerRepository(
             )
             val next = Reminders.next(spec, completedDate, completedOdoM)
 
+            if (actualCost != null && (createCostDraft || actualCost.vehicleId != r.vehicleId)) {
+                return@withTransaction DomainResult.Err(DomainError.Validation("cost", "INVALID_SERVICE_COST"))
+            }
             var costId: String? = null
+            if (actualCost != null) {
+                when (val saved = saveCostEntry(actualCost.copy(id = null, status = "ACTUAL"))) {
+                    is DomainResult.Err -> return@withTransaction saved
+                    is DomainResult.Ok -> costId = saved.value
+                }
+            }
             if (createCostDraft) {
                 val srcCost = r.sourceCostId?.let { costDao.getById(it) }
                 val v = vehicleDao.getById(r.vehicleId)
@@ -777,6 +793,58 @@ class LedgerRepository(
             dead
         }
         orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+    }
+
+    suspend fun replaceVehicleHeroPhoto(
+        vehicleId: String,
+        bytes: ByteArray,
+        mimeType: String,
+        originalFilename: String?,
+    ): AttachmentEntity {
+        val sha = SafeZip.sha256(bytes)
+        val (att, orphans) = db.withTransaction {
+            val existing = mediaDao.findBySha256(sha)?.takeIf { mediaStore.resolveFile(it.relativePath).exists() }
+            val media = existing ?: mediaStore.writeMediaBytes(
+                bytes = bytes,
+                mimeType = mimeType,
+                originalFilename = originalFilename,
+                note = ROLE_HERO_PHOTO,
+                nowMs = clockMillis(),
+            ).also { mediaDao.upsertMedia(it) }
+
+            val oldHeroAtts = mediaDao.getForVehicle(vehicleId).filter { it.role == ROLE_HERO_PHOTO }
+            oldHeroAtts.forEach { mediaDao.deleteAttachment(it.id) }
+
+            val newAtt = AttachmentEntity(
+                id = UUID.randomUUID().toString(),
+                mediaId = media.id,
+                vehicleId = vehicleId,
+                role = ROLE_HERO_PHOTO,
+                caption = "Vehicle photo",
+            )
+            mediaDao.upsertAttachment(newAtt)
+
+            val dead = mediaDao.findUnreferencedMedia()
+            dead.forEach { mediaDao.deleteMediaById(it.id) }
+            newAtt to dead
+        }
+        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+        return att
+    }
+
+    suspend fun removeVehicleHeroPhoto(vehicleId: String) {
+        val orphans = db.withTransaction {
+            val oldHeroAtts = mediaDao.getForVehicle(vehicleId).filter { it.role == ROLE_HERO_PHOTO }
+            oldHeroAtts.forEach { mediaDao.deleteAttachment(it.id) }
+            val dead = mediaDao.findUnreferencedMedia()
+            dead.forEach { mediaDao.deleteMediaById(it.id) }
+            dead
+        }
+        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+    }
+
+    companion object {
+        const val ROLE_HERO_PHOTO = "HERO_PHOTO"
     }
 
     suspend fun wipeAllData() {

@@ -11,11 +11,21 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private val Context.pvlDataStore: DataStore<Preferences> by preferencesDataStore(name = "pvl_settings")
+
+enum class HomeLayout(val id: String, val label: String) {
+    CLASSIC("CLASSIC", "Classic"),
+    GARAGE("GARAGE", "Garage");
+
+    companion object {
+        fun fromStored(raw: String?): HomeLayout = entries.firstOrNull { it.id == raw } ?: CLASSIC
+    }
+}
 
 @Serializable
 data class AppPreferences(
@@ -26,6 +36,7 @@ data class AppPreferences(
     val defaultTimezone: String = "Asia/Dhaka",
     val themeMode: String = "SYSTEM", // SYSTEM, LIGHT, DARK
     val dynamicColors: Boolean = false,
+    val homeLayout: String = HomeLayout.CLASSIC.id, // CLASSIC, GARAGE
     val localeTag: String = "en",     // en, bn
     val privacyMode: Boolean = false,
     val biometricLock: Boolean = false,
@@ -43,6 +54,8 @@ data class AppPreferences(
     val onboardingCompleted: Boolean = false,
     val pinnedWidgetVehicleId: String? = null,
     val autoOdoOnTrip: Boolean = false,
+    val localAutoBackupEnabled: Boolean = false,
+    val localAutoBackupTreeUri: String? = null,
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -54,6 +67,7 @@ class PreferencesRepository(private val context: Context) {
         val defaultTimezone = stringPreferencesKey("default_timezone")
         val themeMode = stringPreferencesKey("theme_mode")
         val dynamicColors = booleanPreferencesKey("dynamic_colors")
+        val homeLayout = stringPreferencesKey("home_layout")
         val localeTag = stringPreferencesKey("locale_tag")
         val privacyMode = booleanPreferencesKey("privacy_mode")
         val biometricLock = booleanPreferencesKey("biometric_lock")
@@ -71,9 +85,14 @@ class PreferencesRepository(private val context: Context) {
         val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
         val pinnedWidgetVehicleId = stringPreferencesKey("pinned_widget_vehicle_id")
         val autoOdoOnTrip = booleanPreferencesKey("auto_odo_on_trip")
+        val localAutoBackupEnabled = booleanPreferencesKey("local_auto_backup_enabled")
+        val localAutoBackupTreeUri = stringPreferencesKey("local_auto_backup_tree_uri")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Volatile
+    private var latestSnapshot: AppPreferences? = null
 
     val preferences: Flow<AppPreferences> = context.pvlDataStore.data.map { p ->
         val muted = p[Keys.mutedVehicles]?.let {
@@ -87,6 +106,7 @@ class PreferencesRepository(private val context: Context) {
             defaultTimezone = p[Keys.defaultTimezone] ?: "Asia/Dhaka",
             themeMode = p[Keys.themeMode] ?: "SYSTEM",
             dynamicColors = p[Keys.dynamicColors] ?: false,
+            homeLayout = HomeLayout.fromStored(p[Keys.homeLayout]).id,
             localeTag = p[Keys.localeTag] ?: "en",
             privacyMode = p[Keys.privacyMode] ?: false,
             biometricLock = p[Keys.biometricLock] ?: false,
@@ -104,10 +124,14 @@ class PreferencesRepository(private val context: Context) {
             onboardingCompleted = p[Keys.onboardingCompleted] ?: false,
             pinnedWidgetVehicleId = p[Keys.pinnedWidgetVehicleId],
             autoOdoOnTrip = p[Keys.autoOdoOnTrip] ?: false,
+            localAutoBackupEnabled = p[Keys.localAutoBackupEnabled] ?: false,
+            localAutoBackupTreeUri = p[Keys.localAutoBackupTreeUri],
         )
-    }
+    }.onEach { latestSnapshot = it }
 
-    suspend fun current(): AppPreferences = preferences.first()
+    fun cachedOrNull(): AppPreferences? = latestSnapshot
+
+    suspend fun current(): AppPreferences = latestSnapshot ?: preferences.first().also { latestSnapshot = it }
 
     suspend fun update(transform: (AppPreferences) -> AppPreferences) {
         val next = transform(current())
@@ -137,6 +161,7 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.defaultTimezone] = s.defaultTimezone
             p[Keys.themeMode] = s.themeMode
             p[Keys.dynamicColors] = s.dynamicColors
+            p[Keys.homeLayout] = HomeLayout.fromStored(s.homeLayout).id
             p[Keys.localeTag] = s.localeTag
             p[Keys.privacyMode] = s.privacyMode
             p[Keys.biometricLock] = s.biometricLock
@@ -154,6 +179,9 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.onboardingCompleted] = s.onboardingCompleted
             if (s.pinnedWidgetVehicleId != null) p[Keys.pinnedWidgetVehicleId] = s.pinnedWidgetVehicleId else p.remove(Keys.pinnedWidgetVehicleId)
             p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
+            p[Keys.localAutoBackupEnabled] = s.localAutoBackupEnabled
+            if (s.localAutoBackupTreeUri != null) p[Keys.localAutoBackupTreeUri] = s.localAutoBackupTreeUri else p.remove(Keys.localAutoBackupTreeUri)
         }
+        latestSnapshot = s.copy(homeLayout = HomeLayout.fromStored(s.homeLayout).id)
     }
 }

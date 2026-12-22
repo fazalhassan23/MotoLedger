@@ -23,8 +23,8 @@ android {
         applicationId = "com.personal.vehicleledger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -79,6 +79,8 @@ android {
         }
     }
 
+    sourceSets.getByName("test").resources.srcDir("schemas")
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -127,6 +129,7 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.exifinterface)
+    implementation(libs.osmdroid.android)
 
     implementation(libs.glance.appwidget)
     implementation(libs.car.app)

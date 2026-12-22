@@ -1,5 +1,189 @@
 # Test & Verification Report
 
+## Free OpenStreetMap background map (2026-12-11)
+
+The live-trip and trip-detail trail views now render an OpenStreetMap background through the open-source `osmdroid` viewer (`6.1.20`). The existing Canvas trail, pins, stops, scrubber and controls remain in place above the map. Tiles use HTTPS, carry the app package as the user agent, show OSM attribution, and are cached locally by osmdroid. No Google Maps SDK, API key, billing account or paid provider was added.
+
+The map is an optional network-backed visual layer. When the device is offline or tiles are unavailable, the existing trail/grid rendering still works and no fabricated map data is shown. OpenStreetMap's public tile service is suitable for development and small personal use when attribution and usage policy are respected; before substantial production traffic, configure a hosted OSM-compatible tile provider or self-host tiles to avoid overloading the public service.
+
+Verification after this change: `:core:domain:test` and JaCoCo retained `59` passing tests; `:app:testDebugUnitTest` reported `33` passing tests; `:app:lintDebug` passed with `0` errors, `22` warnings and `1` informational finding; `:app:assembleDebug` completed successfully (`BUILD SUCCESSFUL in 6m 59s`). The rebuilt APK installed in place on the connected Pixel 7 with `adb install -r -t` and MotoLedger relaunched with a live process (`pidof` returned `17705`); no crash was added to the device crash buffer. The app was not uninstalled and device data was not cleared.
+
+## Pixel launch and native-SQLite migration repair (2026-12-11)
+
+### Actual-device diagnosis
+
+The first unlocked cold-launch attempt returned `Status: ok`, `LaunchState: COLD`, `TotalTime: 985`, but the UI returned to the launcher and the process exited. The crash buffer and `dumpsys activity exit-info` confirmed `APP CRASH(EXCEPTION)` at `18:20:10`: `Migration didn't properly handle: tracking_session`. The on-device v1 database contained the callback-created `only_one_active_session` partial index; Room's generated v2 schema did not list that index, so migration validation rejected the extra index. Earlier `am start` success alone did not establish a stable launch; prior processes also subsequently crashed.
+
+### Fix and regression
+
+`Migration(1, 2)` now drops only the custom index metadata inside the upgrade transaction, before Room's schema validation. The existing database `onOpen` callback recreates the partial unique index before use. Existing tables, ledger rows and tracking sessions are retained; no destructive migration, uninstall or data clearing was introduced.
+
+The migration regression now uses Robolectric `SQLiteMode.NATIVE`. It explicitly checks that Room can read the v1 custom index, opens through the production migration path, checks existing vehicle/tank/paused-session data and null capital defaults, and verifies that the recreated partial index rejects a second active session while allowing an ended session. Legacy SQLite coverage had not exposed the on-device index-validation failure.
+
+### Mandatory verification
+
+Ran once after the source/test edits (repository-local JDK 17, Android SDK 34):
+
+```powershell
+./gradlew.bat :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed exit `0`: `BUILD SUCCESSFUL in 2m 4s`; `64 actionable tasks: 17 executed, 47 up-to-date`. Transcript retained under ignored `app/build/verification/room-device-migration.log`.
+
+- Domain tests and JaCoCo: `UP-TO-DATE`; XML reports retain `59` tests, `0` failures/errors/skipped, line coverage `2166/2355` (`92.0%`). Not a fresh domain execution.
+- App tests: `33` tests, `0` failures/errors/skipped, including the native SQLite migration regression.
+- Lint: `0` errors, `22` warnings, `1` informational finding.
+- Debug assembly: PASS. APK `84664223` bytes; SHA-256 `3b4b02ef43374619b0161d69f4520c5181624955661f95abac8b46aea1cca935`.
+- APK static alignment: `python tools/check_apk_16kb.py app/build/outputs/apk/debug/app-debug.apk` -> `PASS: 10 64-bit libraries, 0 alignment failures`.
+- Release signing is not configured (`keystore.properties` absent); conditional signed-release checks do not apply.
+
+### Pixel installation and stable process check
+
+`adb install -r -t app/build/outputs/apk/debug/app-debug.apk` -> `Success`. `am start -W -n com.personal.vehicleledger.debug/com.personal.vehicleledger.MainActivity` -> `Status: ok`, `WaitTime: 3033`. Subsequent `pidof` returned `15497`; the current process was absent from the crash buffer. The upgraded app stayed running, unlike the initial failing launch. No device user data was wiped.
+
+The screen auto-locked during verification (`showing=true`, `inputRestricted=true`); an unlock was requested for the visible-dialog check. After the user unlocked the Pixel, `showing=false` and `inputRestricted=false`. Relaunch delivered the intent to the already-running top activity (`Status: ok`, `WaitTime: 18`). UIAutomator reported 94 nodes belonging to `com.personal.vehicleledger.debug`, with no Android App Compatibility/16 KB warning text. PID remained `15497` across the waiting period and final visible check: stable MotoLedger UI confirmed, compatibility warning absent.
+
+## 16 KB native compatibility repair (2026-12-11)
+
+### Diagnosis and change
+
+The Pixel 7 compatibility dialog named four ARM64 libraries. Direct ELF inspection showed that only CameraX `1.3.4`'s `libimage_processing_util_jni.so` had `PT_LOAD` alignment `4096` (ARM64 and x86-64). The ML Kit, DataStore and graphics-path 64-bit libraries already had `16384` alignment, and all APK native ZIP entries were correctly aligned. No unrelated dependency upgrades or warning-suppression flags were added.
+
+Updated the shared CameraX version to `1.4.2`. Its official AAR metadata requires compile SDK `34`, matching this project; both its image-processing and surface native libraries have `16384` alignment. Bundled offline OCR remains available. References: [Android 16 KB guidance](https://developer.android.com/guide/practices/page-sizes), [CameraX release notes](https://developer.android.com/jetpack/androidx/releases/camera#1.4.2).
+
+Added `tools/check_apk_16kb.py`: standard-library APK checker for every ARM64/x86-64 shared library, checking ELF LOAD alignment, virtual/file offset congruence and uncompressed ZIP data offsets. This is a static check, not a substitute for runtime testing on a 16 KB device.
+
+### Mandatory verification
+
+Ran the complete suite once after the planned edits, using repository-local JDK 17 and Android SDK 34:
+
+```powershell
+./gradlew.bat :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Domain tasks were `UP-TO-DATE`; restored reports contain `59` tests, `0` failures/errors/skipped, with unchanged JaCoCo line coverage `2166/2355` (`92.0%`). App tests reported `33 tests completed, 1 failed`: existing trip lifecycle test expected 3 paused actions but saw 2. Lint and APK assembly passed. Overall: `BUILD FAILED in 2m 42s`; `64 actionable tasks: 29 executed, 35 up-to-date`.
+
+The lifecycle test waited only for the session row, which is committed before startup finishes posting its recording notification. It now joins startup coroutines before submitting GPS samples or pausing. After that test-only repair, ran only affected app tests and lint:
+
+```powershell
+./gradlew.bat :app:testDebugUnitTest :app:lintDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed: `BUILD SUCCESSFUL in 51s`; `42 actionable tasks: 6 executed, 36 up-to-date`. Final app XML: `33` tests, `0` failures/errors/skipped. Final lint: `0` errors, `22` warnings, `1` informational finding. SDK XML mismatch and inability to strip CameraX binaries were nonfatal; packaged ELF alignment was checked directly. Raw logs: ignored `app/build/verification/16kb-verification.log` and `16kb-app-test-retry.log`. No release signing configuration (`keystore.properties`) is present, so conditional release-signing checks do not apply.
+
+### APK alignment verification
+
+```powershell
+python tools/check_apk_16kb.py app/build/outputs/apk/debug/app-debug.apk
+```
+
+Before rebuild, the checker exited `1`: `FAIL: 8 64-bit libraries, 8 alignment failures` (four LOAD segments in each CameraX image-processing binary). After rebuild, exit `0`: `PASS: 10 64-bit libraries, 0 alignment failures`; all LOAD alignments are `16384` and all ZIP offset remainders are `0`. Transcripts: ignored `16kb-before.log` and `16kb-after.log`. SDK build-tools `34.0.0`'s `zipalign` rejects the newer `-P` option; ZIP alignment was therefore validated directly by the checker rather than claimed from that unsupported command.
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`, `84664223` bytes, SHA-256 `43408b618c5158761de00292971858364c7c3c414eb98babaee709c934a70b1b`. Application ID `com.personal.vehicleledger.debug`, version `1.1.0-debug` (`2`).
+
+### Pixel 7 installation and launch
+
+`adb devices -l` identified the authorized Pixel 7. `adb install -r -t app/build/outputs/apk/debug/app-debug.apk` returned `Success`; `am start -W -n com.personal.vehicleledger.debug/com.personal.vehicleledger.MainActivity` returned `Status: ok`, `WaitTime: 3084`; `pidof` returned `9286`. No uninstall, clear-data command or user-data wipe was performed.
+
+`getconf PAGE_SIZE` returned `4096`: this is a 4 KB device runtime check. Static 16 KB alignment passed; native execution on a 16 KB device remains untested. The initial UI check was covered by the lock screen (`showing=true`, `inputRestricted=true`); user unlock was requested to confirm the warning visually. The final recheck returned `adb.exe: device not found`; the Pixel disconnected before visual confirmation.
+
+`git diff --check`: PASS, no output. No personal ledger/backup data, secrets, APKs or raw logs are included in the commit.
+
+## Machine handoff verification (2026-12-11)
+
+**Branch/base:** `fix/6-report-cloud-release`; pull from `origin` reported `Already up to date.` at `4908462`. Reviewed the seven incoming commits (inclusive): `e9d67ef`, `1adac4a`, `91f0c75`, `9750fc8`, `5a7246a`, `38d27c6`, `4908462`, with `AGENTS.md` and the 2026-12-11 handoff.
+
+**Environment:** Windows, repository-local Microsoft OpenJDK `17.0.21.1+2`, Android SDK 34, Gradle 8.9. `JAVA_HOME=.toolchain/jdk-17.0.21.1+2`; `ANDROID_HOME=.toolchain/android-sdk` (resolved to absolute paths).
+
+### Regression coverage and fixes
+
+- Migration: creates all 33 v1 tables and indexes from the exported Room schema, inserts synthetic vehicle/tank data, opens through the production v2 builder (validating the migrated schema), and checks preserved values, null capital defaults, capital writes, foreign keys and partial index retention. The database open callback now configures foreign keys across Android's connection pool, including WAL readers.
+- Legacy backups: restores plaintext and encrypted schema-v1 `.pvl.zip` archives containing literal legacy vehicle/tank JSON without v2 capital fields. Checks replacement, preserved values, null capital defaults and FK integrity. Uses only synthetic data.
+- Capital/quick logging: exact decimal persistence and unknown capital checks; tank-isolated fuel-price defaults, existing-price precedence and preservation of unknown prices while editing. Existing `TcoEngineTest` covers full capital TCO/depreciation and unknown capital.
+- Service: actual-cost linkage, schedule advancement/undo, rejected input and injected SQL-failure rollback of cost, odometer and reminder changes. Service completion now uses one repository transaction and handles validation errors.
+- Compilation fixes: removed duplicate `LocalAutoBackupWorker`, fixed delegated `heroBitmap` smart cast and added the fuel form's Material API opt-in.
+- PDF TCO totals/ratios now use `BigDecimal`/`DECIMAL128` until drawing conversion; removed minimum donut sweep distortion. Existing trip lifecycle test now joins action coroutines instead of polling notifications for one second.
+
+### Verification invocation and observed failures
+
+No tests ran between individual planned edits. One combined mandatory pass was started after those edits:
+
+```powershell
+./gradlew.bat :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed: domain tests/JaCoCo `FROM-CACHE`; app compilation failed with duplicate worker, delegated image smart-cast and experimental Material API errors. `BUILD FAILED in 43s`; `42 actionable tasks: 6 executed, 2 from cache, 34 up-to-date`.
+
+After compilation fixes, only the blocked app gates were retried:
+
+```powershell
+./gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8' '-Dkotlin.daemon.jvm.options=-Xmx1536m'
+```
+
+Observed: `33 tests completed, 2 failed`: migration foreign-key query expected `1`, saw `0`; existing lifecycle paused notification expected `3` actions, saw `2`. Lint and APK assembly passed. `BUILD FAILED in 3m 25s`; `60 actionable tasks: 21 executed, 39 up-to-date`. After fixing both failures, the same app-only command verified the affected code. Domain tests were not repeated.
+
+### Final domain tests and JaCoCo
+
+**PASS, FROM-CACHE**: restored XML contains `59` tests, `0` failures, `0` errors, `0` skipped. Lines `2166/2355` (`92.0%`); instructions `23841/28780` (`82.8%`); branches `1626/2751` (`59.1%`); classes `140/153` (`91.5%`). These are cached results, not fresh domain test execution.
+
+### Final app unit/Robolectric tests
+
+**PASS**: `33` tests, `0` failures, `0` errors, `0` skipped. Classes: `CloudBackupTest` 5, `DatabaseAndLedgerTest` 14, `ImportAndBackupIntegrationTest` 4, `LiveTripNotificationTest` 6, `MigrationCompatibilityTest` 1, `PdfAndProviderTest` 3. Evidence: `app/build/test-results/testDebugUnitTest/TEST-*.xml`.
+
+### Final lint
+
+`:app:lintDebug`: **PASS**, `0` errors, `22` warnings, `1` informational finding. Evidence: `app/build/reports/lint-results-debug.xml` and `.html`. The SDK XML-version warning is a nonfatal SDK/tooling mismatch. Remaining lint warnings include dependency/custom-check age, unused attributes/resources and platform/shortcut recommendations; no lint errors remain.
+
+### Final debug assembly
+
+`:app:assembleDebug`: **PASS**. Final app-only invocation exited `0`: `BUILD SUCCESSFUL in 2m 7s`; `60 actionable tasks: 17 executed, 43 up-to-date`.
+
+- APK: `app/build/outputs/apk/debug/app-debug.apk`, `73021679` bytes.
+- SHA-256: `4d45bd91410972c04b10733f8e202971b373e9f6857dee78a44c449fd28f2be7`.
+- Output metadata: application ID `com.personal.vehicleledger.debug`, version code `2`, version name `1.1.0-debug`.
+- `keystore.properties` is absent: release signing is not configured, so conditional signed-release assembly/signature verification was not applicable.
+- Raw build transcripts retained locally under ignored `app/build/verification/`.
+
+### Pixel 7 ADB installation
+
+**SKIPPED: no connected devices.** Both initial and final `adb devices -l` returned only `List of devices attached` with no device rows. No install, uninstall, launch or device-data change was attempted.
+
+### Git hygiene
+
+`git diff --check`: **PASS**, no output. Commit contains source, synthetic regression tests and this report; build logs/APKs, secrets, signing material and personal backups are excluded.
+
+## Issue #6 verification (2026-12-08)
+
+**Environment:** Windows 11 x64 (`Build 26100`), Microsoft OpenJDK `17.0.21.1+2`, Android SDK 34 (`platform-tools`, `platforms;android-34`, `build-tools;34.0.0`, `emulator` 37.3.10.0 with `WHPX` acceleration), Gradle 8.9, AGP 8.5.2, Kotlin 2.0.20, Android 14 AVD `pvl_api34` (`pixel_6`, `system-images;android-34;google_apis;x86_64`, `hw.ramSize=1536`, SwiftShader).
+
+### Diagnosis of prior environment issues & regressions reproduced on `6480ea8`
+1. **AGP 8.5.2 resolution:** Resolved cleanly via `services.gradle.org`, `dl.google.com/dl/android/maven2`, `repo.maven.apache.org`, and `plugins.gradle.org` once JDK 17 and Android SDK 34 were configured locally. (On Windows with `-Xmx4g` and unbounded workers, default Gradle daemon memory hit the Windows paging-file commit limit; bounding with `--max-workers=2 -Dorg.gradle.jvmargs=-Xmx2048m -Dkotlin.daemon.jvmargs=-Xmx1536m` resolved it cleanly.)
+2. **`e2e_05_tcoInteractiveDashboardAndDatePresets` failure on `6480ea8`:** `EndToEndInstrumentationTest.kt:375` asserted `"400.0 km"`, whereas `TcoUnitEconomicsCard` formats distance with `BigDecimal.plain()` (`stripTrailingZeros()`), rendering `"400 km"`. Fixed in `EndToEndInstrumentationTest.kt` and expanded `e2e_05` to also verify in-range (`125 km`, `12.5 km/L`) and future-dated (`+5d`) fuel fills plus Operating Cost preview assertions.
+3. **Operating Cost CSV disclaimer omission:** `ReportBuilder.toCsv` dropped `doc.disclaimers` (and empty-report notes). Updated `ReportBuilder.toCsv` to emit `Note` disclaimer rows (including `"Operating costs exclude depreciation. Purchase and resale values are unavailable."`) and added assertions in `TcoEngineTest`.
+4. **Cloud backup UI stale list & `JsonNull` parsing:** `NativeBackupTab` kept stale `remoteBackups` across provider switches and failed `listBackups` calls, and `CloudBackupManager` used `.content` instead of `.contentOrNull` on several JSON fields. Fixed both and added regression tests in `CloudBackupTest`.
+
+### Observed checks (after final edits)
+| Suite / Gate | Command | Result | Observed Details |
+|---|---|---|---|
+| Pure Domain Unit Tests | `.\gradlew.bat :core:domain:test :core:domain:jacocoTestReport --no-daemon --max-workers=2` | **PASS** | `59` tests run, `0` failures, `0` errors, `0` skipped (`TcoEngineTest` 4, `NativeBackupAndReportTest` 3, etc.) |
+| Domain Coverage (JaCoCo) | `core/domain/build/reports/jacoco/test/jacocoTestReport.xml` | **PASS** | Line: `2166/2355` (`92.0%`); Instruction: `23841/28780` (`82.8%`); Class: `140/153` (`91.5%`); Branch: `1626/2751` (`59.1%`) |
+| App Robolectric / Room Integration Tests | `.\gradlew.bat :app:testDebugUnitTest --no-daemon --max-workers=1` | **PASS** | `28` tests run (`CloudBackupTest` 5, `DatabaseAndLedgerTest` 11, `ImportAndBackupIntegrationTest` 3, `LiveTripNotificationTest` 6, `PdfAndProviderTest` 3), `0` failures, `0` errors, `0` skipped |
+| Android Lint | `.\gradlew.bat :app:lintDebug --no-daemon --max-workers=1` | **PASS** | `0` errors, `19` warnings (`app/build/reports/lint-results-debug.xml`) |
+| Debug & Test APK Assembly | `.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=1` | **PASS** | `app/build/outputs/apk/debug/app-debug.apk` |
+| Android 14 Emulator Instrumentation E2E | `.\gradlew.bat :app:connectedDebugAndroidTest --no-daemon --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx384m -XX:MaxMetaspaceSize=256m -XX:CompressedClassSpaceSize=64m -Dfile.encoding=UTF-8"` | **PASS** | `6/6` passed on `pvl_api34(AVD) - 14` (`e2e_01`–`e2e_06`, including Garage Home hero photo and cross-screen `VehicleSwitcherBar` across Home, Logs, and Trips); `0` failures, `0` skipped |
+| Live Multi-Vehicle Fuelio & Cross-Screen Switching (`pvl_api34`) | Android SAF import + `uiautomator` + `screencap` + `logcat` audit | **PASS** | Imported multi-vehicle `.fuelio.zip` via DocumentsUI (`2` vehicles, `2` tanks, `61` fills, `27` costs, `455` trip logs, `32` linked routes, `5` attachments; `626/626` rows `Status: PASS`). Verified live switching via `VehicleSwitcherBar` across Classic Home, Garage Home (with per-vehicle hero photo isolation), Logs (`53` vs `8` fills), Trips (`456` vs `2` trips), Analytics (`9.26` vs `19.47 BDT/km`), and Reports. Verified `320dp` (`720x1600`, `360` density) + `1.3x` font scale without overlap/clipping, restored display settings, and confirmed `0` `FATAL EXCEPTION`/`ANR` entries in `logcat`. |
+| Android 17 Emulator (`pvl_api37`, Pixel 10, `API 37.0`) | `adb install -r -t app-debug.apk`, `am start -W ...MainActivity`, `am instrument` | **SMOKE PASS / ESPRESSO BLOCKED** | `pvl_api37` (`release=17`, `sdk=37`, `sdk_full=37.0`, `CE2A.260420.051.A3`) cold-launched (`TotalTime: 3344 ms`) and reinstalled in-place with `0` `AndroidRuntime` crashes. `EndToEndInstrumentationTest` (`5/5`) failed in `androidx.test.espresso.base.InputManagerEventInjectionStrategy.initialize` (`NoSuchMethodException: android.hardware.input.InputManager.getInstance []` — Espresso 3.5.x reflection incompatibility on Android 17, not an app bug). |
+| Debug APK Metadata & Signature | `apkanalyzer apk summary`, `aapt2 dump badging`, `apksigner verify --verbose --print-certs` | **PASS** | `com.personal.vehicleledger.debug`, `versionCode = 2`, `versionName = 1.1.0-debug`, `minSdk = 26`, `targetSdk = 34`, APK Signature Scheme v2 = `true` (Android Debug cert); `defaultConfig` release ID `com.personal.vehicleledger`, `versionCode = 2`, `versionName = "1.1.0"` |
+| Patch Whitespace Check | `git diff --check` | **PASS** | `0` whitespace errors |
+
+### Pending / Remaining Gates Before Merge
+- **Signed release APK & same-signature upgrade (`versionCode` `1` -> `2`):** Pending owner release signing setup (`keystore.properties` not present in checkout) and prior `versionCode = 1` signed APK for in-place upgrade verification.
+- **Live Drive / Dropbox OAuth smoke test:** Pending owner-configured OAuth2 client IDs and test accounts (all HTTP 401 refresh/retry, rotation, rejected refresh, and multi-page Dropbox cursor/failure flows are verified via OkHttp fixtures in `CloudBackupTest`).
+- **Independent PR review:** PR #7 remains in draft targeting `staging`.
+
+Prior verification entries below describe earlier builds.
+
+
 **Date:** 2026-12-05
 **Lead QA Environment:** macOS (Intel Core i7-7700HQ, 16 GB RAM), JDK 17.0.21.1+2 (`.toolchain/`), Android SDK API 34 (`compileSdk = 34`, `targetSdk = 34`, `minSdk = 26`), Gradle 8.9, AGP 8.5.2, Kotlin 2.0.20, Android 14 AVD `pvl_api34` (`pixel_6`, `system-images;android-34;google_apis;x86_64`, software SwiftShader).
 
