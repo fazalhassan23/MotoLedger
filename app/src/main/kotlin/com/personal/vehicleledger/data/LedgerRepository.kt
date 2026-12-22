@@ -808,6 +808,10 @@ class LedgerRepository(
                 )
             }
 
+            val prevAnchorMeta = buildString {
+                append("prevAnchorDate=").append(r.anchorDate.orEmpty())
+                append("|prevAnchorOdoM=").append(r.anchorOdoM?.toString().orEmpty())
+            }
             reminderDao.insertCompletion(
                 ReminderCompletionEntity(
                     id = UUID.randomUUID().toString(),
@@ -820,6 +824,7 @@ class LedgerRepository(
                     nextDueDate = next?.dueDate?.toString(),
                     nextDueOdoM = next?.dueOdoM,
                     linkedCostId = costId,
+                    notes = prevAnchorMeta,
                     createdMs = now,
                 )
             )
@@ -849,6 +854,18 @@ class LedgerRepository(
             val comp = reminderDao.getCompletion(reminderId, r.occurrence) ?: return@withTransaction null
             val prevOcc = (r.occurrence - 1).coerceAtLeast(0)
             val prevComp = if (prevOcc > 0) reminderDao.getCompletion(reminderId, prevOcc) else null
+            val restoredAnchor: Pair<String?, Long?> = comp.notes
+                ?.takeIf { it.startsWith("prevAnchorDate=") }
+                ?.let { raw ->
+                    val parts = raw.split("|").associate { kv ->
+                        val eq = kv.indexOf('=')
+                        if (eq >= 0) kv.substring(0, eq) to kv.substring(eq + 1) else kv to ""
+                    }
+                    val d = parts["prevAnchorDate"]?.ifEmpty { null }
+                    val o = parts["prevAnchorOdoM"]?.ifEmpty { null }?.toLongOrNull()
+                    d to o
+                }
+                ?: (prevComp?.completedDate to prevComp?.completedOdoM)
             reminderDao.deleteCompletion(comp.id)
             var deadMedia: List<MediaEntity> = emptyList()
             if (deleteLinkedCost && comp.linkedCostId != null) {
@@ -866,8 +883,8 @@ class LedgerRepository(
                     status = "ACTIVE",
                     dueDate = comp.previousDueDate,
                     dueOdoM = comp.previousDueOdoM,
-                    anchorDate = prevComp?.completedDate,
-                    anchorOdoM = prevComp?.completedOdoM,
+                    anchorDate = restoredAnchor.first,
+                    anchorOdoM = restoredAnchor.second,
                     occurrence = prevOcc,
                     updatedMs = clockMillis(),
                 )
