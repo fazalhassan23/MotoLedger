@@ -26,7 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +55,7 @@ fun HomeScreen(
     onAddFuel: () -> Unit,
     onAddCost: () -> Unit,
     onOpenTrips: () -> Unit,
+    onOpenLiveTrip: () -> Unit = onOpenTrips,
     onOpenGarage: () -> Unit,
     onOpenReminders: () -> Unit,
     onOpenImport: () -> Unit,
@@ -84,6 +88,7 @@ fun HomeScreen(
             onAddFuel = onAddFuel,
             onAddCost = onAddCost,
             onOpenTrips = onOpenTrips,
+            onOpenLiveTrip = onOpenLiveTrip,
             onOpenGarage = onOpenGarage,
             onOpenReminders = onOpenReminders,
             onChangePhotoClick = {
@@ -151,14 +156,21 @@ fun HomeScreen(
                 PremiumCard(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                    onClick = onOpenTrips,
+                    onClick = onOpenLiveTrip,
                 ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Trip session: ${state.activeSession.status}", fontWeight = FontWeight.Bold)
-                            Text("Tap to manage or finish active GPS recording", style = MaterialTheme.typography.bodySmall)
+                            val isRecoverable = state.activeSession.status == "RECOVERABLE"
+                            Text(
+                                if (isRecoverable) "Interrupted GPS trip detected" else "Trip session: ${state.activeSession.status}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                if (isRecoverable) "Tap to resume or save your recorded route" else "Tap to manage or finish active GPS recording",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     }
@@ -593,6 +605,7 @@ private fun GarageHomeContent(
     onAddFuel: () -> Unit,
     onAddCost: () -> Unit,
     onOpenTrips: () -> Unit,
+    onOpenLiveTrip: () -> Unit = onOpenTrips,
     onOpenGarage: () -> Unit,
     onOpenReminders: () -> Unit,
     onChangePhotoClick: () -> Unit,
@@ -624,9 +637,11 @@ private fun GarageHomeContent(
     val curB = byMonth[curMonth] ?: MoneyBucket.ZERO
     val prevB = byMonth[prevMonth] ?: MoneyBucket.ZERO
 
-    val heroBitmap = remember(active.id, state.activeHeroPhotoPath) {
-        val path = state.activeHeroPhotoPath ?: return@remember null
-        runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+    val heroBitmap by produceState<ImageBitmap?>(initialValue = null, active.id, state.activeHeroPhotoPath) {
+        val path = state.activeHeroPhotoPath
+        value = if (path == null) null else withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+        }
     }
 
     LazyColumn(
@@ -663,14 +678,21 @@ private fun GarageHomeContent(
                 PremiumCard(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                    onClick = onOpenTrips,
+                    onClick = onOpenLiveTrip,
                 ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconSquircle(Icons.Default.GpsFixed, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.secondary)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Trip session: ${state.activeSession.status}", fontWeight = FontWeight.Bold)
-                            Text("Tap to manage or finish active GPS recording", style = MaterialTheme.typography.bodySmall)
+                            val isRecoverable = state.activeSession.status == "RECOVERABLE"
+                            Text(
+                                if (isRecoverable) "Interrupted GPS trip detected" else "Trip session: ${state.activeSession.status}",
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                if (isRecoverable) "Tap to resume or save your recorded route" else "Tap to manage or finish active GPS recording",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     }
@@ -700,9 +722,9 @@ private fun GarageHomeContent(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp),
             ) {
                 Box(modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp)) {
-                    if (heroBitmap != null) {
+                    heroBitmap?.let { bitmap ->
                         Image(
-                            bitmap = heroBitmap,
+                            bitmap = bitmap,
                             contentDescription = active.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.matchParentSize(),
@@ -871,6 +893,14 @@ private fun GarageHomeContent(
                         }
                     }
                     Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                }
+                if (nextRem != null) {
+                    nextRem.second.progress?.let { p ->
+                        LinearProgressIndicator(
+                            progress = { p.toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 12.dp).height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        )
+                    }
                 }
             }
         }

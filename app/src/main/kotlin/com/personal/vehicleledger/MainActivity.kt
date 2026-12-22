@@ -2,7 +2,12 @@ package com.personal.vehicleledger
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
@@ -35,11 +40,13 @@ class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     private var deepLinkUri by mutableStateOf<String?>(null)
     private var unlocked by mutableStateOf(false)
+    private var lockError by mutableStateOf<String?>(null)
     private var initialLockEvaluated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         deepLinkUri = intent?.data?.toString()
+        registerDynamicShortcuts()
 
         setContent {
             val prefs by vm.prefsFlow.collectAsState()
@@ -47,6 +54,11 @@ class MainActivity : FragmentActivity() {
 
             LaunchedEffect(loadedPrefs?.biometricLock) {
                 val p = loadedPrefs ?: return@LaunchedEffect
+                if (p.biometricLock) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 if (!initialLockEvaluated) {
                     initialLockEvaluated = true
                     unlocked = !p.biometricLock
@@ -99,12 +111,54 @@ class MainActivity : FragmentActivity() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.height(20.dp))
+                                lockError?.let { msg ->
+                                    Text(
+                                        msg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                }
                                 Button(
-                                    onClick = { promptBiometric { unlocked = true } },
+                                    onClick = {
+                                        lockError = null
+                                        promptBiometric(
+                                            onSuccess = {
+                                                lockError = null
+                                                unlocked = true
+                                            },
+                                            onUnavailable = { reason ->
+                                                lockError = reason
+                                            },
+                                        )
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                                 ) {
                                     Text("Unlock")
+                                }
+                                if (lockError != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                    ) {
+                                        Text("Open Security Settings")
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            vm.updatePrefs { it.copy(biometricLock = false) }
+                                            lockError = null
+                                            unlocked = true
+                                        },
+                                    ) {
+                                        Text("Turn Off App Lock & Continue")
+                                    }
                                 }
                             }
                         } else {
@@ -129,11 +183,13 @@ class MainActivity : FragmentActivity() {
         deepLinkUri = intent.data?.toString()
     }
 
-    private fun promptBiometric(onSuccess: () -> Unit) {
+    private fun promptBiometric(onSuccess: () -> Unit, onUnavailable: (String) -> Unit) {
         val manager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            onSuccess()
+            onUnavailable(
+                "No screen lock or biometric is set on this device. Set a PIN, pattern, password, or biometric in Android Security Settings, or turn off App Lock."
+            )
             return
         }
         val prompt = BiometricPrompt(
@@ -150,5 +206,28 @@ class MainActivity : FragmentActivity() {
             .setAllowedAuthenticators(authenticators)
             .build()
         prompt.authenticate(info)
+    }
+
+    private fun registerDynamicShortcuts() {
+        runCatching {
+            val shortcuts = listOf(
+                ShortcutInfoCompat.Builder(this, "dyn_add_fuel")
+                    .setShortLabel(getString(R.string.shortcut_add_fuel))
+                    .setIcon(IconCompat.createWithResource(this, android.R.drawable.ic_input_add))
+                    .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("pvl://add-fuel"), this, MainActivity::class.java))
+                    .build(),
+                ShortcutInfoCompat.Builder(this, "dyn_add_cost")
+                    .setShortLabel("+ Cost")
+                    .setIcon(IconCompat.createWithResource(this, android.R.drawable.ic_menu_edit))
+                    .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("pvl://add-cost"), this, MainActivity::class.java))
+                    .build(),
+                ShortcutInfoCompat.Builder(this, "dyn_live_trip")
+                    .setShortLabel(getString(R.string.live_trip_title))
+                    .setIcon(IconCompat.createWithResource(this, android.R.drawable.ic_menu_mylocation))
+                    .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("pvl://live-trip"), this, MainActivity::class.java))
+                    .build(),
+            )
+            ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
+        }
     }
 }

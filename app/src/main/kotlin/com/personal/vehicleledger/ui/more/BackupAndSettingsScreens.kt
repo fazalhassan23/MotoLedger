@@ -290,6 +290,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<Triple<String, ByteArray, com.pvl.domain.backup.NativeManifest>?>(null) }
+    var showRecoveryConfirm by remember { mutableStateOf(false) }
+    var hasRecoveryCopy by remember { mutableStateOf(vm.container.backupEngine.hasRecoveryCopy()) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
@@ -309,11 +312,10 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 if (input == null) {
                     statusMsg = "Could not open backup file"
                 } else {
-                    input.use { stream ->
-                        when (val res = vm.container.backupEngine.restoreFromStream(stream, password.ifEmpty { null })) {
-                            is DomainResult.Ok -> statusMsg = "Restored backup from ${res.value.exportedAt} (${res.value.counts})"
-                            is DomainResult.Err -> statusMsg = res.error.describe()
-                        }
+                    val bytes = input.use { it.readBytes() }
+                    when (val insp = vm.container.backupEngine.inspectBytes(bytes, password.ifEmpty { null })) {
+                        is DomainResult.Ok -> pendingRestore = Triple("Local backup", bytes, insp.value)
+                        is DomainResult.Err -> statusMsg = insp.error.describe()
                     }
                 }
             }
@@ -339,6 +341,58 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             }
             OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }, modifier = Modifier.weight(1f)) {
                 Text("Restore .pvl.zip")
+            }
+        }
+
+        if (hasRecoveryCopy) {
+            PremiumCard {
+                Row(
+                    modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pre-Restore Recovery Copy", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("Saved automatically before your last restore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = { showRecoveryConfirm = true }) { Text("Revert") }
+                }
+            }
+        }
+
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                scope.launch {
+                    vm.container.prefs.update { it.copy(localAutoBackupTreeUri = uri.toString(), localAutoBackupEnabled = true) }
+                    statusMsg = "Local auto-backup folder configured"
+                }
+            }
+        }
+        PremiumCard {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Automatic Local Folder Backup (SAF)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text("Writes daily unencrypted .pvl.zip snapshots (keeps last ${state.prefs.localRetentionCount}) to a chosen folder offline.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                state.prefs.lastLocalAutoBackupAt?.let {
+                    Text("Last successful local backup: ${it.take(19).replace('T', ' ')}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                state.prefs.lastLocalAutoBackupError?.let {
+                    Text("Last local backup error: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { folderPicker.launch(null) }) { Text(if (state.prefs.localAutoBackupTreeUri == null) "Pick Folder" else "Change Folder") }
+                    Switch(
+                        checked = state.prefs.localAutoBackupEnabled,
+                        enabled = state.prefs.localAutoBackupTreeUri != null,
+                        onCheckedChange = { en -> scope.launch { vm.container.prefs.update { it.copy(localAutoBackupEnabled = en) } } },
+                    )
+                    Text(if (state.prefs.localAutoBackupEnabled) "Daily ON" else "OFF", style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
 
@@ -426,7 +480,14 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                     onCheckedChange = { auto -> scope.launch { vm.container.prefs.update { it.copy(cloudAutoBackup = auto) } } },
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Automatic scheduled cloud backup")
+                Text("Automatic scheduled cloud backup (unencrypted, keeps last ${state.prefs.cloudRetentionCount})")
+            }
+            Text("Note: Automatic cloud backups are NOT password-encrypted. Use manual Export with a password for encrypted archives.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            state.prefs.lastCloudAutoBackupAt?.let {
+                Text("Last successful cloud backup: ${it.take(19).replace('T', ' ')}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            state.prefs.lastCloudAutoBackupError?.let {
+                Text("Last cloud backup error: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
@@ -495,12 +556,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                                 try {
                                     when (val dl = vm.container.cloudBackup.downloadBackup(provider, rb.id)) {
                                         is ProviderResult.Ok -> {
-                                            when (val r = vm.container.backupEngine.restoreFromStream(ByteArrayInputStream(dl.value), password.ifEmpty { null })) {
-                                                is DomainResult.Ok -> {
-                                                    vm.refreshWidgets()
-                                                    statusMsg = "Restored ${rb.name} (${r.value.counts})"
-                                                }
-                                                is DomainResult.Err -> statusMsg = r.error.describe()
+                                            when (val insp = vm.container.backupEngine.inspectBytes(dl.value, password.ifEmpty { null })) {
+                                                is DomainResult.Ok -> pendingRestore = Triple(rb.name, dl.value, insp.value)
+                                                is DomainResult.Err -> statusMsg = insp.error.describe()
                                             }
                                         }
                                         is ProviderResult.Err -> statusMsg = dl.error.describe()
@@ -515,6 +573,52 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             }
         }
     }
+
+    pendingRestore?.let { (sourceLabel, bytes, manifest) ->
+        val countsText = manifest.counts.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+        ConfirmDialog(
+            title = "Replace All Data with Backup?",
+            body = "Source: $sourceLabel\nBackup date: ${manifest.exportedAt}\nRecords: $countsText\n\nRestoring replaces ALL current vehicles, logs, trips, reminders, and settings. A private recovery copy will be saved first.",
+            confirmText = "Replace Everything",
+            destructive = true,
+            onConfirm = {
+                pendingRestore = null
+                scope.launch {
+                    when (val res = vm.container.backupEngine.restoreFromStream(ByteArrayInputStream(bytes), password.ifEmpty { null })) {
+                        is DomainResult.Ok -> {
+                            hasRecoveryCopy = vm.container.backupEngine.hasRecoveryCopy()
+                            vm.refreshWidgets()
+                            statusMsg = "Restored $sourceLabel from ${res.value.exportedAt} (${res.value.counts})"
+                        }
+                        is DomainResult.Err -> statusMsg = res.error.describe()
+                    }
+                }
+            },
+            onDismiss = { pendingRestore = null },
+        )
+    }
+
+    if (showRecoveryConfirm) {
+        ConfirmDialog(
+            title = "Restore Pre-Restore Recovery Copy?",
+            body = "This will replace current data with the snapshot saved right before your last restore.",
+            confirmText = "Revert Data",
+            destructive = true,
+            onConfirm = {
+                showRecoveryConfirm = false
+                scope.launch {
+                    when (val res = vm.container.backupEngine.restoreFromRecoveryCopy()) {
+                        is DomainResult.Ok -> {
+                            vm.refreshWidgets()
+                            statusMsg = "Reverted to pre-restore snapshot (${res.value.counts})"
+                        }
+                        is DomainResult.Err -> statusMsg = res.error.describe()
+                    }
+                }
+            },
+            onDismiss = { showRecoveryConfirm = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -527,6 +631,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var feedUrl by remember(prefs.customPriceFeedUrl) { mutableStateOf(prefs.customPriceFeedUrl) }
     var matrixVersion by remember { mutableIntStateOf(0) }
     var showWipeConfirm by remember { mutableStateOf(false) }
+    var showResetPrefsConfirm by remember { mutableStateOf(false) }
     var lastCrash by remember { mutableStateOf(vm.container.crashReports.readLastCrash()) }
     var showFeedbackDialog by remember { mutableStateOf(false) }
     var feedbackKind by remember { mutableStateOf(FeedbackKind.BUG) }
@@ -836,15 +941,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            vm.container.prefs.resetToDefaults()
-                            WorkScheduler.scheduleReminderCheck(context, reminderHour = 9, replaceExisting = true)
-                            vm.refreshWidgets()
-                            matrixVersion++
-                            vm.notify("Preferences reset (records preserved)")
-                        }
-                    },
+                    onClick = { showResetPrefsConfirm = true },
                     modifier = Modifier.weight(1f),
                 ) { Text("Reset Prefs") }
                 Button(
@@ -854,6 +951,26 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 ) { Text("Wipe All Data") }
             }
         }
+    }
+
+    if (showResetPrefsConfirm) {
+        ConfirmDialog(
+            title = "Reset All Preferences?",
+            body = "This resets theme, language, reminder time, and online opt-ins to defaults, and turns OFF automatic local and cloud backups. Your vehicle records will be kept.",
+            confirmText = "Reset Preferences",
+            destructive = true,
+            onConfirm = {
+                showResetPrefsConfirm = false
+                scope.launch {
+                    vm.container.prefs.resetToDefaults()
+                    WorkScheduler.scheduleReminderCheck(context, reminderHour = 9, replaceExisting = true)
+                    vm.refreshWidgets()
+                    matrixVersion++
+                    vm.notify("Preferences reset (automatic backups turned off; records preserved)")
+                }
+            },
+            onDismiss = { showResetPrefsConfirm = false },
+        )
     }
 
     if (showFeedbackDialog) {
@@ -954,7 +1071,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     if (showWipeConfirm) {
         ConfirmDialog(
             title = "Wipe All Vehicle Ledger Data?",
-            body = "This permanently deletes every vehicle, fuel log, expense, reminder, trip, attachment, and stored credential. Back up first!",
+            body = "This permanently deletes every vehicle, fuel log, expense, reminder, trip, attachment, stored credential, and any saved pre-restore recovery copy. Back up first!",
             confirmText = "Wipe Everything",
             destructive = true,
             onConfirm = { vm.wipeAllData(); showWipeConfirm = false },

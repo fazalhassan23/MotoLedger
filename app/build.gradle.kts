@@ -79,8 +79,13 @@ android {
         }
     }
 
+    sourceSets.getByName("test").resources.srcDir("schemas")
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.forkEvery = 1
+        }
     }
 
     lint {
@@ -127,6 +132,7 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.exifinterface)
+    implementation(libs.osmdroid.android)
 
     implementation(libs.glance.appwidget)
     implementation(libs.car.app)

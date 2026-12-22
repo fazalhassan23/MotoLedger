@@ -7,7 +7,49 @@ import java.math.RoundingMode
 /** Shared decimal context. All ledger arithmetic is BigDecimal; doubles are only used for geo maths. */
 val MC: MathContext = MathContext.DECIMAL128
 
-fun String.toDecimalOrNull(): BigDecimal? = try { BigDecimal(this.trim()) } catch (_: NumberFormatException) { null }
+private val INTL_GROUPED_REGEX = Regex("^\\d{1,3}(,\\d{3})+$")
+private val SOUTH_ASIAN_GROUPED_REGEX = Regex("^\\d{1,2}(,\\d{2})*,\\d{3}$")
+private val PLAIN_DECIMAL_REGEX = Regex("^(\\d+(\\.\\d+)?|\\.\\d+)$")
+
+/**
+ * Shared user-input decimal parser:
+ * - Converts Bengali digits (০-৯) to ASCII 0-9.
+ * - Accepts clear thousands separators (1,250 and 1,25,000).
+ * - Rejects ambiguous comma formats (e.g. 12,5) as null so callers report a field error.
+ */
+fun String.toDecimalOrNull(): BigDecimal? {
+    val trimmed = this.trim()
+    if (trimmed.isEmpty()) return null
+    val normalized = buildString(trimmed.length) {
+        for (ch in trimmed) {
+            when (ch) {
+                in '\u09E6'..'\u09EF' -> append(('0'.code + (ch.code - '\u09E6'.code)).toChar())
+                else -> append(ch)
+            }
+        }
+    }
+    val sign = if (normalized.startsWith("-") || normalized.startsWith("+")) normalized.substring(0, 1) else ""
+    val body = if (sign.isNotEmpty()) normalized.substring(1) else normalized
+    if (body.isEmpty()) return null
+    val cleaned = if (',' in body) {
+        val dotParts = body.split('.')
+        if (dotParts.size > 2) return null
+        val intPart = dotParts[0]
+        val fracPart = dotParts.getOrNull(1)
+        if (fracPart != null && (fracPart.isEmpty() || !fracPart.all { it.isDigit() })) return null
+        if (!INTL_GROUPED_REGEX.matches(intPart) && !SOUTH_ASIAN_GROUPED_REGEX.matches(intPart)) return null
+        val plainInt = intPart.replace(",", "")
+        if (fracPart != null) "$sign$plainInt.$fracPart" else "$sign$plainInt"
+    } else {
+        if (!PLAIN_DECIMAL_REGEX.matches(body)) return null
+        "$sign$body"
+    }
+    return try {
+        BigDecimal(cleaned)
+    } catch (_: NumberFormatException) {
+        null
+    }
+}
 fun BigDecimal.isPositive() = signum() > 0
 fun BigDecimal.plain(): String = stripTrailingZeros().toPlainString().let { if (it == "-0") "0" else it }
 

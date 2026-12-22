@@ -4,6 +4,17 @@
 
 [Issue #6](https://github.com/fazalhassan23/motoledger/issues/6) tracks report date boundaries, the operating cost label, cloud backup resilience, and Android version metadata. See the [handoff](docs/issue-6-handoff.md) for implementation and pending verification.
 
+## Machine Handoff Snapshot (2026-12-11)
+- **Active Branch:** `fix/6-report-cloud-release` (pushed to `origin/fix/6-report-cloud-release`).
+- **Commits Added:**
+  - `e9d67ef` — `feat(trips): add live trip tracker page and interactive telemetry map`
+  - `1adac4a` — `feat(logs): add smart pre-fill, quick cost chips, clickable timeline, and dynamic shortcuts`
+  - `91f0c75` — `feat(garage): add vehicle kind/fuel selectors and Migration(1,2) capital TCO profile`
+  - `9750fc8` — `feat(trips): add crash recovery banner, offline place auto-naming, and interactive TripDetail map`
+  - `5a7246a` — `feat(reminders): add service completion dialog with actual cost and home progress bar`
+  - `38d27c6` — `feat(reports,backup,perf): add vector TCO charts to PDF, SAF auto-backup, LRU media cache, and BN strings`
+- **Resume Next on New Machine:** Run full verification (`:core:domain:test :core:domain:jacocoTestReport`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`) and deploy to Pixel 7.
+
 ## Machine Handoff Snapshot (2026-12-08)
 - **Active Development Branch (`staging`):** Includes all features through `feat/maintenance-scheduler` (`c27cc75`) and `feat/feedback-and-crash-reporter` (`4668ac5`).
 - **Latest Production Tag (`main` @ `v1.1.0`):** `21b84ad` (includes `fix/settings-toggles`, `feat/tco-domain-engine`, `feat/tco-interactive-charts`, and `chore/rename-app-motoledger`).

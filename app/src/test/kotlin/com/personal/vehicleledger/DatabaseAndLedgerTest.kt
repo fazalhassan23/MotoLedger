@@ -467,4 +467,89 @@ class DatabaseAndLedgerTest {
         assertEquals(1, attsAfterRemove.size)
         assertEquals("INSURANCE", attsAfterRemove.single().role)
     }
+    @Test
+    fun `capital values persist exactly and absent values remain unknown`() = runBlocking {
+        val id = (repo.createVehicleWithDefaultTank(
+            "Capital car", purchasePrice = BigDecimal("250000.123456789"),
+            purchaseDate = "2026-01-01", resaleValue = BigDecimal("200000.123456788"),
+        ) as DomainResult.Ok).value
+        val vehicle = db.vehicleDao().getById(id)!!
+        assertEquals("250000.123456789", vehicle.purchasePriceDecimal)
+        assertEquals("2026-01-01", vehicle.purchaseDate)
+        assertEquals("200000.123456788", vehicle.resaleValueDecimal)
+        val unknownId = (repo.createVehicleWithDefaultTank("Unknown capital") as DomainResult.Ok).value
+        val unknown = db.vehicleDao().getById(unknownId)!!
+        assertNull(unknown.purchasePriceDecimal)
+        assertNull(unknown.purchaseDate)
+        assertNull(unknown.resaleValueDecimal)
+    }
+
+    @Test
+    fun `quick fuel defaults stay within tank and editing an unknown price preserves unknown`() = runBlocking {
+        val id = (repo.createVehicleWithDefaultTank("Quick log") as DomainResult.Ok).value
+        val tankId = db.vehicleDao().getTanks(id).single().id
+        repo.saveFuelEntry(SaveFuelCommand(
+            vehicleId = id, tankId = tankId, localDateTime = LocalDateTime.of(2026, 1, 1, 9, 0),
+            zone = "Asia/Dhaka", odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM,
+            fuelType = FuelFamily.PETROL, quantity = BigDecimal("10"), quantityUnit = QuantityUnit.L,
+            unitPrice = BigDecimal("123.456789"), paid = null, currency = "BDT", fillKind = FillKind.FULL,
+        ))
+        val fuel = db.fuelDao().getByVehicle(id).single()
+        val fuels = listOf(fuel.copy(id = "unknown", unitPriceDecimal = null), fuel)
+        assertEquals("123.456789", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(null, fuels, tankId))
+        assertEquals("", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(null, fuels, "other-tank"))
+        assertEquals("", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(fuels.first(), fuels, tankId))
+        assertEquals("123.456789", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(fuel, emptyList(), tankId))
+    }
+
+    @Test
+    fun `service completion links actual cost and failed cost write rolls back all changes`() = runBlocking {
+        val id = (repo.createVehicleWithDefaultTank("Service car") as DomainResult.Ok).value
+        val reminder = com.personal.vehicleledger.data.db.ReminderEntity(
+            id = "actual-service", vehicleId = id, title = "Oil change", categoryId = "cat_service",
+            dueDate = "2026-02-01", dueOdoM = 5_000_000L, repeatMonths = 6, repeatDistanceM = 5_000_000L,
+            status = "ACTIVE", createdMs = 1000L, updatedMs = 1000L,
+        )
+        db.reminderDao().upsert(reminder)
+        val cost = SaveCostCommand(
+            vehicleId = id, categoryId = "cat_service", title = reminder.title,
+            localDateTime = LocalDateTime.of(2026, 2, 10, 9, 0), zone = "Asia/Dhaka",
+            odoRaw = BigDecimal("5200"), amount = BigDecimal("1250.123456789"), currency = "BDT",
+            vendor = "Garage", notes = "Synthetic service",
+        )
+        // Failing the completion after a successful cost insert must roll back cost + odometer writes.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER reject_completion BEFORE INSERT ON reminder_completion BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+        )
+        var failed = false
+        try {
+            repo.completeReminder(reminder.id, LocalDate.of(2026, 2, 10), 5_200_000L, actualCost = cost)
+        } catch (_: android.database.sqlite.SQLiteException) {
+            failed = true
+        } finally {
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_completion")
+        }
+        assertTrue("Injected completion failure must propagate", failed)
+        assertEquals(reminder, db.reminderDao().getById(reminder.id))
+        assertTrue(db.costDao().getAll().isEmpty())
+        assertTrue(db.odometerDao().getAllObservations().isEmpty())
+        val rejected = repo.completeReminder(reminder.id, LocalDate.of(2026, 2, 10), null, actualCost = cost.copy(title = ""))
+        assertTrue(rejected is DomainResult.Err)
+        assertEquals(0, db.reminderDao().getById(reminder.id)!!.occurrence)
+        val result = repo.completeReminder(reminder.id, LocalDate.of(2026, 2, 10), 5_200_000L, actualCost = cost)
+        assertTrue(result is DomainResult.Ok)
+        val saved = db.costDao().getAll().single()
+        assertEquals("ACTUAL", saved.status)
+        assertEquals("1250.123456789", saved.amountDecimal)
+        assertEquals("Garage", saved.vendor)
+        assertEquals(saved.id, db.reminderDao().getCompletion(reminder.id, 1)!!.linkedCostId)
+        val updated = db.reminderDao().getById(reminder.id)!!
+        assertEquals("2026-08-10", updated.dueDate)
+        assertEquals(10_200_000L, updated.dueOdoM)
+        assertTrue(repo.undoLastReminderCompletion(reminder.id))
+        assertEquals("2026-02-01", db.reminderDao().getById(reminder.id)!!.dueDate)
+        // Undo restores the reminder schedule and retains the actual expense in the ledger.
+        assertEquals(saved.id, db.costDao().getAll().single().id)
+    }
+
 }

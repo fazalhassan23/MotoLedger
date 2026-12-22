@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -44,6 +45,7 @@ data class AppPreferences(
     val mutedVehicleIds: Set<String> = emptySet(),
     val weatherOptIn: Boolean = false,
     val stationOverpassOptIn: Boolean = false,
+    val onlineMapTilesOptIn: Boolean = false,
     val customPriceFeedUrl: String = "",
     val stationRadiusKm: Int = 15,
     val priceTtlHours: Int = 24,
@@ -53,6 +55,13 @@ data class AppPreferences(
     val onboardingCompleted: Boolean = false,
     val pinnedWidgetVehicleId: String? = null,
     val autoOdoOnTrip: Boolean = false,
+    val localAutoBackupEnabled: Boolean = false,
+    val localAutoBackupTreeUri: String? = null,
+    val localRetentionCount: Int = 5,
+    val lastLocalAutoBackupAt: String? = null,
+    val lastLocalAutoBackupError: String? = null,
+    val lastCloudAutoBackupAt: String? = null,
+    val lastCloudAutoBackupError: String? = null,
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -73,6 +82,7 @@ class PreferencesRepository(private val context: Context) {
         val mutedVehicles = stringPreferencesKey("muted_vehicles_json")
         val weatherOptIn = booleanPreferencesKey("weather_opt_in")
         val stationOverpassOptIn = booleanPreferencesKey("station_overpass_opt_in")
+        val onlineMapTilesOptIn = booleanPreferencesKey("online_map_tiles_opt_in")
         val customPriceFeedUrl = stringPreferencesKey("custom_price_feed_url")
         val stationRadiusKm = intPreferencesKey("station_radius_km")
         val priceTtlHours = intPreferencesKey("price_ttl_hours")
@@ -82,9 +92,19 @@ class PreferencesRepository(private val context: Context) {
         val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
         val pinnedWidgetVehicleId = stringPreferencesKey("pinned_widget_vehicle_id")
         val autoOdoOnTrip = booleanPreferencesKey("auto_odo_on_trip")
+        val localAutoBackupEnabled = booleanPreferencesKey("local_auto_backup_enabled")
+        val localAutoBackupTreeUri = stringPreferencesKey("local_auto_backup_tree_uri")
+        val localRetentionCount = intPreferencesKey("local_retention_count")
+        val lastLocalAutoBackupAt = stringPreferencesKey("last_local_auto_backup_at")
+        val lastLocalAutoBackupError = stringPreferencesKey("last_local_auto_backup_error")
+        val lastCloudAutoBackupAt = stringPreferencesKey("last_cloud_auto_backup_at")
+        val lastCloudAutoBackupError = stringPreferencesKey("last_cloud_auto_backup_error")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Volatile
+    private var latestSnapshot: AppPreferences? = null
 
     val preferences: Flow<AppPreferences> = context.pvlDataStore.data.map { p ->
         val muted = p[Keys.mutedVehicles]?.let {
@@ -107,6 +127,7 @@ class PreferencesRepository(private val context: Context) {
             mutedVehicleIds = muted,
             weatherOptIn = p[Keys.weatherOptIn] ?: false,
             stationOverpassOptIn = p[Keys.stationOverpassOptIn] ?: false,
+            onlineMapTilesOptIn = p[Keys.onlineMapTilesOptIn] ?: false,
             customPriceFeedUrl = p[Keys.customPriceFeedUrl] ?: "",
             stationRadiusKm = p[Keys.stationRadiusKm] ?: 15,
             priceTtlHours = p[Keys.priceTtlHours] ?: 24,
@@ -116,10 +137,19 @@ class PreferencesRepository(private val context: Context) {
             onboardingCompleted = p[Keys.onboardingCompleted] ?: false,
             pinnedWidgetVehicleId = p[Keys.pinnedWidgetVehicleId],
             autoOdoOnTrip = p[Keys.autoOdoOnTrip] ?: false,
+            localAutoBackupEnabled = p[Keys.localAutoBackupEnabled] ?: false,
+            localAutoBackupTreeUri = p[Keys.localAutoBackupTreeUri],
+            localRetentionCount = p[Keys.localRetentionCount] ?: 5,
+            lastLocalAutoBackupAt = p[Keys.lastLocalAutoBackupAt],
+            lastLocalAutoBackupError = p[Keys.lastLocalAutoBackupError],
+            lastCloudAutoBackupAt = p[Keys.lastCloudAutoBackupAt],
+            lastCloudAutoBackupError = p[Keys.lastCloudAutoBackupError],
         )
-    }
+    }.onEach { latestSnapshot = it }
 
-    suspend fun current(): AppPreferences = preferences.first()
+    fun cachedOrNull(): AppPreferences? = latestSnapshot
+
+    suspend fun current(): AppPreferences = latestSnapshot ?: preferences.first().also { latestSnapshot = it }
 
     suspend fun update(transform: (AppPreferences) -> AppPreferences) {
         val next = transform(current())
@@ -158,6 +188,7 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.mutedVehicles] = json.encodeToString(s.mutedVehicleIds)
             p[Keys.weatherOptIn] = s.weatherOptIn
             p[Keys.stationOverpassOptIn] = s.stationOverpassOptIn
+            p[Keys.onlineMapTilesOptIn] = s.onlineMapTilesOptIn
             p[Keys.customPriceFeedUrl] = s.customPriceFeedUrl
             p[Keys.stationRadiusKm] = s.stationRadiusKm
             p[Keys.priceTtlHours] = s.priceTtlHours
@@ -167,6 +198,14 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.onboardingCompleted] = s.onboardingCompleted
             if (s.pinnedWidgetVehicleId != null) p[Keys.pinnedWidgetVehicleId] = s.pinnedWidgetVehicleId else p.remove(Keys.pinnedWidgetVehicleId)
             p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
+            p[Keys.localAutoBackupEnabled] = s.localAutoBackupEnabled
+            if (s.localAutoBackupTreeUri != null) p[Keys.localAutoBackupTreeUri] = s.localAutoBackupTreeUri else p.remove(Keys.localAutoBackupTreeUri)
+            p[Keys.localRetentionCount] = s.localRetentionCount.coerceAtLeast(1)
+            if (s.lastLocalAutoBackupAt != null) p[Keys.lastLocalAutoBackupAt] = s.lastLocalAutoBackupAt else p.remove(Keys.lastLocalAutoBackupAt)
+            if (s.lastLocalAutoBackupError != null) p[Keys.lastLocalAutoBackupError] = s.lastLocalAutoBackupError else p.remove(Keys.lastLocalAutoBackupError)
+            if (s.lastCloudAutoBackupAt != null) p[Keys.lastCloudAutoBackupAt] = s.lastCloudAutoBackupAt else p.remove(Keys.lastCloudAutoBackupAt)
+            if (s.lastCloudAutoBackupError != null) p[Keys.lastCloudAutoBackupError] = s.lastCloudAutoBackupError else p.remove(Keys.lastCloudAutoBackupError)
         }
+        latestSnapshot = s.copy(homeLayout = HomeLayout.fromStored(s.homeLayout).id)
     }
 }

@@ -10,3 +10,6 @@ keystore.properties
 captures/
 .DS_Store
 dist/
+.kotlin/
+/*.fuelio.zip
+/*.pvl.zip

@@ -18,9 +18,12 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.personal.vehicleledger.support.CrashReportStore
 import com.personal.vehicleledger.tracking.WorkScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-class AppContainer(context: Context) {
-    val db: VehicleLedgerDatabase = VehicleLedgerDatabase.create(context)
+class AppContainer(context: Context, inMemoryDb: Boolean = false) {
+    val db: VehicleLedgerDatabase = VehicleLedgerDatabase.create(context, inMemory = inMemoryDb)
     val prefs: PreferencesRepository = PreferencesRepository(context)
     val creds: SecureCredentialStore = SecureCredentialStore(context)
     val mediaStore: MediaStoreManager = MediaStoreManager(context)
@@ -39,6 +42,10 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
     lateinit var container: AppContainer
         private set
 
+    internal fun replaceContainerForTest(testContainer: AppContainer) {
+        container = testContainer
+    }
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
 
@@ -51,6 +58,14 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
                 WorkManager.initialize(this, workManagerConfiguration)
             }
             WorkScheduler.scheduleAll(this)
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val active = container.db.tripDao().getActiveSession()
+                if (active != null && active.status == "RECORDING") {
+                    container.db.tripDao().updateSession(active.copy(status = "RECOVERABLE"))
+                }
+            }
         }
     }
 }

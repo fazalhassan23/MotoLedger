@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalGasStation
@@ -708,4 +709,89 @@ fun DateTimeSelectorRow(
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickerField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    optional: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val parsed = remember(value) { runCatching { java.time.LocalDate.parse(value.trim()) }.getOrNull() }
+    val isError = value.isNotBlank() && parsed == null
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        isError = isError,
+        supportingText = if (isError) {
+            { Text("Use YYYY-MM-DD or tap calendar") }
+        } else null,
+        singleLine = true,
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (optional && value.isNotBlank()) {
+                    IconButton(onClick = { onValueChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear date")
+                    }
+                }
+                IconButton(onClick = { showPicker = true }) {
+                    Icon(Icons.Default.CalendarToday, contentDescription = "Pick date")
+                }
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    )
+
+    if (showPicker) {
+        val initDate = parsed ?: java.time.LocalDate.now()
+        val initMillis = initDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initMillis)
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let {
+                        val sel = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        onValueChange(sel.toString())
+                    }
+                    showPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+}
+
+fun humanizeFillKind(raw: String): String = when (raw.uppercase()) {
+    "FULL" -> "Full"
+    "PARTIAL" -> "Partial"
+    "VIRTUAL" -> "Gauge Level"
+    "UNKNOWN" -> "Unknown"
+    else -> raw.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+fun humanizeStatus(raw: String): String = when (raw.uppercase()) {
+    "RECORDING" -> "Recording"
+    "PAUSED" -> "Paused"
+    "RECOVERABLE" -> "Interrupted"
+    "SAVED" -> "Saved"
+    "REVIEW" -> "Needs Review"
+    "ACTIVE" -> "Active"
+    "COMPLETED" -> "Completed"
+    "UNRESOLVED" -> "Needs Info"
+    "DUE" -> "Due"
+    "URGENT" -> "Soon"
+    "UPCOMING" -> "Upcoming"
+    "NONE" -> "Scheduled"
+    "DRAFT" -> "Draft"
+    "ACTUAL" -> "Actual"
+    else -> raw.lowercase().replaceFirstChar { it.uppercase() }
 }

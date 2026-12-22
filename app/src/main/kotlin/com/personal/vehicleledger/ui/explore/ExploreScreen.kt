@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +67,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val currency = active?.currency ?: state.prefs.defaultCurrency
     var sortByPrice by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var editStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
+    var priceStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
+    var deleteStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
     var search by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -73,12 +77,23 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val priceCap = vm.container.stationProviders.livePriceFeedCapability(state.prefs.customPriceFeedUrl)
     val nowMs = System.currentTimeMillis()
     val favIds = remember(state.favorites) { state.favorites.map { it.stationId }.toSet() }
-    var refPoint by remember { mutableStateOf(GeoPoint(23.8103, 90.4125)) }
+    var refPoint by remember { mutableStateOf<GeoPoint?>(null) }
     LaunchedEffect(state.activeVehicle?.id, state.stations.size) {
         refPoint = vm.resolveReferenceLocation()
     }
-    val latestPriceByStation = remember(state.stationPrices) {
-        state.stationPrices.groupBy { it.stationId }.mapValues { (_, list) -> list.maxByOrNull { it.observedMs } }
+    val activeTank = state.tanks.firstOrNull()
+    val targetFuel = remember(activeTank) {
+        activeTank?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL
+    }
+    val targetUnit = remember(activeTank, targetFuel) {
+        activeTank?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() }
+            ?: QuantityUnit.forDimension(targetFuel.dimension).first()
+    }
+    val latestPriceByStation = remember(state.stationPrices, targetFuel) {
+        state.stationPrices.groupBy { it.stationId }.mapValues { (_, list) ->
+            list.filter { it.fuelType == targetFuel.name }.maxByOrNull { it.observedMs }
+                ?: list.maxByOrNull { it.observedMs }
+        }
     }
 
     val priceViews = remember(state.stations, latestPriceByStation, search) {
@@ -98,8 +113,8 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 )
             }
     }
-    val ranked = remember(priceViews, sortByPrice, currency, refPoint) {
-        StationRanking.rank(priceViews, refPoint, FuelFamily.PETROL, QuantityUnit.L, currency, nowMs, state.prefs.priceTtlHours * 3600_000L, sortByPrice)
+    val ranked = remember(priceViews, sortByPrice, currency, refPoint, targetFuel, targetUnit) {
+        StationRanking.rank(priceViews, refPoint, targetFuel, targetUnit, currency, nowMs, state.prefs.priceTtlHours * 3600_000L, sortByPrice)
     }
     val areaAvg = remember(ranked) { StationRanking.areaAverage(ranked) }
 
@@ -114,9 +129,14 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                         Button(
                             onClick = {
                                 scope.launch {
-                                    refPoint = vm.resolveReferenceLocation()
+                                    val loc = vm.resolveReferenceLocation()
+                                    refPoint = loc
+                                    if (loc == null) {
+                                        vm.notify("Location unavailable. Enable location permission or save a station with coordinates.")
+                                        return@launch
+                                    }
                                     val res = vm.container.stationProviders.fetchNearbyOverpassStations(
-                                        refPoint, state.prefs.stationRadiusKm * 1000, true
+                                        loc, state.prefs.stationRadiusKm * 1000, true
                                     )
                                     when (res) {
                                         is ProviderResult.Ok -> {
@@ -130,6 +150,24 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                         ) { Text("Refresh POIs") }
+                    }
+                    if (priceCap == ProviderCapability.READY) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    when (val res = vm.container.stationProviders.fetchConfiguredPriceFeed(state.prefs.customPriceFeedUrl)) {
+                                        is ProviderResult.Ok -> {
+                                            val pairs = res.value
+                                            vm.container.db.stationDao().upsertAll(pairs.map { it.first })
+                                            vm.container.db.stationDao().upsertPrices(pairs.map { it.second })
+                                            vm.notify("Updated ${pairs.size} prices from feed")
+                                        }
+                                        is ProviderResult.Err -> vm.notify(res.error.describe())
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("Refresh Prices") }
                     }
                 }
             }
@@ -155,7 +193,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
 
         areaAvg?.let {
             StatusPill(
-                text = "Area average (fresh $currency/L): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}",
+                text = "Area average (fresh $currency/${targetUnit.label} ${targetFuel.name.lowercase()}): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}",
                 backgroundColor = PvlBrandColors.EconGreenBg,
                 textColor = PvlBrandColors.EconGreenFg,
             )
@@ -201,6 +239,15 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                                     )
                                 }
                             }
+                            IconButton(onClick = { priceStation = st }) {
+                                Icon(Icons.Default.AttachMoney, contentDescription = "Update price")
+                            }
+                            IconButton(onClick = { editStation = st }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit station")
+                            }
+                            IconButton(onClick = { deleteStation = st }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete station", tint = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -214,7 +261,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
         var address by remember { mutableStateOf("") }
         var latText by remember { mutableStateOf("") }
         var lonText by remember { mutableStateOf("") }
+        var fuelFamily by remember { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
         var priceText by remember { mutableStateOf("") }
+        val defaultUnit = QuantityUnit.forDimension(fuelFamily.dimension).first()
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text("Add Local Station") },
@@ -227,16 +276,113 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                         OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
                     }
-                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("Petrol price ($currency/L)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FuelFamily.entries.forEach { ff ->
+                            FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
+                        }
+                    }
+                    val fuelLabel = fuelFamily.name.lowercase().replaceFirstChar { it.uppercase() }
+                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("$fuelLabel price ($currency/${defaultUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    vm.addLocalStation(name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull(), FuelFamily.PETROL, priceText.toDecimalOrNull(), currency)
+                    vm.addLocalStation(name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull(), fuelFamily, priceText.toDecimalOrNull(), currency)
                     showAddDialog = false
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } },
+        )
+    }
+
+    editStation?.let { st ->
+        var name by remember(st) { mutableStateOf(st.name) }
+        var brand by remember(st) { mutableStateOf(st.brand ?: "") }
+        var address by remember(st) { mutableStateOf(st.address ?: "") }
+        var latText by remember(st) { mutableStateOf(st.latitude?.toString() ?: "") }
+        var lonText by remember(st) { mutableStateOf(st.longitude?.toString() ?: "") }
+        AlertDialog(
+            onDismissRequest = { editStation = null },
+            title = { Text("Edit Station") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Station name") })
+                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Brand (optional)") })
+                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / City") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.updateLocalStation(st, name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull())
+                    editStation = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editStation = null }) { Text("Cancel") } },
+        )
+    }
+
+    priceStation?.let { st ->
+        var fuelFamily by remember(st) { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
+        val units = QuantityUnit.forDimension(fuelFamily.dimension)
+        var unit by remember(fuelFamily) { mutableStateOf(units.first()) }
+        var priceText by remember(st, fuelFamily) { mutableStateOf("") }
+        var dialogErr by remember(st) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { priceStation = null },
+            title = { Text("Update Price: ${st.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FuelFamily.entries.forEach { ff ->
+                            FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
+                        }
+                    }
+                    if (units.size > 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            units.forEach { u ->
+                                FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u.label) })
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it; dialogErr = null },
+                        label = { Text("Price ($currency/${unit.label})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val p = priceText.toDecimalOrNull()
+                    if (p == null || p.signum() < 0) {
+                        dialogErr = "Enter a valid non-negative price."
+                        return@Button
+                    }
+                    vm.updateStationPrice(st.id, fuelFamily, unit, p, currency)
+                    priceStation = null
+                }) { Text("Update") }
+            },
+            dismissButton = { TextButton(onClick = { priceStation = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleteStation?.let { st ->
+        com.personal.vehicleledger.ui.components.ConfirmDialog(
+            title = "Delete Station?",
+            body = "Delete '${st.name}'? Past fuel entries will keep their station name.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = {
+                vm.deleteStation(st.id)
+                deleteStation = null
+            },
+            onDismiss = { deleteStation = null },
         )
     }
 }
@@ -253,10 +399,10 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
     }.collectAsState(initial = emptyList())
 
     var planTitle by remember { mutableStateOf("") }
-    var originLat by remember { mutableStateOf("23.8103") }
-    var originLon by remember { mutableStateOf("90.4125") }
-    var destLat by remember { mutableStateOf("22.3569") }
-    var destLon by remember { mutableStateOf("91.7832") }
+    var originLat by remember { mutableStateOf("") }
+    var originLon by remember { mutableStateOf("") }
+    var destLat by remember { mutableStateOf("") }
+    var destLon by remember { mutableStateOf("") }
     var manualKmText by remember { mutableStateOf("250") }
     var economyText by remember { mutableStateOf("12.5") }
     var priceText by remember { mutableStateOf("125") }
@@ -293,8 +439,12 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                 onClick = {
                     scope.launch {
                         val p = vm.resolveReferenceLocation()
-                        originLat = "%.5f".format(p.lat)
-                        originLon = "%.5f".format(p.lon)
+                        if (p != null) {
+                            originLat = "%.5f".format(p.lat)
+                            originLon = "%.5f".format(p.lon)
+                        } else {
+                            routeError = "Location unavailable. Enter origin coordinates manually."
+                        }
                     }
                 },
                 label = { Text("Use GPS Origin") },
@@ -391,10 +541,10 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        val oLat = originLat.toDoubleOrNull() ?: 23.8103
-                        val oLon = originLon.toDoubleOrNull() ?: 90.4125
-                        val dLat = destLat.toDoubleOrNull() ?: 22.3569
-                        val dLon = destLon.toDoubleOrNull() ?: 91.7832
+                        val oLat = originLat.toDoubleOrNull()
+                        val oLon = originLon.toDoubleOrNull()
+                        val dLat = destLat.toDoubleOrNull()
+                        val dLon = destLon.toDoubleOrNull()
                         val chosenAlt = routeAlts.firstOrNull()
                         OutlinedButton(
                             onClick = {
@@ -439,10 +589,10 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                             runCatching {
                                 val orig = Json.parseToJsonElement(saved.originJson).jsonObject
                                 val dest = Json.parseToJsonElement(saved.destinationJson).jsonObject
-                                orig["lat"]?.jsonPrimitive?.doubleOrNull?.let { originLat = "%.5f".format(it) }
-                                orig["lon"]?.jsonPrimitive?.doubleOrNull?.let { originLon = "%.5f".format(it) }
-                                dest["lat"]?.jsonPrimitive?.doubleOrNull?.let { destLat = "%.5f".format(it) }
-                                dest["lon"]?.jsonPrimitive?.doubleOrNull?.let { destLon = "%.5f".format(it) }
+                                originLat = orig["lat"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
+                                originLon = orig["lon"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
+                                destLat = dest["lat"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
+                                destLon = dest["lon"]?.jsonPrimitive?.doubleOrNull?.let { "%.5f".format(it) } ?: ""
                                 saved.distanceM?.let { manualKmText = "%.1f".format(it / 1000.0) }
                             }
                             vm.notify("Loaded route plan")

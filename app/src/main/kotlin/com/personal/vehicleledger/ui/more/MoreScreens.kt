@@ -248,21 +248,46 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
     if (showAdd) {
         var name by remember { mutableStateOf("") }
+        var kind by remember { mutableStateOf("CAR") }
         var make by remember { mutableStateOf("") }
         var model by remember { mutableStateOf("") }
         var currency by remember { mutableStateOf(state.prefs.defaultCurrency) }
         var distUnit by remember { mutableStateOf(DistanceUnit.valueOf(state.prefs.defaultDistanceUnit)) }
         var fuelFam by remember { mutableStateOf(FuelFamily.PETROL) }
         var capText by remember { mutableStateOf("45") }
+        var capEdited by remember { mutableStateOf(false) }
         var resText by remember { mutableStateOf("5") }
         var initOdo by remember { mutableStateOf("") }
+        var purchasePriceText by remember { mutableStateOf("") }
+        var purchaseDateText by remember { mutableStateOf("") }
+        var resaleText by remember { mutableStateOf("") }
+        var dialogErr by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showAdd = false },
             title = { Text("Add Vehicle") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vehicle Name") })
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(value = name, onValueChange = { name = it; dialogErr = null }, label = { Text("Vehicle Name") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("CAR", "MOTORCYCLE", "SCOOTER").forEach { k ->
+                            FilterChip(
+                                selected = kind == k,
+                                onClick = {
+                                    kind = k
+                                    if (!capEdited) {
+                                        capText = when (k) {
+                                            "MOTORCYCLE" -> "12"
+                                            "SCOOTER" -> "5.5"
+                                            else -> "45"
+                                        }
+                                    }
+                                },
+                                label = { Text(k) },
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = make, onValueChange = { make = it }, label = { Text("Make (opt)") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model (opt)") }, modifier = Modifier.weight(1f))
@@ -271,21 +296,40 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         OutlinedTextField(value = currency, onValueChange = { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.weight(1f))
                         FilterChip(selected = distUnit == DistanceUnit.KM, onClick = { distUnit = if (distUnit == DistanceUnit.KM) DistanceUnit.MI else DistanceUnit.KM }, label = { Text(distUnit.label) })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(FuelFamily.PETROL, FuelFamily.DIESEL, FuelFamily.CNG, FuelFamily.ELECTRIC).forEach { ff ->
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(FuelFamily.PETROL, FuelFamily.OCTANE, FuelFamily.DIESEL, FuelFamily.CNG, FuelFamily.LPG, FuelFamily.ELECTRIC).forEach { ff ->
                             FilterChip(selected = fuelFam == ff, onClick = { fuelFam = ff }, label = { Text(ff.label) })
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = capText, onValueChange = { capText = it }, label = { Text("Tank Capacity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = capText, onValueChange = { capText = it; capEdited = true }, label = { Text("Tank Capacity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                         OutlinedTextField(value = resText, onValueChange = { resText = it }, label = { Text("Reserve") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     }
                     OutlinedTextField(value = initOdo, onValueChange = { initOdo = it }, label = { Text("Initial Odometer (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = purchasePriceText, onValueChange = { purchasePriceText = it }, label = { Text("Purchase Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = resaleText, onValueChange = { resaleText = it }, label = { Text("Est. Resale") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
+                    com.personal.vehicleledger.ui.components.DatePickerField(
+                        label = "Purchase Date (opt)",
+                        value = purchaseDateText,
+                        onValueChange = { purchaseDateText = it; dialogErr = null },
+                        optional = true,
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    vm.addVehicle(name, "CAR", make, model, null, null, null, currency, distUnit, fuelFam, capText.toDecimalOrNull(), resText.toDecimalOrNull(), initOdo.toDecimalOrNull())
+                    val parsedDate = if (purchaseDateText.isBlank()) null else runCatching { LocalDate.parse(purchaseDateText.trim()) }.getOrNull()
+                    if (purchaseDateText.isNotBlank() && parsedDate == null) {
+                        dialogErr = "Invalid purchase date (use YYYY-MM-DD or tap calendar)."
+                        return@Button
+                    }
+                    vm.addVehicle(
+                        name, kind, make, model, null, null, null, currency, distUnit, fuelFam,
+                        capText.toDecimalOrNull(), resText.toDecimalOrNull(), initOdo.toDecimalOrNull(),
+                        purchasePriceText.toDecimalOrNull(), parsedDate?.toString(), resaleText.toDecimalOrNull(),
+                    )
                     showAdd = false
                 }) { Text("Create") }
             },
@@ -327,12 +371,17 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         var plate by remember(v) { mutableStateOf(v.plate ?: "") }
         var vin by remember(v) { mutableStateOf(v.vin ?: "") }
         var insurance by remember(v) { mutableStateOf(v.insuranceRef ?: "") }
+        var purchasePriceText by remember(v) { mutableStateOf(v.purchasePriceDecimal ?: "") }
+        var purchaseDateText by remember(v) { mutableStateOf(v.purchaseDate ?: "") }
+        var resaleText by remember(v) { mutableStateOf(v.resaleValueDecimal ?: "") }
+        var dialogErr by remember(v) { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { editVehicle = null },
             title = { Text("Edit Vehicle") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Vehicle Name") })
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(value = name, onValueChange = { name = it; dialogErr = null }, label = { Text("Vehicle Name") })
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("CAR", "SCOOTER", "MOTORCYCLE").forEach { k ->
                             FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) })
@@ -348,11 +397,29 @@ fun GarageScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     }
                     OutlinedTextField(value = vin, onValueChange = { vin = it }, label = { Text("VIN (optional)") })
                     OutlinedTextField(value = insurance, onValueChange = { insurance = it }, label = { Text("Insurance Ref (optional)") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = purchasePriceText, onValueChange = { purchasePriceText = it }, label = { Text("Purchase Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = resaleText, onValueChange = { resaleText = it }, label = { Text("Est. Resale") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
+                    com.personal.vehicleledger.ui.components.DatePickerField(
+                        label = "Purchase Date (opt)",
+                        value = purchaseDateText,
+                        onValueChange = { purchaseDateText = it; dialogErr = null },
+                        optional = true,
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    vm.updateVehicle(v, name, kind, make, model, yearText.toIntOrNull(), vin, plate, insurance)
+                    val parsedDate = if (purchaseDateText.isBlank()) null else runCatching { LocalDate.parse(purchaseDateText.trim()) }.getOrNull()
+                    if (purchaseDateText.isNotBlank() && parsedDate == null) {
+                        dialogErr = "Invalid purchase date (use YYYY-MM-DD or tap calendar)."
+                        return@Button
+                    }
+                    vm.updateVehicle(
+                        v, name, kind, make, model, yearText.toIntOrNull(), vin, plate, insurance,
+                        purchasePriceText.toDecimalOrNull(), parsedDate?.toString(), resaleText.toDecimalOrNull(),
+                    )
                     editVehicle = null
                 }) { Text("Save") }
             },
@@ -587,10 +654,42 @@ private fun VehicleGloveboxDialog(
 @Composable
 fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     val active = state.activeVehicle
+    val context = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     var showAddRem by remember { mutableStateOf(false) }
     var showAddTemplate by remember { mutableStateOf(false) }
+    var logServiceReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var completeOnlyReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var undoLinkedCostReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var editReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var deleteReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var editTemplate by remember { mutableStateOf<com.personal.vehicleledger.data.db.CostTemplateEntity?>(null) }
+    var deleteTemplate by remember { mutableStateOf<com.personal.vehicleledger.data.db.CostTemplateEntity?>(null) }
+    val scope = rememberCoroutineScope()
     val today = LocalDate.now()
+
+    var notifGranted by remember {
+        mutableStateOf(
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val notifPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifGranted = granted
+        if (!granted) {
+            vm.notify("Notification permission denied — reminder alerts will not appear until enabled in Settings.")
+        }
+    }
+    fun ensureNotifPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && !notifGranted) {
+            notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -629,13 +728,35 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Recurring (${state.templates.size})") })
             }
             if (tab == 0) {
-                var presetType by remember { mutableStateOf(VehiclePresetType.MOTORCYCLE) }
+                val defaultPresetType = when (active.kind.uppercase()) {
+                    "MOTORCYCLE", "SCOOTER", "BIKE" -> VehiclePresetType.MOTORCYCLE
+                    else -> VehiclePresetType.CAR
+                }
+                var presetType by remember(active.id, active.kind) { mutableStateOf(defaultPresetType) }
                 val existingTitles = remember(state.reminders) { state.reminders.map { it.title.trim().lowercase() }.toSet() }
                 val missingPresets = remember(presetType, existingTitles) {
                     MaintenancePresets.forType(presetType).filter { it.title.lowercase() !in existingTitles }
                 }
 
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!notifGranted) {
+                        item(key = "notif_perm_warning") {
+                            PremiumCard(containerColor = PvlBrandColors.FuelPeachBg.copy(alpha = 0.5f)) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "Notifications are off — reminder alerts won't appear.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { ensureNotifPermission() }) { Text("Enable") }
+                                }
+                            }
+                        }
+                    }
                     item(key = "quick_presets") {
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -700,7 +821,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     IconSquircle(Icons.Default.Build, PvlBrandColors.ServiceStoneBg, PvlBrandColors.ServiceStoneFg, size = 32.dp, iconSize = 16.dp)
                                     Spacer(Modifier.width(10.dp))
                                     Text(r.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    StatusPill("${r.status} • ${st.severity.name}", pillBg, pillFg)
+                                    StatusPill("${com.personal.vehicleledger.ui.components.humanizeStatus(r.status)} • ${com.personal.vehicleledger.ui.components.humanizeStatus(st.severity.name)}", pillBg, pillFg)
                                 }
                                 r.dueDate?.let { Text("Due date: $it (${st.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall) }
                                 r.dueOdoM?.let { dueM ->
@@ -721,6 +842,13 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                         )
                                     }
                                 }
+                                if (r.repeatDistanceM != null && r.dueOdoM == null && r.status == "ACTIVE") {
+                                    Text(
+                                        "Odometer reading needed to schedule next distance target.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                                 st.progress?.let { p ->
                                     LinearProgressIndicator(
                                         progress = { p.toFloat() },
@@ -729,16 +857,30 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                                     )
                                 }
-                                if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
                                         Button(
-                                            onClick = { vm.completeReminder(r.id, createCostDraft = true) },
+                                            onClick = { logServiceReminder = r },
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                        ) { Text("Complete + Draft") }
-                                        OutlinedButton(onClick = { vm.completeReminder(r.id, createCostDraft = false) }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
+                                        ) { Text("Log Service") }
+                                        OutlinedButton(onClick = { completeOnlyReminder = r }, shape = RoundedCornerShape(10.dp)) { Text("Complete") }
                                         TextButton(onClick = { vm.snoozeReminder(r) }) { Text("Snooze 3d") }
                                     }
+                                    if (r.occurrence > 0) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                val linkedId = vm.getLastReminderLinkedCostId(r.id)
+                                                if (linkedId != null) {
+                                                    undoLinkedCostReminder = r
+                                                } else {
+                                                    vm.undoReminder(r.id, deleteLinkedCost = false)
+                                                }
+                                            }
+                                        }) { Text("Undo") }
+                                    }
+                                    TextButton(onClick = { editReminder = r }) { Text("Edit") }
+                                    TextButton(onClick = { deleteReminder = r }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                                 }
                             }
                         }
@@ -747,16 +889,32 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             } else {
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(state.templates, key = { it.id }) { t ->
+                        val catName = state.costCategories.firstOrNull { it.id == t.categoryId }?.name ?: "Other"
+                        val intervalLabel = when {
+                            t.intervalMonths != null -> "Every ${t.intervalMonths} mo"
+                            t.intervalDays != null -> "Every ${t.intervalDays} d"
+                            else -> "One-time"
+                        }
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("${t.title} (${t.status})", fontWeight = FontWeight.Bold)
+                                Text("${t.title} (${com.personal.vehicleledger.ui.components.humanizeStatus(t.status)})", fontWeight = FontWeight.Bold)
+                                Text("$catName • ${t.direction} • $intervalLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Expected: ${formatMoney(t.amountDecimal, t.currency, state.prefs.privacyMode)} • Next: ${t.nextDate ?: t.anchorDate}", style = MaterialTheme.typography.bodySmall)
                                 Text("Forecast templates are excluded from actual spending until posted.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Button(
-                                    onClick = { vm.postTemplateNow(t) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                ) { Text("Post Next Occurrence") }
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (t.status == "ACTIVE") {
+                                        Button(
+                                            onClick = { vm.postTemplateNow(t) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                        ) { Text("Post Next") }
+                                    }
+                                    OutlinedButton(onClick = { vm.toggleRecurringTemplateStatus(t) }, shape = RoundedCornerShape(10.dp)) {
+                                        Text(if (t.status == "ACTIVE") "Pause" else "Resume")
+                                    }
+                                    TextButton(onClick = { editTemplate = t }) { Text("Edit") }
+                                    TextButton(onClick = { deleteTemplate = t }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                }
                             }
                         }
                     }
@@ -771,6 +929,7 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
         var dueOdoText by remember { mutableStateOf("") }
         var repMonths by remember { mutableStateOf("6") }
         var repKm by remember { mutableStateOf("") }
+        var dialogErr by remember { mutableStateOf<String?>(null) }
         val du = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
 
         AlertDialog(
@@ -778,21 +937,28 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             title = { Text("New Reminder") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title (e.g. Oil & Filter)") })
-                    OutlinedTextField(value = dueDateText, onValueChange = { dueDateText = it }, label = { Text("Due Date (YYYY-MM-DD, opt)") })
-                    OutlinedTextField(value = dueOdoText, onValueChange = { dueOdoText = it }, label = { Text("Due Odometer (${du.label}, opt)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title (e.g. Oil & Filter)") })
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Due Date (opt)", value = dueDateText, onValueChange = { dueDateText = it; dialogErr = null }, optional = true)
+                    OutlinedTextField(value = dueOdoText, onValueChange = { dueOdoText = it; dialogErr = null }, label = { Text("Due Odometer (${du.label}, opt)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = repMonths, onValueChange = { repMonths = it }, label = { Text("Repeat months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = repKm, onValueChange = { repKm = it }, label = { Text("Repeat ${du.label}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = repMonths, onValueChange = { repMonths = it; dialogErr = null }, label = { Text("Repeat months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = repKm, onValueChange = { repKm = it; dialogErr = null }, label = { Text("Repeat ${du.label}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    val d = dueDateText.trim().ifEmpty { null }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    val odo = dueOdoText.toDecimalOrNull()?.let { du.toMetres(it) }
-                    val rDist = repKm.toDecimalOrNull()?.let { du.toMetres(it) }
-                    vm.saveReminder(active.id, title, d, odo, repMonths.toIntOrNull(), rDist, 7, 500_000L, null)
+                    val d = if (dueDateText.isBlank()) null else runCatching { LocalDate.parse(dueDateText.trim()) }.getOrNull()
+                    if (dueDateText.isNotBlank() && d == null) { dialogErr = "Invalid due date (use YYYY-MM-DD)."; return@Button }
+                    val odoDec = if (dueOdoText.isBlank()) null else dueOdoText.toDecimalOrNull()
+                    if (dueOdoText.isNotBlank() && (odoDec == null || odoDec.signum() < 0)) { dialogErr = "Invalid due odometer."; return@Button }
+                    val rm = if (repMonths.isBlank()) null else repMonths.toDecimalOrNull()?.toInt()
+                    if (repMonths.isNotBlank() && (rm == null || rm <= 0)) { dialogErr = "Invalid repeat months."; return@Button }
+                    val rKmDec = if (repKm.isBlank()) null else repKm.toDecimalOrNull()
+                    if (repKm.isNotBlank() && (rKmDec == null || rKmDec.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@Button }
+                    vm.saveReminder(active.id, title, d, odoDec?.let { du.toMetres(it) }, rm, rKmDec?.let { du.toMetres(it) }, 7, 500_000L, null)
+                    ensureNotifPermission()
                     showAddRem = false
                 }) { Text("Save") }
             },
@@ -802,19 +968,43 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
     if (showAddTemplate && active != null) {
         var title by remember { mutableStateOf("") }
+        var categoryId by remember(state.costCategories) { mutableStateOf(state.costCategories.firstOrNull { it.archived == 0 }?.id ?: "cat_other") }
+        var direction by remember { mutableStateOf(Direction.EXPENSE) }
         var amt by remember { mutableStateOf("") }
-        var months by remember { mutableStateOf("1") }
+        var useDays by remember { mutableStateOf(false) }
+        var intervalText by remember { mutableStateOf("1") }
         var anchor by remember { mutableStateOf(today.toString()) }
         var autoPost by remember { mutableStateOf(false) }
+        var dialogErr by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showAddTemplate = false },
             title = { Text("New Recurring Cost") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") })
-                    OutlinedTextField(value = amt, onValueChange = { amt = it }, label = { Text("Expected Amount (${active.currency})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(value = anchor, onValueChange = { anchor = it }, label = { Text("Anchor Date (YYYY-MM-DD)") })
-                    OutlinedTextField(value = months, onValueChange = { months = it }, label = { Text("Repeat Months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = direction == Direction.EXPENSE, onClick = { direction = Direction.EXPENSE }, label = { Text("Expense") })
+                        FilterChip(selected = direction == Direction.INCOME, onClick = { direction = Direction.INCOME }, label = { Text("Income") })
+                    }
+                    OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.costCategories.filter { it.archived == 0 }.forEach { cat ->
+                            FilterChip(selected = cat.id == categoryId, onClick = { categoryId = cat.id }, label = { Text(cat.name) })
+                        }
+                    }
+                    OutlinedTextField(value = amt, onValueChange = { amt = it; dialogErr = null }, label = { Text("Expected Amount (${active.currency})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Anchor Date", value = anchor, onValueChange = { anchor = it; dialogErr = null })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = !useDays, onClick = { useDays = false }, label = { Text("Months") })
+                        FilterChip(selected = useDays, onClick = { useDays = true }, label = { Text("Days") })
+                        OutlinedTextField(
+                            value = intervalText,
+                            onValueChange = { intervalText = it; dialogErr = null },
+                            label = { Text(if (useDays) "Every N days" else "Every N months") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = autoPost, onCheckedChange = { autoPost = it })
                         Text("Auto-post on due date (off = draft)")
@@ -823,13 +1013,345 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             },
             confirmButton = {
                 Button(onClick = {
-                    val cat = state.costCategories.firstOrNull()?.id ?: "cat_other"
-                    val aDate = runCatching { LocalDate.parse(anchor) }.getOrDefault(today)
-                    vm.saveRecurringTemplate(active.id, cat, title, amt.toDecimalOrNull(), active.currency, Direction.EXPENSE, aDate, months.toIntOrNull(), null, autoPost)
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                    val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
+                    if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@Button }
+                    val aDate = runCatching { LocalDate.parse(anchor.trim()) }.getOrNull()
+                    if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@Button }
+                    val ivVal = intervalText.toDecimalOrNull()?.toInt()
+                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@Button }
+                    vm.saveRecurringTemplate(
+                        active.id, categoryId, title, amtVal, active.currency, direction, aDate,
+                        intervalMonths = if (!useDays) ivVal else null,
+                        intervalDays = if (useDays) ivVal else null,
+                        autoPost = autoPost,
+                    )
                     showAddTemplate = false
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddTemplate = false }) { Text("Cancel") } },
+        )
+    }
+
+    editTemplate?.let { tpl ->
+        var title by remember(tpl) { mutableStateOf(tpl.title) }
+        var categoryId by remember(tpl) { mutableStateOf(tpl.categoryId) }
+        var direction by remember(tpl) { mutableStateOf(runCatching { Direction.valueOf(tpl.direction) }.getOrDefault(Direction.EXPENSE)) }
+        var amt by remember(tpl) { mutableStateOf(tpl.amountDecimal ?: "") }
+        var useDays by remember(tpl) { mutableStateOf(tpl.intervalDays != null && tpl.intervalMonths == null) }
+        var intervalText by remember(tpl) { mutableStateOf((tpl.intervalDays ?: tpl.intervalMonths ?: 1).toString()) }
+        var anchor by remember(tpl) { mutableStateOf(tpl.anchorDate) }
+        var autoPost by remember(tpl) { mutableStateOf(tpl.autoPost == 1) }
+        var dialogErr by remember(tpl) { mutableStateOf<String?>(null) }
+        var confirmPastAnchor by remember(tpl) { mutableStateOf<LocalDate?>(null) }
+        AlertDialog(
+            onDismissRequest = { editTemplate = null },
+            title = { Text("Edit Recurring Cost") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = direction == Direction.EXPENSE, onClick = { direction = Direction.EXPENSE }, label = { Text("Expense") })
+                        FilterChip(selected = direction == Direction.INCOME, onClick = { direction = Direction.INCOME }, label = { Text("Income") })
+                    }
+                    OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.costCategories.filter { it.archived == 0 }.forEach { cat ->
+                            FilterChip(selected = cat.id == categoryId, onClick = { categoryId = cat.id }, label = { Text(cat.name) })
+                        }
+                    }
+                    OutlinedTextField(value = amt, onValueChange = { amt = it; dialogErr = null }, label = { Text("Expected Amount (${tpl.currency})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Anchor Date", value = anchor, onValueChange = { anchor = it; dialogErr = null })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = !useDays, onClick = { useDays = false }, label = { Text("Months") })
+                        FilterChip(selected = useDays, onClick = { useDays = true }, label = { Text("Days") })
+                        OutlinedTextField(
+                            value = intervalText,
+                            onValueChange = { intervalText = it; dialogErr = null },
+                            label = { Text(if (useDays) "Every N days" else "Every N months") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = autoPost, onCheckedChange = { autoPost = it })
+                        Text("Auto-post on due date (off = draft)")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                    val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
+                    if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@Button }
+                    val aDate = runCatching { LocalDate.parse(anchor.trim()) }.getOrNull()
+                    if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@Button }
+                    val ivVal = intervalText.toDecimalOrNull()?.toInt()
+                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@Button }
+                    if (aDate.toString() != tpl.anchorDate && aDate.isBefore(today)) {
+                        confirmPastAnchor = aDate
+                        return@Button
+                    }
+                    vm.updateRecurringTemplate(
+                        tpl, categoryId, title, amtVal, direction, aDate,
+                        intervalMonths = if (!useDays) ivVal else null,
+                        intervalDays = if (useDays) ivVal else null,
+                        autoPost = autoPost,
+                    )
+                    editTemplate = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editTemplate = null }) { Text("Cancel") } },
+        )
+
+        confirmPastAnchor?.let { pastDate ->
+            val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
+            val ivVal = intervalText.toDecimalOrNull()?.toInt() ?: 1
+            AlertDialog(
+                onDismissRequest = { confirmPastAnchor = null },
+                title = { Text("Post Past Occurrences?") },
+                text = { Text("You changed the start date to $pastDate (in the past). Do you want to post missed past occurrences from $pastDate, or only schedule upcoming dates from today?") },
+                confirmButton = {
+                    Button(onClick = {
+                        vm.updateRecurringTemplate(
+                            tpl, categoryId, title, amtVal, direction, pastDate,
+                            intervalMonths = if (!useDays) ivVal else null,
+                            intervalDays = if (useDays) ivVal else null,
+                            autoPost = autoPost,
+                            postPastOccurrences = true,
+                        )
+                        confirmPastAnchor = null
+                        editTemplate = null
+                    }) { Text("Post Past") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        vm.updateRecurringTemplate(
+                            tpl, categoryId, title, amtVal, direction, pastDate,
+                            intervalMonths = if (!useDays) ivVal else null,
+                            intervalDays = if (useDays) ivVal else null,
+                            autoPost = autoPost,
+                            postPastOccurrences = false,
+                        )
+                        confirmPastAnchor = null
+                        editTemplate = null
+                    }) { Text("Upcoming Only") }
+                },
+            )
+        }
+    }
+
+    deleteTemplate?.let { tpl ->
+        ConfirmDialog(
+            title = "Delete Recurring Schedule?",
+            body = "Delete '${tpl.title}'? Past posted cost entries will be kept.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = {
+                vm.deleteRecurringTemplate(tpl.id)
+                deleteTemplate = null
+            },
+            onDismiss = { deleteTemplate = null },
+        )
+    }
+
+    logServiceReminder?.let { rem ->
+        val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+        val initOdo = state.latestOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
+        var dateText by remember(rem) { mutableStateOf(today.toString()) }
+        var odoText by remember(rem) { mutableStateOf(initOdo) }
+        var amountText by remember(rem) { mutableStateOf("") }
+        var vendorText by remember(rem) { mutableStateOf("") }
+        var notesText by remember(rem) { mutableStateOf("") }
+        var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { logServiceReminder = null },
+            title = { Text("Log Service: ${rem.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
+                    OutlinedTextField(
+                        value = odoText,
+                        onValueChange = { odoText = it; dialogErr = null },
+                        label = { Text("Odometer (${du.label})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it },
+                        label = { Text("Actual Cost (${active?.currency ?: "BDT"}, opt)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(value = vendorText, onValueChange = { vendorText = it }, label = { Text("Workshop / Vendor (opt)") }, singleLine = true)
+                    OutlinedTextField(value = notesText, onValueChange = { notesText = it }, label = { Text("Notes (opt)") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+                    if (parsedDate == null) {
+                        dialogErr = "Enter a valid date (YYYY-MM-DD)."
+                        return@Button
+                    }
+                    val odoVal = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
+                    if (odoText.isNotBlank() && (odoVal == null || odoVal.signum() < 0)) {
+                        dialogErr = "Enter a valid odometer number."
+                        return@Button
+                    }
+                    val amtVal = if (amountText.isBlank()) null else amountText.toDecimalOrNull()
+                    if (amountText.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) {
+                        dialogErr = "Enter a valid non-negative cost amount."
+                        return@Button
+                    }
+                    vm.completeReminderWithCost(
+                        reminder = rem,
+                        completedDate = parsedDate,
+                        odoRaw = odoVal,
+                        odoUnit = du,
+                        amount = amtVal,
+                        vendor = vendorText,
+                        notes = notesText,
+                    )
+                    logServiceReminder = null
+                }) { Text("Save & Complete") }
+            },
+            dismissButton = { TextButton(onClick = { logServiceReminder = null }) { Text("Cancel") } },
+        )
+    }
+
+    completeOnlyReminder?.let { rem ->
+        val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+        val initOdo = state.latestOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
+        var dateText by remember(rem) { mutableStateOf(today.toString()) }
+        var odoText by remember(rem) { mutableStateOf(initOdo) }
+        var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { completeOnlyReminder = null },
+            title = { Text("Complete: ${rem.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
+                    OutlinedTextField(
+                        value = odoText,
+                        onValueChange = { odoText = it; dialogErr = null },
+                        label = { Text("Odometer (${du.label}, optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                    if (rem.repeatDistanceM != null && odoText.isBlank()) {
+                        Text(
+                            "Without an odometer reading, this repeating reminder will stay active until a reading is entered.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+                    if (parsedDate == null) {
+                        dialogErr = "Enter a valid date (YYYY-MM-DD)."
+                        return@Button
+                    }
+                    val odoVal = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
+                    if (odoText.isNotBlank() && odoVal == null) {
+                        dialogErr = "Enter a valid odometer number."
+                        return@Button
+                    }
+                    vm.completeReminder(rem.id, createCostDraft = false, completedDate = parsedDate, completedOdoM = odoVal?.let { du.toMetres(it) })
+                    completeOnlyReminder = null
+                }) { Text("Complete") }
+            },
+            dismissButton = { TextButton(onClick = { completeOnlyReminder = null }) { Text("Cancel") } },
+        )
+    }
+
+    undoLinkedCostReminder?.let { rem ->
+        AlertDialog(
+            onDismissRequest = { undoLinkedCostReminder = null },
+            title = { Text("Undo Completion?") },
+            text = { Text("This completion has a linked service cost. Do you want to remove the linked cost too?") },
+            confirmButton = {
+                Button(onClick = {
+                    vm.undoReminder(rem.id, deleteLinkedCost = true)
+                    undoLinkedCostReminder = null
+                }) { Text("Undo & Remove Cost") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        vm.undoReminder(rem.id, deleteLinkedCost = false)
+                        undoLinkedCostReminder = null
+                    }) { Text("Keep Cost") }
+                    TextButton(onClick = { undoLinkedCostReminder = null }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+
+    editReminder?.let { rem ->
+        val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+        var title by remember(rem) { mutableStateOf(rem.title) }
+        var dueDateText by remember(rem) { mutableStateOf(rem.dueDate ?: "") }
+        var dueOdoText by remember(rem) { mutableStateOf(rem.dueOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: "") }
+        var repMonths by remember(rem) { mutableStateOf(rem.repeatMonths?.toString() ?: "") }
+        var repDist by remember(rem) { mutableStateOf(rem.repeatDistanceM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: "") }
+        var note by remember(rem) { mutableStateOf(rem.note ?: "") }
+        var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { editReminder = null },
+            title = { Text("Edit Reminder") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title") })
+                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Due Date (opt)", value = dueDateText, onValueChange = { dueDateText = it; dialogErr = null }, optional = true)
+                    OutlinedTextField(value = dueOdoText, onValueChange = { dueOdoText = it; dialogErr = null }, label = { Text("Due Odometer (${du.label}, opt)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = repMonths, onValueChange = { repMonths = it; dialogErr = null }, label = { Text("Repeat months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = repDist, onValueChange = { repDist = it; dialogErr = null }, label = { Text("Repeat ${du.label}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Notes (opt)") })
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                    val d = if (dueDateText.isBlank()) null else runCatching { LocalDate.parse(dueDateText.trim()) }.getOrNull()
+                    if (dueDateText.isNotBlank() && d == null) { dialogErr = "Invalid due date (YYYY-MM-DD)."; return@Button }
+                    val odoDec = if (dueOdoText.isBlank()) null else dueOdoText.toDecimalOrNull()
+                    if (dueOdoText.isNotBlank() && (odoDec == null || odoDec.signum() < 0)) { dialogErr = "Invalid due odometer."; return@Button }
+                    val rm = if (repMonths.isBlank()) null else repMonths.toDecimalOrNull()?.toInt()
+                    if (repMonths.isNotBlank() && (rm == null || rm <= 0)) { dialogErr = "Invalid repeat months."; return@Button }
+                    val rd = if (repDist.isBlank()) null else repDist.toDecimalOrNull()
+                    if (repDist.isNotBlank() && (rd == null || rd.signum() <= 0)) { dialogErr = "Invalid repeat distance."; return@Button }
+                    vm.updateReminder(rem, title, d, odoDec?.let { du.toMetres(it) }, rm, rd?.let { du.toMetres(it) }, note)
+                    editReminder = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editReminder = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleteReminder?.let { rem ->
+        ConfirmDialog(
+            title = "Delete Reminder?",
+            body = "Remove '${rem.title}'? Past service costs will be kept.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = {
+                vm.deleteReminder(rem.id)
+                deleteReminder = null
+            },
+            onDismiss = { deleteReminder = null },
         )
     }
 }
@@ -993,8 +1515,11 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
                     Text("Income: ${formatMoney(totals.income.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.bodyMedium)
                     Text("Net spend: ${formatMoney(totals.net.plain(), active.currency, state.prefs.privacyMode)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (runningCostPerKm != null && !state.prefs.privacyMode) {
+                        val perUnit = if (distUnit == DistanceUnit.MI) {
+                            totals.net.divide(distUnit.fromMetres(totalSpanM), MC)
+                        } else runningCostPerKm
                         Text(
-                            "Running cost: ${runningCostPerKm.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/km",
+                            "Running cost (measured intervals): ${perUnit.setScale(2, RoundingMode.HALF_EVEN).plain()} ${active.currency}/${distUnit.label}",
                             style = MaterialTheme.typography.bodySmall,
                             color = PvlBrandColors.EconGreenFg,
                             fontWeight = FontWeight.SemiBold,
@@ -1206,7 +1731,8 @@ internal fun buildReportDataset(
         },
         fuelRecordsForAnalytics = filteredFuels.mapNotNull { f ->
             val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-            FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
+            val qUnit = runCatching { QuantityUnit.valueOf(f.quantityUnit) }.getOrDefault(QuantityUnit.L)
+            FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, qUnit, f.unitPriceDecimal?.toDecimalOrNull())
         },
         costRecordsForAnalytics = filteredActualCosts.mapNotNull { c ->
             val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
@@ -1214,7 +1740,26 @@ internal fun buildReportDataset(
         },
         totalDistanceM = odoSpanM,
         periodStart = rangeStart,
-        periodEnd = if (rangeStart != null) today else null,
+        periodEnd = today,
+        capital = TcoCapitalProfile(
+            purchasePrice = active.purchasePriceDecimal?.toDecimalOrNull(),
+            purchaseDate = active.purchaseDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            currentResaleValue = active.resaleValueDecimal?.toDecimalOrNull(),
+        ),
+        tankSegments = state.tanks.map { t ->
+            val tEcon = runCatching { EconomyUnit.valueOf(t.economyUnit) }.getOrDefault(EconomyUnit.KM_PER_L)
+            val tSegs = filteredSegments.filter { it.tankId == t.id }.map { s ->
+                ConsumptionSegment(s.startFuelId, s.endFuelId, 0, s.distanceM, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.valueOf(s.quality), s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
+            }
+            com.pvl.domain.report.ReportTankEfficiency(
+                tankName = t.name,
+                fuelFamily = t.fuelFamily,
+                economyUnit = tEcon,
+                canonicalUnit = t.canonicalUnit,
+                segments = tSegs,
+            )
+        },
+        fuelDatesById = state.fuels.associate { it.id to it.localDatetime.take(10) },
     )
 }
 
@@ -1272,10 +1817,12 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
                 }
             }
 
+            val hasCapitalTco = active.purchasePriceDecimal != null && active.resaleValueDecimal != null
             ReportType.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     pair.forEach { rt ->
-                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(if (rt == ReportType.COST_OF_OWNERSHIP) "Operating Cost" else rt.title, maxLines = 1) }, modifier = Modifier.weight(1f))
+                        val chipLabel = if (rt == ReportType.COST_OF_OWNERSHIP && !hasCapitalTco) "Operating Cost" else rt.title
+                        FilterChip(selected = selectedType == rt, onClick = { selectedType = rt }, label = { Text(chipLabel, maxLines = 1) }, modifier = Modifier.weight(1f))
                     }
                 }
             }
