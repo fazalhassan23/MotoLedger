@@ -52,22 +52,35 @@ class BluetoothTripReceiver : BroadcastReceiver() {
                 val activeSession = db.tripDao().getActiveSession()
 
                 if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
+                    val deviceLabel = binding.label ?: "Vehicle Bluetooth"
                     if (activeSession == null) {
-                        val started = runCatching {
-                            ContextCompat.startForegroundService(
-                                context,
-                                TripTrackingService.startIntent(context, binding.vehicleId, trigger = "BLUETOOTH")
-                            )
-                        }.isSuccess
-                        if (!started) {
-                            postActionableTripPrompt(context, binding.label ?: "Car Bluetooth", "Tap to start trip tracking")
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            // Android 14+ forbids starting a location FGS from the background without a visible activity.
+                            postActionableTripPrompt(context, deviceLabel, "Tap to start trip tracking")
+                        } else {
+                            val started = runCatching {
+                                ContextCompat.startForegroundService(
+                                    context,
+                                    TripTrackingService.startIntent(context, binding.vehicleId, trigger = "BLUETOOTH")
+                                )
+                            }.isSuccess
+                            if (!started) {
+                                postActionableTripPrompt(context, deviceLabel, "Tap to start trip tracking")
+                            }
                         }
                     } else if (activeSession.status == "PAUSED" && activeSession.vehicleId == binding.vehicleId) {
-                        runCatching {
-                            ContextCompat.startForegroundService(
-                                context,
-                                Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)
-                            )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            postActionableTripPrompt(context, deviceLabel, "Tap to resume trip tracking")
+                        } else {
+                            val resumed = runCatching {
+                                ContextCompat.startForegroundService(
+                                    context,
+                                    Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)
+                                )
+                            }.isSuccess
+                            if (!resumed) {
+                                postActionableTripPrompt(context, deviceLabel, "Tap to resume trip tracking")
+                            }
                         }
                     }
                 } else if (action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {

@@ -73,14 +73,18 @@ class TripTrackingService : LifecycleService() {
                 val vehicleId = intent.getStringExtra(EXTRA_VEHICLE_ID)
                 val trigger = intent.getStringExtra(EXTRA_TRIGGER) ?: "MANUAL"
                 if (vehicleId != null) {
-                    startForeground(NOTIF_ID, buildBootstrapNotification("Starting trip…", paused = false))
+                    if (!safeStartForeground("Starting trip…", paused = false)) {
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                     lifecycleScope.launch(Dispatchers.IO) { startRecording(vehicleId, trigger) }
                 }
             }
             ACTION_PAUSE -> lifecycleScope.launch(Dispatchers.IO) { pauseRecording() }
             ACTION_RESUME -> {
-                if (hydratedTripId == null) {
-                    startForeground(NOTIF_ID, buildBootstrapNotification("Resuming trip…", paused = false))
+                if (hydratedTripId == null && !safeStartForeground("Resuming trip…", paused = false)) {
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
                 lifecycleScope.launch(Dispatchers.IO) { resumeRecording() }
             }
@@ -88,6 +92,12 @@ class TripTrackingService : LifecycleService() {
             ACTION_DISCARD -> lifecycleScope.launch(Dispatchers.IO) { stopAndFinalize(discard = true) }
         }
         return START_NOT_STICKY
+    }
+
+    private fun safeStartForeground(statusText: String, paused: Boolean): Boolean {
+        return runCatching {
+            startForeground(NOTIF_ID, buildBootstrapNotification(statusText, paused))
+        }.isSuccess
     }
 
     private suspend fun ensureHydrated(session: TrackingSessionEntity) {
