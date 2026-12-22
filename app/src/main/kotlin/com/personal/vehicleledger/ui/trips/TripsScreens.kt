@@ -59,6 +59,7 @@ import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChartPoint
 import com.personal.vehicleledger.ui.components.ChartWithTableToggle
+import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
@@ -583,6 +584,7 @@ fun TripDetailScreen(
     val trip = state.trips.firstOrNull { it.id == tripId }
     val active = state.activeVehicle
     val context = LocalContext.current
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     val points by vm.container.db.tripDao().observePoints(tripId).collectAsState(initial = emptyList())
     val stops by vm.container.db.tripDao().observeStops(tripId).collectAsState(initial = emptyList())
     var scrubberPos by remember { mutableFloatStateOf(0f) }
@@ -675,11 +677,26 @@ fun TripDetailScreen(
             }
 
             OutlinedButton(
-                onClick = { vm.deleteTrip(trip.id); onBack() },
+                onClick = { showDeleteConfirm = true },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text("Delete Trip") }
         }
+    }
+
+    if (showDeleteConfirm) {
+        ConfirmDialog(
+            title = "Delete Trip?",
+            body = "This removes the trip and any odometer reading created from it.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                vm.deleteTrip(trip.id)
+                onBack()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
     }
 
     if (showEditTrip) {
