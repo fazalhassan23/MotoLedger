@@ -1,13 +1,13 @@
 # AGENTS.md — Repository Engineering Rules
 
-1. **Scope and Integrity**: Original, offline-first Personal Vehicle Ledger Android app (`com.personal.vehicleledger`). Do not copy Fuelio code, branding, assets, or proprietary endpoints. Do not commit secrets, keystores, signing passwords, or personal user backups.
+1. **Scope and Integrity**: Original, offline-first MotoLedger Android app (`com.personal.vehicleledger`). Do not copy Fuelio code, branding, assets, or proprietary endpoints. Do not commit secrets, keystores, signing passwords, or personal user backups.
 2. **Domain & Math Invariants**:
    - All financial and fuel quantity arithmetic uses `BigDecimal` (`MathContext.DECIMAL128`), never `Double`.
    - Distance is stored in canonical integer metres (`HALF_EVEN` rounded once on conversion).
    - Null values represent unknown data and are never coerced to zero.
    - Dimensionally incompatible units (`kg` vs `m³`, `L` vs `kWh`) cannot be mixed or converted without explicit density/conditions.
 3. **Database & Storage**:
-   - Room v1 implements all 33 tables from `spec/schema.sql` with `PRAGMA foreign_keys = ON`.
+   - Room v2 implements all 33 tables from `spec/schema.sql` (with explicit `MIGRATION_1_2`) with `PRAGMA foreign_keys = ON`.
    - Never use `fallbackToDestructiveMigration()`; future schema updates require explicit `Migration(n, n+1)` + migration tests.
    - Multi-table mutations execute inside `db.withTransaction`.
 4. **Providers & Fallbacks**:
