@@ -602,7 +602,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteTrip(tripId: String) = viewModelScope.launch {
-        db.tripDao().deleteById(tripId)
+        repo.deleteTrip(tripId)
         notify("Trip deleted")
     }
 

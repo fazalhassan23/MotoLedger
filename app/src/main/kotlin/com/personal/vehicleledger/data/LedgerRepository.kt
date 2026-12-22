@@ -809,11 +809,35 @@ class LedgerRepository(
             if (trip.odoId != null) return@withTransaction DomainResult.Err(DomainError.Conflict("trip", "Trip already updated odometer"))
             val dist = trip.distanceM ?: return@withTransaction DomainResult.Err(DomainError.Validation("distance", "UNKNOWN"))
             val v = vehicleDao.getById(trip.vehicleId) ?: return@withTransaction DomainResult.Err(DomainError.Validation("vehicle", "NOT_FOUND"))
+            val tripTime = trip.endLocal ?: trip.startLocal
             val validObs = odoDao.getValidObservations(trip.vehicleId)
-            val latest = Odometer.latest(validObs.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) })
-            val baseLogical = latest?.logicalM ?: 0L
+            val points = validObs.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) }
+            val prior = points.filter { it.localDateTime <= tripTime }
+                .maxWithOrNull(compareBy({ it.localDateTime }, { it.ordinal }))
+            val baseLogical = prior?.logicalM ?: 0L
             val newLogical = baseLogical + dist
-            val seg = odoDao.getSegments(trip.vehicleId).lastOrNull() ?: OdoSegmentEntity(
+            when (val check = Odometer.check(points, tripTime, 0, newLogical)) {
+                is Odometer.Check.HigherThanNext -> {
+                    val du = runCatching { DistanceUnit.valueOf(v.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+                    val propDisp = du.fromMetres(newLogical).setScale(1, java.math.RoundingMode.HALF_EVEN).plain()
+                    val nextDisp = du.fromMetres(check.next.logicalM).setScale(1, java.math.RoundingMode.HALF_EVEN).plain()
+                    return@withTransaction DomainResult.Err(
+                        DomainError.Validation(
+                            "odometer",
+                            "HIGHER_THAN_NEXT",
+                            "Applying this trip ($propDisp ${du.label}) exceeds a later reading ($nextDisp ${du.label} on ${check.next.localDateTime.take(10)})."
+                        )
+                    )
+                }
+                is Odometer.Check.LowerThanPrevious -> {
+                    return@withTransaction DomainResult.Err(
+                        DomainError.Validation("odometer", "LOWER_THAN_PREVIOUS", "Applying this trip conflicts with an earlier odometer reading.")
+                    )
+                }
+                Odometer.Check.Ok -> Unit
+            }
+            val segments = odoDao.getSegments(trip.vehicleId)
+            val baseSeg = segments.firstOrNull() ?: OdoSegmentEntity(
                 id = UUID.randomUUID().toString(),
                 vehicleId = trip.vehicleId,
                 startMs = trip.endMs ?: clockMillis(),
@@ -822,16 +846,25 @@ class LedgerRepository(
                 reason = "INITIAL",
                 createdMs = clockMillis(),
             ).also { odoDao.upsertSegment(it) }
+            val segDefs = (if (segments.isEmpty()) listOf(baseSeg) else segments).map {
+                val startLocal = it.startMs?.let { ms ->
+                    runCatching { LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.of(trip.zone)).toString() }.getOrNull()
+                } ?: ""
+                OdoSegmentDef(it.id, startLocal, it.offsetM)
+            }
+            val matchedSeg = segDefs.filter { it.startLocal <= tripTime }.maxByOrNull { it.startLocal }
+            val chosenSegId = matchedSeg?.id ?: baseSeg.id
+            val chosenOffset = matchedSeg?.offsetM ?: baseSeg.offsetM
             val odoId = UUID.randomUUID().toString()
             val du = runCatching { DistanceUnit.valueOf(v.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-            val rawM = (newLogical - seg.offsetM).coerceAtLeast(0L)
+            val rawM = (newLogical - chosenOffset).coerceAtLeast(0L)
             odoDao.upsertObservation(
                 OdoObservationEntity(
                     id = odoId,
                     vehicleId = trip.vehicleId,
-                    segmentId = seg.id,
+                    segmentId = chosenSegId,
                     eventMs = trip.endMs,
-                    localDatetime = trip.endLocal ?: trip.startLocal,
+                    localDatetime = tripTime,
                     zone = trip.zone,
                     timePrecision = "SECOND",
                     sourceOrdinal = 0,
@@ -846,6 +879,15 @@ class LedgerRepository(
             )
             tripDao.upsert(trip.copy(odoId = odoId, updatedMs = clockMillis()))
             DomainResult.Ok(newLogical)
+        }
+    }
+
+    suspend fun deleteTrip(tripId: String) {
+        db.withTransaction {
+            val trip = tripDao.getById(tripId) ?: return@withTransaction
+            importDao.markTombstoneByTargetId(tripId)
+            tripDao.deleteById(tripId)
+            trip.odoId?.let { odoDao.deleteObservation(it) }
         }
     }
 

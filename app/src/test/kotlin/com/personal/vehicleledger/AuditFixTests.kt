@@ -117,4 +117,55 @@ class AuditFixTests {
         )
         assertTrue(resetCost is DomainResult.Ok)
     }
+
+    @Test
+    fun a4_olderTripConflictsWhenExceedingLaterReadingAndDeleteRemovesOdo() = runBlocking {
+        val v = veh()
+        val tank = db.vehicleDao().getTanks(v).first().id
+        repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("125"),
+                paid = BigDecimal("625"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = tank, localDateTime = LocalDateTime.of(2026, 3, 10, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1100"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.L, unitPrice = BigDecimal("125"),
+                paid = BigDecimal("625"), currency = "BDT", fillKind = FillKind.FULL,
+            )
+        )
+        // Trip of 150 km on March 5 would produce 1150 km > 1100 km on March 10 -> refused
+        db.tripDao().upsert(
+            TripEntity(
+                id = "tr_conflict", vehicleId = v, source = "GPS", status = "SAVED",
+                startLocal = "2026-03-05T09:00:00", endLocal = "2026-03-05T10:00:00",
+                zone = "Asia/Dhaka", distanceM = 150_000, createdMs = 1, updatedMs = 1,
+            )
+        )
+        val conflictRes = repo.approveTripOdometerProposal("tr_conflict")
+        assertTrue(conflictRes is DomainResult.Err)
+        assertEquals("HIGHER_THAN_NEXT", ((conflictRes as DomainResult.Err).error as DomainError.Validation).code)
+
+        // Valid trip of 50 km on March 5 -> creates 1050 km reading, then deleting trip removes that reading
+        db.tripDao().upsert(
+            TripEntity(
+                id = "tr_ok", vehicleId = v, source = "GPS", status = "SAVED",
+                startLocal = "2026-03-05T09:00:00", endLocal = "2026-03-05T10:00:00",
+                zone = "Asia/Dhaka", distanceM = 50_000, createdMs = 1, updatedMs = 1,
+            )
+        )
+        val okRes = repo.approveTripOdometerProposal("tr_ok")
+        assertEquals(DomainResult.Ok(1_050_000L), okRes)
+        val tripOdoId = db.tripDao().getById("tr_ok")!!.odoId!!
+        assertEquals(3, db.odometerDao().getValidObservations(v).size)
+
+        repo.deleteTrip("tr_ok")
+        assertNull(db.tripDao().getById("tr_ok"))
+        assertTrue(db.odometerDao().getValidObservations(v).none { it.id == tripOdoId })
+        assertEquals(2, db.odometerDao().getValidObservations(v).size)
+    }
 }
