@@ -338,15 +338,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun saveFuel(cmd: SaveFuelCommand, attachUri: Uri?): DomainResult<String> {
         val res = repo.saveFuelEntry(cmd)
         if (res is DomainResult.Ok && attachUri != null) {
-            val fuelId = if (cmd.id != null) cmd.id else db.fuelDao().getByVehicle(cmd.vehicleId).firstOrNull()?.id
-            if (fuelId != null) {
-                val media = container.mediaStore.importFromUri(attachUri, "Fuel receipt")
-                if (media != null) {
-                    db.mediaDao().upsertMedia(media)
-                    db.mediaDao().upsertAttachment(
-                        AttachmentEntity(UUID.randomUUID().toString(), media.id, fuelId = fuelId, role = "RECEIPT")
-                    )
-                }
+            val fuelId = res.value
+            val media = container.mediaStore.importFromUri(attachUri, "Fuel receipt")
+            if (media != null) {
+                db.mediaDao().upsertMedia(media)
+                db.mediaDao().upsertAttachment(
+                    AttachmentEntity(UUID.randomUUID().toString(), media.id, fuelId = fuelId, role = "RECEIPT")
+                )
             }
         }
         if (res is DomainResult.Ok) refreshWidgets()

@@ -379,9 +379,9 @@ class LedgerRepository(
         val localIso = cmd.localDateTime.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val eventMs = runCatching { cmd.localDateTime.atZone(ZoneId.of(cmd.zone)).toInstant().toEpochMilli() }.getOrNull()
 
-        val err = db.withTransaction {
+        return db.withTransaction {
             val tank = vehicleDao.getTanks(cmd.vehicleId).firstOrNull { it.id == cmd.tankId }
-                ?: return@withTransaction DomainError.Validation("tank", "NOT_FOUND")
+                ?: return@withTransaction DomainResult.Err(DomainError.Validation("tank", "NOT_FOUND"))
             val existing = cmd.id?.let { fuelDao.getById(it) }
             val odoId = when (
                 val odoRes = resolveAndUpsertOdometerInTx(
@@ -401,7 +401,7 @@ class LedgerRepository(
                     now = now,
                 )
             ) {
-                is DomainResult.Err -> return@withTransaction odoRes.error
+                is DomainResult.Err -> return@withTransaction odoRes
                 is DomainResult.Ok -> odoRes.value
             }
 
@@ -450,9 +450,8 @@ class LedgerRepository(
                 )
             )
             rebuildConsumptionSegmentsInTx(cmd.vehicleId, tank)
-            null
+            DomainResult.Ok(entryId)
         }
-        return if (err != null) DomainResult.Err(err) else DomainResult.Ok(cmd.id ?: "saved")
     }
 
     suspend fun deleteFuelEntry(fuelId: String) {
