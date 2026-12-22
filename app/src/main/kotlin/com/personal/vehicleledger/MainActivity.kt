@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -52,6 +53,11 @@ class MainActivity : FragmentActivity() {
 
             LaunchedEffect(loadedPrefs?.biometricLock) {
                 val p = loadedPrefs ?: return@LaunchedEffect
+                if (p.biometricLock) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 if (!initialLockEvaluated) {
                     initialLockEvaluated = true
                     unlocked = !p.biometricLock

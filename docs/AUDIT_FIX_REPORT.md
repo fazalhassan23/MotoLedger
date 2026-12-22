@@ -52,8 +52,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | D9 | Fixed | `e608ccb` | `app/.../ExploreScreen.kt` | Build + lint | Connected configured price feed to `"Refresh Prices"` button calling `fetchConfiguredPriceFeed` and persisting stations & prices |
 | D10 | Fixed | `0cbb359` | `app/.../BackupAndSettingsScreens.kt` | Build + lint | Added destructive `ConfirmDialog` before Reset Prefs explaining it turns off automatic local and cloud backups |
 | D11 | Fixed | `7cd3f3a` | `app/.../MoreScreens.kt` | Build + lint | Maintenance presets initialize to `VehiclePresetType.MOTORCYCLE` for motorcycle/scooter/bike vehicles and `CAR` otherwise, keyed on active vehicle |
-| D12 | Fixed | _(pending commit)_ | `app/.../CommonComponents.kt`, `app/.../LogsAndForms.kt`, `app/.../TripsScreens.kt`, `app/.../MoreScreens.kt` | Build + lint | Replaced raw enum strings (`VIRTUAL`, `RECORDING`, `SAVED`, `ACTIVE`, `UNRESOLVED`, etc.) with plain human-readable labels via `humanizeFillKind`/`humanizeStatus` |
-| E1 | Not done | — | — | — | Pending |
+| D12 | Fixed | `9f1f39d` | `app/.../CommonComponents.kt`, `app/.../LogsAndForms.kt`, `app/.../TripsScreens.kt`, `app/.../MoreScreens.kt` | Build + lint | Replaced raw enum strings (`VIRTUAL`, `RECORDING`, `SAVED`, `ACTIVE`, `UNRESOLVED`, etc.) with plain human-readable labels via `humanizeFillKind`/`humanizeStatus` |
+| E1 | Fixed | _(pending commit)_ | `app/.../MainActivity.kt` | Build + lint + phone test listed | Sets `WindowManager.LayoutParams.FLAG_SECURE` whenever `biometricLock` is enabled (and clears it when disabled) to hide content in recents and screenshots |
 | E2 | Not done | — | — | — | Pending |
 | E3 | Not done | — | — | — | Pending |
 | E4 | Not done | — | — | — | Pending |
