@@ -1,0 +1,71 @@
+# MotoLedger Audit Fix Report
+
+- **Branch:** `fix/audit-2026-12`
+- **Base:** `origin/claude/project-thread-cnqvx9` (`307715b` app code)
+- **Final commit:** _(in progress)_
+
+## Baseline (before changes)
+
+Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`
+- `:core:domain:test`: 59 passed, 0 failed
+- `:app:testDebugUnitTest`: 33 passed, 0 failed
+- `:app:lintDebug`: 0 errors, 22 warnings
+- `:app:assembleDebug`: BUILD SUCCESSFUL
+- Appendix `AuditRegressionTest`: 11 tests completed, 11 failed (confirmed)
+
+## Item Status (A1–E4)
+
+| ID | Status | Commit | Files changed | Test that proves it | Notes |
+| --- | --- | --- | --- | --- | --- |
+| A1 | Not done | — | — | — | Pending |
+| A2 | Not done | — | — | — | Pending |
+| A3 | Not done | — | — | — | Pending |
+| A4 | Not done | — | — | — | Pending |
+| A5 | Not done | — | — | — | Pending |
+| A6 | Not done | — | — | — | Pending |
+| A7 | Not done | — | — | — | Pending |
+| A8 | Not done | — | — | — | Pending |
+| A9 | Not done | — | — | — | Pending |
+| A10 | Not done | — | — | — | Pending |
+| A11 | Not done | — | — | — | Pending |
+| B1 | Not done | — | — | — | Pending |
+| B2 | Not done | — | — | — | Pending |
+| B3 | Not done | — | — | — | Pending |
+| B4 | Not done | — | — | — | Pending |
+| C1 | Not done | — | — | — | Pending |
+| C2 | Not done | — | — | — | Pending |
+| C3 | Not done | — | — | — | Pending |
+| C4 | Not done | — | — | — | Pending |
+| C5 | Not done | — | — | — | Pending |
+| C6 | Not done | — | — | — | Pending |
+| C7 | Not done | — | — | — | Pending |
+| C8 | Not done | — | — | — | Pending |
+| C9 | Not done | — | — | — | Pending |
+| D1 | Not done | — | — | — | Pending |
+| D2 | Not done | — | — | — | Pending |
+| D3 | Not done | — | — | — | Pending |
+| D4 | Not done | — | — | — | Pending |
+| D5 | Not done | — | — | — | Pending |
+| D6 | Not done | — | — | — | Pending |
+| D7 | Not done | — | — | — | Pending |
+| D8 | Not done | — | — | — | Pending |
+| D9 | Not done | — | — | — | Pending |
+| D10 | Not done | — | — | — | Pending |
+| D11 | Not done | — | — | — | Pending |
+| D12 | Not done | — | — | — | Pending |
+| E1 | Not done | — | — | — | Pending |
+| E2 | Not done | — | — | — | Pending |
+| E3 | Not done | — | — | — | Pending |
+| E4 | Not done | — | — | — | Pending |
+
+## Final Verification Output
+
+_(Pending completion)_
+
+## Phone Tests Still Needed
+
+_(Pending completion)_
+
+## Behaviour Changes for Owner
+
+_(Pending completion)_
