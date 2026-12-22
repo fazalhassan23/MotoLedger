@@ -34,8 +34,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | B4 | Fixed | `db6c6d8` | `app/.../NativeBackupEngine.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.b4_bluetoothBindingsBackedUpAndOlderBackupsWithoutThemStillRestore` | `bluetooth_binding` exported as `data/bluetooth_bindings.jsonl` and restored; older archives without it still restore cleanly |
 | C1 | Fixed | `7033516` | `app/src/main/AndroidManifest.xml`, `app/.../BluetoothTripReceiver.kt`, `app/.../TripTrackingService.kt` | Build + lint + phone test listed | `BluetoothTripReceiver` exported=true; Android 14+ posts tap-to-start/resume notification instead of background location FGS; `TripTrackingService.onStartCommand` catches `startForeground` failures without crashing |
 | C2 | Fixed | `34b6b98` | `app/.../TripTrackingService.kt`, `app/.../BluetoothTripReceiver.kt` | Build + lint + phone test listed | Uses `binding.graceSeconds` delay before pause/stop on BT disconnect; cancels timer on `ACTION_BT_RECONNECTED` |
-| C3 | Fixed | _(pending commit)_ | `core/domain/.../Trips.kt`, `core/domain/.../DomainTests.kt` | `TripMathTest.C3 resuming after reboot in a new segment accepts smaller elapsedMs` | `TripMath.filterSample` compares `elapsedMs` only within the same segment; `resumeRecording` increments `segmentNo` |
-| C4 | Not done | — | — | — | Pending |
+| C3 | Fixed | `bdeaf2e` | `core/domain/.../Trips.kt`, `core/domain/.../DomainTests.kt` | `TripMathTest.C3 resuming after reboot in a new segment accepts smaller elapsedMs` | `TripMath.filterSample` compares `elapsedMs` only within the same segment; `resumeRecording` increments `segmentNo` |
+| C4 | Fixed | _(pending commit)_ | `app/.../TripsScreens.kt`, `app/.../TripTrackingService.kt` | Build + lint + phone test listed | Requires precise location (`ACCESS_FINE_LOCATION`), explains why approximate-only cannot record, and warns when device location services are off |
 | C5 | Not done | — | — | — | Pending |
 | C6 | Not done | — | — | — | Pending |
 | C7 | Not done | — | — | — | Pending |

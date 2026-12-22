@@ -93,16 +93,33 @@ fun TripsScreen(
     var showManualDialog by remember { mutableStateOf(false) }
     var showAutomationDialog by remember { mutableStateOf(false) }
 
+    fun isLocationServicesEnabled(): Boolean {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            lm.isLocationEnabled
+        } else {
+            @Suppress("DEPRECATION")
+            lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ||
+                lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val fine = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
         val coarse = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if ((fine || coarse) && active != null) {
-            ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
-            onOpenLiveTracker()
-        } else {
-            vm.notify("Location permission denied; manual trip entry remains available.")
+        when {
+            fine && active != null -> {
+                if (!isLocationServicesEnabled()) {
+                    vm.notify("Location services (GPS) are turned off. Enable Location in device settings to record trips.")
+                } else {
+                    ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
+                    onOpenLiveTracker()
+                }
+            }
+            coarse -> vm.notify("Precise location is required for GPS trip recording. Enable Precise Location in Settings, or use Manual Trip.")
+            else -> vm.notify("Location permission denied; manual trip entry remains available.")
         }
     }
 
@@ -152,10 +169,14 @@ fun TripsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = {
-                                val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                if (hasLoc) {
-                                    ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
-                                    onOpenLiveTracker()
+                                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                if (hasFine) {
+                                    if (!isLocationServicesEnabled()) {
+                                        vm.notify("Location services (GPS) are turned off. Enable Location in device settings to record trips.")
+                                    } else {
+                                        ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, active.id))
+                                        onOpenLiveTracker()
+                                    }
                                 } else {
                                     val perms = buildList {
                                         add(Manifest.permission.ACCESS_FINE_LOCATION)
