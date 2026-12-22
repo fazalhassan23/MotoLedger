@@ -457,6 +457,11 @@ class LedgerRepository(
                 )
             )
             rebuildConsumptionSegmentsInTx(cmd.vehicleId, tank)
+            if (existing != null && existing.tankId != cmd.tankId) {
+                vehicleDao.getTanks(cmd.vehicleId)
+                    .firstOrNull { it.id == existing.tankId }
+                    ?.let { oldTank -> rebuildConsumptionSegmentsInTx(cmd.vehicleId, oldTank) }
+            }
             DomainResult.Ok(entryId)
         }
     }
