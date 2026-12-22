@@ -64,12 +64,15 @@ class TripTrackingService : LifecycleService() {
     private var runtimeState = TrackingSessionRuntimeState()
     private var hydratedTripId: String? = null
     private var lastNotifUpdateElapsedMs = 0L
+    private var btDisconnectJob: kotlinx.coroutines.Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         ensureChannel()
         when (intent?.action) {
             ACTION_START -> {
+                btDisconnectJob?.cancel()
+                btDisconnectJob = null
                 val vehicleId = intent.getStringExtra(EXTRA_VEHICLE_ID)
                 val trigger = intent.getStringExtra(EXTRA_TRIGGER) ?: "MANUAL"
                 if (vehicleId != null) {
@@ -82,14 +85,37 @@ class TripTrackingService : LifecycleService() {
             }
             ACTION_PAUSE -> lifecycleScope.launch(Dispatchers.IO) { pauseRecording() }
             ACTION_RESUME -> {
+                btDisconnectJob?.cancel()
+                btDisconnectJob = null
                 if (hydratedTripId == null && !safeStartForeground("Resuming trip…", paused = false)) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
                 lifecycleScope.launch(Dispatchers.IO) { resumeRecording() }
             }
-            ACTION_STOP -> lifecycleScope.launch(Dispatchers.IO) { stopAndFinalize(discard = false) }
-            ACTION_DISCARD -> lifecycleScope.launch(Dispatchers.IO) { stopAndFinalize(discard = true) }
+            ACTION_BT_RECONNECTED -> {
+                btDisconnectJob?.cancel()
+                btDisconnectJob = null
+            }
+            ACTION_BT_DISCONNECT_GRACE -> {
+                val policy = intent.getStringExtra(EXTRA_DISCONNECT_POLICY) ?: "STOP"
+                val graceSec = intent.getIntExtra(EXTRA_GRACE_SECONDS, 120).coerceAtLeast(0)
+                btDisconnectJob?.cancel()
+                btDisconnectJob = lifecycleScope.launch(Dispatchers.IO) {
+                    if (graceSec > 0) kotlinx.coroutines.delay(graceSec * 1000L)
+                    if (policy == "PAUSE") pauseRecording() else stopAndFinalize(discard = false)
+                }
+            }
+            ACTION_STOP -> {
+                btDisconnectJob?.cancel()
+                btDisconnectJob = null
+                lifecycleScope.launch(Dispatchers.IO) { stopAndFinalize(discard = false) }
+            }
+            ACTION_DISCARD -> {
+                btDisconnectJob?.cancel()
+                btDisconnectJob = null
+                lifecycleScope.launch(Dispatchers.IO) { stopAndFinalize(discard = true) }
+            }
         }
         return START_NOT_STICKY
     }
@@ -619,6 +645,8 @@ class TripTrackingService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        btDisconnectJob?.cancel()
+        btDisconnectJob = null
         stopLocationUpdates()
         super.onDestroy()
     }
@@ -631,8 +659,12 @@ class TripTrackingService : LifecycleService() {
         const val ACTION_RESUME = "com.personal.vehicleledger.trip.RESUME"
         const val ACTION_STOP = "com.personal.vehicleledger.trip.STOP"
         const val ACTION_DISCARD = "com.personal.vehicleledger.trip.DISCARD"
+        const val ACTION_BT_DISCONNECT_GRACE = "com.personal.vehicleledger.trip.BT_DISCONNECT_GRACE"
+        const val ACTION_BT_RECONNECTED = "com.personal.vehicleledger.trip.BT_RECONNECTED"
         const val EXTRA_VEHICLE_ID = "vehicle_id"
         const val EXTRA_TRIGGER = "trigger"
+        const val EXTRA_DISCONNECT_POLICY = "disconnect_policy"
+        const val EXTRA_GRACE_SECONDS = "grace_seconds"
 
         fun startIntent(context: Context, vehicleId: String, trigger: String = "MANUAL") =
             Intent(context, TripTrackingService::class.java).apply {

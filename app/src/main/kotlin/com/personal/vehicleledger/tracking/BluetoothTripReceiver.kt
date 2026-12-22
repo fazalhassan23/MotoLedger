@@ -68,6 +68,12 @@ class BluetoothTripReceiver : BroadcastReceiver() {
                                 postActionableTripPrompt(context, deviceLabel, "Tap to start trip tracking")
                             }
                         }
+                    } else if (activeSession.status == "RECORDING" && activeSession.vehicleId == binding.vehicleId) {
+                        runCatching {
+                            context.startService(
+                                Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_BT_RECONNECTED)
+                            )
+                        }
                     } else if (activeSession.status == "PAUSED" && activeSession.vehicleId == binding.vehicleId) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                             postActionableTripPrompt(context, deviceLabel, "Tap to resume trip tracking")
@@ -85,9 +91,14 @@ class BluetoothTripReceiver : BroadcastReceiver() {
                     }
                 } else if (action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                     if (activeSession != null && activeSession.vehicleId == binding.vehicleId) {
-                        val svcAction = if (binding.disconnectPolicy == "PAUSE") TripTrackingService.ACTION_PAUSE else TripTrackingService.ACTION_STOP
                         runCatching {
-                            context.startService(Intent(context, TripTrackingService::class.java).setAction(svcAction))
+                            context.startService(
+                                Intent(context, TripTrackingService::class.java).apply {
+                                    this.action = TripTrackingService.ACTION_BT_DISCONNECT_GRACE
+                                    putExtra(TripTrackingService.EXTRA_DISCONNECT_POLICY, binding.disconnectPolicy)
+                                    putExtra(TripTrackingService.EXTRA_GRACE_SECONDS, binding.graceSeconds)
+                                }
+                            )
                         }
                     }
                 }
