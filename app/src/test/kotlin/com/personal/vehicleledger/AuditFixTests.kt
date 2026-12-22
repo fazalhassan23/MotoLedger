@@ -446,4 +446,21 @@ class AuditFixTests {
         assertEquals(0, undone.occurrence)
         assertEquals("2026-04-01", undone.dueDate)
     }
+
+    @Test
+    fun d2_deletingRecurringScheduleKeepsPastPostedCosts() = runBlocking {
+        val v = veh()
+        val tpl = CostTemplateEntity(
+            id = "tpl_del", vehicleId = v, categoryId = "cat_insurance", title = "Parking Pass",
+            amountDecimal = "1500", currency = "BDT", direction = "EXPENSE",
+            anchorDate = "2026-01-01", intervalDays = 30, nextDate = "2026-01-01",
+            autoPost = 1, status = "ACTIVE", createdMs = 1, updatedMs = 1,
+        )
+        db.costDao().upsertTemplate(tpl)
+        val postedId = repo.postTemplateOccurrence(tpl, LocalDate.of(2026, 1, 1))!!
+        db.costDao().deleteTemplateById("tpl_del")
+        val kept = db.costDao().getById(postedId)
+        assertNotNull("Past posted cost must survive template deletion", kept)
+        assertNull(kept!!.templateId)
+    }
 }

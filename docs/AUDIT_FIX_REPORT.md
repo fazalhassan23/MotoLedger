@@ -41,8 +41,8 @@ Command: `./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app
 | C7 | Fixed | `1be354c` | `app/.../MainViewModel.kt`, `app/.../TripsScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.c7_tripRateEstimateUsesVehicleMilesUnit` | Trip rate estimates use vehicle `DistanceUnit` (`PER_MI` for miles); Trip Detail displays `mph` for mile vehicles |
 | C8 | Fixed | `976bb6c` | `app/.../PreferencesRepository.kt`, `app/.../MainViewModel.kt`, `app/.../LiveTripTrackerScreen.kt`, `app/.../TripsScreens.kt` | Build + lint | OpenStreetMap tiles default OFF (`onlineMapTilesOptIn = false`); offline trail is default and online tiles require explicit consent dialog |
 | C9 | Fixed | `244f8bf` | `app/.../TripTrackingService.kt` | `LiveTripNotificationTest` + build + lint | Serialized `processLocationSample` with `Mutex`, O(1) incremental `TripMath.filterSample` and distance/moving accumulation instead of O(n²) per-point recomputation |
-| D1 | Fixed | _(pending commit)_ | `app/.../MainViewModel.kt`, `app/.../MoreScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d1_undoWorksOnCompletedOneOffReminder` | Added Edit & Delete (with confirm) for reminders; Undo button now shown for COMPLETED one-off reminders too |
-| D2 | Not done | — | — | — | Pending |
+| D1 | Fixed | `4893bfa` | `app/.../MainViewModel.kt`, `app/.../MoreScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d1_undoWorksOnCompletedOneOffReminder` | Added Edit & Delete (with confirm) for reminders; Undo button now shown for COMPLETED one-off reminders too |
+| D2 | Fixed | _(pending commit)_ | `app/.../MainViewModel.kt`, `app/.../MoreScreens.kt`, `app/.../AuditFixTests.kt` | `AuditFixTests.d2_deletingRecurringScheduleKeepsPastPostedCosts` | Added Edit, Pause/Resume, Delete (with confirm), category picker, Expense/Income toggle, and Days/Months interval for recurring costs; deleting schedule keeps past costs |
 | D3 | Not done | — | — | — | Pending |
 | D4 | Not done | — | — | — | Pending |
 | D5 | Not done | — | — | — | Pending |

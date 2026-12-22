@@ -638,6 +638,8 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var undoLinkedCostReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
     var editReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
     var deleteReminder by remember { mutableStateOf<com.personal.vehicleledger.data.db.ReminderEntity?>(null) }
+    var editTemplate by remember { mutableStateOf<com.personal.vehicleledger.data.db.CostTemplateEntity?>(null) }
+    var deleteTemplate by remember { mutableStateOf<com.personal.vehicleledger.data.db.CostTemplateEntity?>(null) }
     val scope = rememberCoroutineScope()
     val today = LocalDate.now()
 
@@ -817,16 +819,32 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             } else {
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(state.templates, key = { it.id }) { t ->
+                        val catName = state.costCategories.firstOrNull { it.id == t.categoryId }?.name ?: "Other"
+                        val intervalLabel = when {
+                            t.intervalMonths != null -> "Every ${t.intervalMonths} mo"
+                            t.intervalDays != null -> "Every ${t.intervalDays} d"
+                            else -> "One-time"
+                        }
                         PremiumCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("${t.title} (${t.status})", fontWeight = FontWeight.Bold)
+                                Text("$catName • ${t.direction} • $intervalLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Expected: ${formatMoney(t.amountDecimal, t.currency, state.prefs.privacyMode)} • Next: ${t.nextDate ?: t.anchorDate}", style = MaterialTheme.typography.bodySmall)
                                 Text("Forecast templates are excluded from actual spending until posted.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Button(
-                                    onClick = { vm.postTemplateNow(t) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                ) { Text("Post Next Occurrence") }
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (t.status == "ACTIVE") {
+                                        Button(
+                                            onClick = { vm.postTemplateNow(t) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                        ) { Text("Post Next") }
+                                    }
+                                    OutlinedButton(onClick = { vm.toggleRecurringTemplateStatus(t) }, shape = RoundedCornerShape(10.dp)) {
+                                        Text(if (t.status == "ACTIVE") "Pause" else "Resume")
+                                    }
+                                    TextButton(onClick = { editTemplate = t }) { Text("Edit") }
+                                    TextButton(onClick = { deleteTemplate = t }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                }
                             }
                         }
                     }
@@ -879,8 +897,11 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
     if (showAddTemplate && active != null) {
         var title by remember { mutableStateOf("") }
+        var categoryId by remember(state.costCategories) { mutableStateOf(state.costCategories.firstOrNull { it.archived == 0 }?.id ?: "cat_other") }
+        var direction by remember { mutableStateOf(Direction.EXPENSE) }
         var amt by remember { mutableStateOf("") }
-        var months by remember { mutableStateOf("1") }
+        var useDays by remember { mutableStateOf(false) }
+        var intervalText by remember { mutableStateOf("1") }
         var anchor by remember { mutableStateOf(today.toString()) }
         var autoPost by remember { mutableStateOf(false) }
         var dialogErr by remember { mutableStateOf<String?>(null) }
@@ -888,12 +909,31 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             onDismissRequest = { showAddTemplate = false },
             title = { Text("New Recurring Cost") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                     dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = direction == Direction.EXPENSE, onClick = { direction = Direction.EXPENSE }, label = { Text("Expense") })
+                        FilterChip(selected = direction == Direction.INCOME, onClick = { direction = Direction.INCOME }, label = { Text("Income") })
+                    }
                     OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.costCategories.filter { it.archived == 0 }.forEach { cat ->
+                            FilterChip(selected = cat.id == categoryId, onClick = { categoryId = cat.id }, label = { Text(cat.name) })
+                        }
+                    }
                     OutlinedTextField(value = amt, onValueChange = { amt = it; dialogErr = null }, label = { Text("Expected Amount (${active.currency})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     OutlinedTextField(value = anchor, onValueChange = { anchor = it; dialogErr = null }, label = { Text("Anchor Date (YYYY-MM-DD)") })
-                    OutlinedTextField(value = months, onValueChange = { months = it; dialogErr = null }, label = { Text("Repeat Months") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = !useDays, onClick = { useDays = false }, label = { Text("Months") })
+                        FilterChip(selected = useDays, onClick = { useDays = true }, label = { Text("Days") })
+                        OutlinedTextField(
+                            value = intervalText,
+                            onValueChange = { intervalText = it; dialogErr = null },
+                            label = { Text(if (useDays) "Every N days" else "Every N months") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = autoPost, onCheckedChange = { autoPost = it })
                         Text("Auto-post on due date (off = draft)")
@@ -902,18 +942,104 @@ fun RemindersScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             },
             confirmButton = {
                 Button(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
                     val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
                     if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@Button }
                     val aDate = runCatching { LocalDate.parse(anchor.trim()) }.getOrNull()
                     if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@Button }
-                    val mVal = if (months.isBlank()) null else months.toDecimalOrNull()?.toInt()
-                    if (months.isNotBlank() && (mVal == null || mVal <= 0)) { dialogErr = "Invalid repeat months."; return@Button }
-                    val cat = state.costCategories.firstOrNull()?.id ?: "cat_other"
-                    vm.saveRecurringTemplate(active.id, cat, title, amtVal, active.currency, Direction.EXPENSE, aDate, mVal, null, autoPost)
+                    val ivVal = intervalText.toDecimalOrNull()?.toInt()
+                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@Button }
+                    vm.saveRecurringTemplate(
+                        active.id, categoryId, title, amtVal, active.currency, direction, aDate,
+                        intervalMonths = if (!useDays) ivVal else null,
+                        intervalDays = if (useDays) ivVal else null,
+                        autoPost = autoPost,
+                    )
                     showAddTemplate = false
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddTemplate = false }) { Text("Cancel") } },
+        )
+    }
+
+    editTemplate?.let { tpl ->
+        var title by remember(tpl) { mutableStateOf(tpl.title) }
+        var categoryId by remember(tpl) { mutableStateOf(tpl.categoryId) }
+        var direction by remember(tpl) { mutableStateOf(runCatching { Direction.valueOf(tpl.direction) }.getOrDefault(Direction.EXPENSE)) }
+        var amt by remember(tpl) { mutableStateOf(tpl.amountDecimal ?: "") }
+        var useDays by remember(tpl) { mutableStateOf(tpl.intervalDays != null && tpl.intervalMonths == null) }
+        var intervalText by remember(tpl) { mutableStateOf((tpl.intervalDays ?: tpl.intervalMonths ?: 1).toString()) }
+        var anchor by remember(tpl) { mutableStateOf(tpl.anchorDate) }
+        var autoPost by remember(tpl) { mutableStateOf(tpl.autoPost == 1) }
+        var dialogErr by remember(tpl) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { editTemplate = null },
+            title = { Text("Edit Recurring Cost") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = direction == Direction.EXPENSE, onClick = { direction = Direction.EXPENSE }, label = { Text("Expense") })
+                        FilterChip(selected = direction == Direction.INCOME, onClick = { direction = Direction.INCOME }, label = { Text("Income") })
+                    }
+                    OutlinedTextField(value = title, onValueChange = { title = it; dialogErr = null }, label = { Text("Title") })
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.costCategories.filter { it.archived == 0 }.forEach { cat ->
+                            FilterChip(selected = cat.id == categoryId, onClick = { categoryId = cat.id }, label = { Text(cat.name) })
+                        }
+                    }
+                    OutlinedTextField(value = amt, onValueChange = { amt = it; dialogErr = null }, label = { Text("Expected Amount (${tpl.currency})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    OutlinedTextField(value = anchor, onValueChange = { anchor = it; dialogErr = null }, label = { Text("Anchor Date (YYYY-MM-DD)") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = !useDays, onClick = { useDays = false }, label = { Text("Months") })
+                        FilterChip(selected = useDays, onClick = { useDays = true }, label = { Text("Days") })
+                        OutlinedTextField(
+                            value = intervalText,
+                            onValueChange = { intervalText = it; dialogErr = null },
+                            label = { Text(if (useDays) "Every N days" else "Every N months") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = autoPost, onCheckedChange = { autoPost = it })
+                        Text("Auto-post on due date (off = draft)")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (title.isBlank()) { dialogErr = "Title is required."; return@Button }
+                    val amtVal = if (amt.isBlank()) null else amt.toDecimalOrNull()
+                    if (amt.isNotBlank() && (amtVal == null || amtVal.signum() < 0)) { dialogErr = "Invalid amount."; return@Button }
+                    val aDate = runCatching { LocalDate.parse(anchor.trim()) }.getOrNull()
+                    if (aDate == null) { dialogErr = "Invalid anchor date (use YYYY-MM-DD)."; return@Button }
+                    val ivVal = intervalText.toDecimalOrNull()?.toInt()
+                    if (ivVal == null || ivVal <= 0) { dialogErr = "Enter a positive repeat interval."; return@Button }
+                    vm.updateRecurringTemplate(
+                        tpl, categoryId, title, amtVal, direction, aDate,
+                        intervalMonths = if (!useDays) ivVal else null,
+                        intervalDays = if (useDays) ivVal else null,
+                        autoPost = autoPost,
+                    )
+                    editTemplate = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editTemplate = null }) { Text("Cancel") } },
+        )
+    }
+
+    deleteTemplate?.let { tpl ->
+        ConfirmDialog(
+            title = "Delete Recurring Schedule?",
+            body = "Delete '${tpl.title}'? Past posted cost entries will be kept.",
+            confirmText = "Delete",
+            destructive = true,
+            onConfirm = {
+                vm.deleteRecurringTemplate(tpl.id)
+                deleteTemplate = null
+            },
+            onDismiss = { deleteTemplate = null },
         )
     }
 

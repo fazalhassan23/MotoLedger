@@ -443,6 +443,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notify("Reminder deleted")
     }
 
+    fun updateRecurringTemplate(
+        existing: CostTemplateEntity,
+        categoryId: String,
+        title: String,
+        amount: BigDecimal?,
+        direction: Direction,
+        anchorDate: LocalDate,
+        intervalMonths: Int?,
+        intervalDays: Int?,
+        autoPost: Boolean,
+    ) = viewModelScope.launch {
+        if (title.isBlank()) return@launch
+        val nextDateStr = if (existing.anchorDate != anchorDate.toString() ||
+            existing.intervalMonths != intervalMonths ||
+            existing.intervalDays != intervalDays
+        ) anchorDate.toString() else existing.nextDate ?: anchorDate.toString()
+        db.costDao().upsertTemplate(
+            existing.copy(
+                categoryId = categoryId,
+                title = title.trim(),
+                amountDecimal = amount?.plain(),
+                direction = direction.name,
+                anchorDate = anchorDate.toString(),
+                intervalMonths = intervalMonths,
+                intervalDays = intervalDays,
+                nextDate = nextDateStr,
+                autoPost = if (autoPost) 1 else 0,
+                updatedMs = System.currentTimeMillis(),
+            )
+        )
+        notify("Recurring cost updated")
+    }
+
+    fun toggleRecurringTemplateStatus(existing: CostTemplateEntity) = viewModelScope.launch {
+        val nextStatus = if (existing.status == "ACTIVE") "PAUSED" else "ACTIVE"
+        db.costDao().upsertTemplate(existing.copy(status = nextStatus, updatedMs = System.currentTimeMillis()))
+        notify(if (nextStatus == "PAUSED") "Recurring cost paused" else "Recurring cost resumed")
+    }
+
+    fun deleteRecurringTemplate(templateId: String) = viewModelScope.launch {
+        db.costDao().deleteTemplateById(templateId)
+        notify("Recurring schedule deleted (past costs kept)")
+    }
+
     fun completeReminder(
         id: String,
         createCostDraft: Boolean,
