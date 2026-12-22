@@ -422,9 +422,21 @@ fun LogsScreen(
     }
 }
 
-internal fun fuelUnitPricePrefill(existing: FuelEntryEntity?, fuels: List<FuelEntryEntity>, tankId: String): String =
-    if (existing != null) existing.unitPriceDecimal.orEmpty()
-    else fuels.firstOrNull { it.tankId == tankId && it.unitPriceDecimal != null }?.unitPriceDecimal.orEmpty()
+internal fun fuelUnitPricePrefill(
+    existing: FuelEntryEntity?,
+    fuels: List<FuelEntryEntity>,
+    tankId: String,
+    displayUnit: QuantityUnit = QuantityUnit.L,
+): String {
+    val rawCanonical = if (existing != null) existing.unitPriceDecimal
+    else fuels.firstOrNull { it.tankId == tankId && it.unitPriceDecimal != null }?.unitPriceDecimal
+    val dec = rawCanonical?.toDecimalOrNull() ?: return rawCanonical.orEmpty()
+    return if (displayUnit.toCanonical.compareTo(BigDecimal.ONE) == 0) {
+        dec.plain()
+    } else {
+        displayUnit.priceFromCanonical(dec).setScale(4, java.math.RoundingMode.HALF_EVEN).plain()
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -441,16 +453,23 @@ fun FuelFormScreen(
 
     var selectedTankId by remember(existing, state.tanks) { mutableStateOf(existing?.tankId ?: state.tanks.firstOrNull()?.id.orEmpty()) }
     val selectedTankObj = remember(selectedTankId, state.tanks) { state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull() }
+    val qtyUnit = selectedTankObj?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
     val initOdo = remember(existingOdo) { existingOdo?.rawDecimal ?: "" }
     val initQty = remember(existing) { existing?.originalQuantity ?: "" }
-    val initUnitPrice = remember(existing, selectedTankId, state.fuels) {
-        fuelUnitPricePrefill(existing, state.fuels, selectedTankId)
+    val initUnitPrice = remember(existing, selectedTankId, state.fuels, qtyUnit) {
+        fuelUnitPricePrefill(existing, state.fuels, selectedTankId, qtyUnit)
     }
     val initPaid = remember(existing) { existing?.paidDecimal ?: "" }
     val initDiscount = remember(existing) { existing?.discountInputDecimal ?: "" }
     val initFillKind = remember(existing) { existing?.let { runCatching { FillKind.valueOf(it.fillKind) }.getOrNull() } ?: FillKind.FULL }
     val initMissed = remember(existing) { existing?.missedPrevious == 1 }
     val initExcl = remember(existing) { existing?.let { if (it.excludedDistanceM > 0) (it.excludedDistanceM / 1000.0).toString() else "" } ?: "" }
+    val initBefore = remember(existing, qtyUnit) {
+        existing?.beforeLevelDecimal?.toDecimalOrNull()?.let { qtyUnit.fromCanonical(it).setScale(4, java.math.RoundingMode.HALF_EVEN).plain() } ?: ""
+    }
+    val initAfter = remember(existing, qtyUnit) {
+        existing?.afterLevelDecimal?.toDecimalOrNull()?.let { qtyUnit.fromCanonical(it).setScale(4, java.math.RoundingMode.HALF_EVEN).plain() } ?: ""
+    }
     val initStation = remember(existing) { existing?.stationLabel ?: "" }
     val initCity = remember(existing) { existing?.city ?: "" }
     val initNotes = remember(existing) { existing?.notes ?: "" }
@@ -481,13 +500,14 @@ fun FuelFormScreen(
     var odoText by remember(initOdo) { mutableStateOf(initOdo) }
     var qtyText by remember(initQty) { mutableStateOf(initQty) }
     var unitPriceText by remember(initUnitPrice) { mutableStateOf(initUnitPrice) }
+    var unitPriceEditedByUser by remember(existing, selectedTankId) { mutableStateOf(existing != null) }
     var paidText by remember(initPaid) { mutableStateOf(initPaid) }
     var discountText by remember(initDiscount) { mutableStateOf(initDiscount) }
     var fillKind by remember(initFillKind) { mutableStateOf(initFillKind) }
     var missedPrevious by remember(initMissed) { mutableStateOf(initMissed) }
     var excludedKmText by remember(initExcl) { mutableStateOf(initExcl) }
-    var beforePctText by remember { mutableStateOf("") }
-    var afterPctText by remember { mutableStateOf("") }
+    var beforePctText by remember(initBefore) { mutableStateOf(initBefore) }
+    var afterPctText by remember(initAfter) { mutableStateOf(initAfter) }
     var stationText by remember(initStation) { mutableStateOf(initStation) }
     var cityText by remember(initCity) { mutableStateOf(initCity) }
     var notesText by remember(initNotes) { mutableStateOf(initNotes) }
@@ -518,15 +538,21 @@ fun FuelFormScreen(
         }
     }
 
-    val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
-    val qtyUnit = tank?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
+    val tank = selectedTankObj
     val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
 
-    val priceResolution = remember(qtyText, unitPriceText, paidText, discountText) {
+    val priceResolution = remember(qtyText, unitPriceText, paidText, discountText, unitPriceEditedByUser) {
+        val qtyDec = qtyText.toDecimalOrNull()
+        val paidDec = paidText.toDecimalOrNull()
+        val effectiveUnitPrice = if (!unitPriceEditedByUser && qtyDec != null && paidDec != null) {
+            null
+        } else {
+            unitPriceText.toDecimalOrNull()
+        }
         PriceMath.resolve(
-            quantity = qtyText.toDecimalOrNull(),
-            unitPrice = unitPriceText.toDecimalOrNull(),
-            paid = paidText.toDecimalOrNull(),
+            quantity = qtyDec,
+            unitPrice = effectiveUnitPrice,
+            paid = paidDec,
             currency = active.currency,
             discount = discountText.toDecimalOrNull(),
         )
@@ -656,8 +682,8 @@ fun FuelFormScreen(
                 )
                 OutlinedTextField(
                     value = unitPriceText,
-                    onValueChange = { unitPriceText = it },
-                    label = { Text("Unit Price (${active.currency})") },
+                    onValueChange = { unitPriceText = it; unitPriceEditedByUser = true },
+                    label = { Text("Unit Price (${active.currency}/${qtyUnit.label})") },
                     placeholder = priceResolution.unitPrice?.let { { Text(it.plain()) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,

@@ -250,16 +250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             notify("Incompatible unit dimension for this tank")
             return@launch
         }
-        db.vehicleDao().upsertTank(
-            existing.copy(
-                name = name.trim(),
-                displayUnit = displayUnit.name,
-                economyUnit = economyUnit.name,
-                capacityDecimal = capacity?.plain(),
-                reserveDecimal = reserve?.plain(),
-            )
-        )
-        repo.rebuildConsumptionSegments(existing.vehicleId)
+        repo.updateTank(existing, name, displayUnit, economyUnit, capacity, reserve)
         refreshWidgets()
         notify("Tank updated")
     }

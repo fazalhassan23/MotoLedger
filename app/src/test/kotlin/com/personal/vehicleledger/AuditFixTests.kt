@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.data.*
 import com.personal.vehicleledger.data.db.*
 import com.pvl.domain.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -282,5 +283,42 @@ class AuditFixTests {
             )
         )
         assertTrue(negDiscount is DomainResult.Err)
+    }
+
+    @Test
+    fun a10_gallonPriceRoundTripAndTankCapacityCorrectionKeepsIntervalsValid() = runBlocking {
+        val v = veh()
+        val tank = db.vehicleDao().getTanks(v).first()
+        repo.updateTank(tank, "Main Tank", QuantityUnit.US_GAL, EconomyUnit.MPG_US, BigDecimal("15"), null)
+        val galTank = db.vehicleDao().getTanks(v).first()
+
+        // Save 10 US gal at $4.00/gal -> stored per canonical litre
+        val id1 = (repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = galTank.id, localDateTime = LocalDateTime.of(2026, 3, 1, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1000"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("10"), quantityUnit = QuantityUnit.US_GAL, unitPrice = BigDecimal("4.00"),
+                paid = BigDecimal("40.00"), currency = "USD", fillKind = FillKind.FULL,
+            )
+        ) as DomainResult.Ok).value
+        val saved1 = db.fuelDao().getById(id1)!!
+        val prefilled = com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(saved1, listOf(saved1), galTank.id, QuantityUnit.US_GAL)
+        assertEquals(0, BigDecimal(prefilled).compareTo(BigDecimal("4")))
+
+        // Correct tank capacity from 15 to 16 -> subsequent fill must NOT be invalidated by CAPACITY_CHANGED
+        repo.updateTank(galTank, "Main Tank", QuantityUnit.US_GAL, EconomyUnit.MPG_US, BigDecimal("16"), null)
+        val id2 = (repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = v, tankId = galTank.id, localDateTime = LocalDateTime.of(2026, 3, 5, 9, 0), zone = "Asia/Dhaka",
+                odoRaw = BigDecimal("1200"), odoUnit = DistanceUnit.KM, fuelType = FuelFamily.PETROL,
+                quantity = BigDecimal("5"), quantityUnit = QuantityUnit.US_GAL, unitPrice = BigDecimal("4.00"),
+                paid = BigDecimal("20.00"), currency = "USD", fillKind = FillKind.FULL,
+            )
+        ) as DomainResult.Ok).value
+        assertNotNull(id2)
+        val segs = db.fuelDao().observeSegments(v).first()
+        assertEquals(1, segs.size)
+        assertEquals("MEASURED", segs.first().quality)
+        assertNull(segs.first().reason)
     }
 }

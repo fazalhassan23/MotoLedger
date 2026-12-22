@@ -481,6 +481,36 @@ class LedgerRepository(
         orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
     }
 
+    suspend fun updateTank(
+        existing: TankEntity,
+        name: String,
+        displayUnit: QuantityUnit,
+        economyUnit: EconomyUnit,
+        capacity: BigDecimal?,
+        reserve: BigDecimal?,
+    ) {
+        db.withTransaction {
+            val newCap = capacity?.plain()
+            val updated = existing.copy(
+                name = name.trim(),
+                displayUnit = displayUnit.name,
+                economyUnit = economyUnit.name,
+                capacityDecimal = newCap,
+                reserveDecimal = reserve?.plain(),
+            )
+            vehicleDao.upsertTank(updated)
+            if (newCap != existing.capacityDecimal) {
+                val fills = fuelDao.getByTankAsc(existing.vehicleId, existing.id)
+                for (f in fills) {
+                    if (f.capacityAtEventDecimal == existing.capacityDecimal || f.capacityAtEventDecimal == null) {
+                        fuelDao.upsert(f.copy(capacityAtEventDecimal = newCap))
+                    }
+                }
+            }
+            rebuildConsumptionSegmentsInTx(existing.vehicleId, updated)
+        }
+    }
+
     suspend fun rebuildConsumptionSegments(vehicleId: String) {
         db.withTransaction {
             for (tank in vehicleDao.getTanks(vehicleId)) {
