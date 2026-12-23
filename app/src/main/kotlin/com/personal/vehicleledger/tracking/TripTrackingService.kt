@@ -36,7 +36,9 @@ import com.pvl.domain.FilterConfig
 import com.pvl.domain.Geo
 import com.pvl.domain.GeoPoint
 import com.pvl.domain.GpsSample
+import com.pvl.domain.SampleDecision
 import com.pvl.domain.TripMath
+import com.pvl.domain.WrongStartDetector
 import com.pvl.domain.WorkRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,6 +62,7 @@ class TripTrackingService : LifecycleService() {
     private var platformManager: LocationManager? = null
     private var platformListener: LocationListener? = null
     private val acceptedSamples = mutableListOf<GpsSample>()
+    private val wrongStart = WrongStartDetector()
     private var seqCounter = 0
     private var sessionContext: LiveTripSessionContext? = null
     private var runtimeState = TrackingSessionRuntimeState()
@@ -490,35 +493,12 @@ class TripTrackingService : LifecycleService() {
         )
         val filterCfg = FilterConfig()
         val prevSample = acceptedSamples.lastOrNull()
-        val d = TripMath.filterSample(prevSample, sample, filterCfg)
-        var instantSpeedMps: Double? = sample.speedMps?.toDouble()
-
-        if (d.accepted) {
-            if (prevSample != null && prevSample.segment == sample.segment) {
-                val dt = sample.elapsedMs - prevSample.elapsedMs
-                if (dt in 1L..filterCfg.gapMs) {
-                    val segDist = Geo.haversine(GeoPoint(prevSample.lat, prevSample.lon), GeoPoint(sample.lat, sample.lon))
-                    incrementalDistanceM += segDist
-                    val v = segDist / (dt / 1000.0)
-                    if (instantSpeedMps == null) instantSpeedMps = v
-                    if (v >= filterCfg.movingSpeedMps) {
-                        incrementalMovingMs += dt
-                    }
-                }
-            }
-            val anchor = stopAnchor
-            if (anchor == null ||
-                sample.segment != anchor.segment ||
-                Geo.haversine(GeoPoint(anchor.lat, anchor.lon), GeoPoint(sample.lat, sample.lon)) > filterCfg.stopRadiusM
-            ) {
-                stopAnchor = sample
-                stopCountedForAnchor = false
-            } else if (!stopCountedForAnchor && (sample.elapsedMs - anchor.elapsedMs) >= filterCfg.stopMinMs) {
-                incrementalStopsCount++
-                stopCountedForAnchor = true
-            }
-            acceptedSamples += sample
+        var d = TripMath.filterSample(prevSample, sample, filterCfg)
+        wrongStart.onDecision(acceptedSamples, d)?.let { trueStart ->
+            replaceWrongStart(s.tripId, trueStart.dropLast(1), filterCfg)
+            d = SampleDecision(sample, accepted = true, reason = null)
         }
+        val instantSpeedMps = if (d.accepted) accept(sample, filterCfg) else null
         val seq = seqCounter++
         db.tripDao().insertPoints(
             listOf(
@@ -561,6 +541,47 @@ class TripTrackingService : LifecycleService() {
             )
         )
         notifyLive(sessionStartedMs = s.startedMs, paused = false, force = acceptedSamples.size <= 1)
+    }
+
+    /** Adds [sample] to the running totals and returns the speed there, if known. */
+    private fun accept(sample: GpsSample, cfg: FilterConfig): Double? {
+        var speedMps = sample.speedMps?.toDouble()
+        val previous = acceptedSamples.lastOrNull()
+        if (previous != null && previous.segment == sample.segment) {
+            val dt = sample.elapsedMs - previous.elapsedMs
+            if (dt in 1L..cfg.gapMs) {
+                val distance = Geo.haversine(GeoPoint(previous.lat, previous.lon), GeoPoint(sample.lat, sample.lon))
+                incrementalDistanceM += distance
+                val v = distance / (dt / 1000.0)
+                if (speedMps == null) speedMps = v
+                if (v >= cfg.movingSpeedMps) incrementalMovingMs += dt
+            }
+        }
+        val anchor = stopAnchor
+        if (anchor == null ||
+            sample.segment != anchor.segment ||
+            Geo.haversine(GeoPoint(anchor.lat, anchor.lon), GeoPoint(sample.lat, sample.lon)) > cfg.stopRadiusM
+        ) {
+            stopAnchor = sample
+            stopCountedForAnchor = false
+        } else if (!stopCountedForAnchor && (sample.elapsedMs - anchor.elapsedMs) >= cfg.stopMinMs) {
+            incrementalStopsCount++
+            stopCountedForAnchor = true
+        }
+        acceptedSamples += sample
+        return speedMps
+    }
+
+    /** Drops the segment's only accepted sample, which was wrong, and takes [trueStart] instead. */
+    private suspend fun replaceWrongStart(tripId: String, trueStart: List<GpsSample>, cfg: FilterConfig) {
+        val wrong = acceptedSamples.removeAt(acceptedSamples.lastIndex)
+        if (acceptedSamples.isEmpty()) runtimeState = runtimeState.copy(maxSpeedMps = null)
+        trueStart.forEach { accept(it, cfg) }
+        app.container.db.withTransaction {
+            val dao = app.container.db.tripDao()
+            dao.reviewPoint(tripId, wrong.segment, wrong.elapsedMs * 1_000_000L, accepted = 0, reason = "WRONG_START")
+            trueStart.forEach { dao.reviewPoint(tripId, it.segment, it.elapsedMs * 1_000_000L, accepted = 1, reason = null) }
+        }
     }
 
     private fun hasLocationPermission(): Boolean =

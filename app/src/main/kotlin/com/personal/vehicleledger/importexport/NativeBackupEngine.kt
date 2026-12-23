@@ -67,11 +67,19 @@ class NativeBackupEngine(
             val bytes = baos.toByteArray()
             context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 ?: return DomainResult.Err(DomainError.PermissionDenied)
+            if (!savedCompletely(uri, bytes)) {
+                return DomainResult.Err(DomainError.Validation("backup", "INCOMPLETE", "The backup file was not saved completely. Try again, or choose another place."))
+            }
             res
         } catch (t: Throwable) {
             DomainResult.Err(DomainError.Internal("Export failed: ${t.message ?: "io error"}"))
         }
     }
+
+    /** Some storage apps accept a file and store nothing, so it is read back. */
+    private fun savedCompletely(uri: Uri, expected: ByteArray): Boolean = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes().contentEquals(expected) }
+    }.getOrNull() ?: false
 
     suspend fun exportToStream(output: OutputStream, password: String? = null): DomainResult<BackupExportResult> {
         val now = clockMillis()
@@ -181,6 +189,9 @@ class NativeBackupEngine(
     fun inspect(input: InputStream) = NativeArchiveCodec.inspect(input)
 
     fun inspectBytes(raw: ByteArray, password: String? = null): DomainResult<NativeManifest> {
+        if (raw.isEmpty()) {
+            return DomainResult.Err(DomainError.Validation("backup", "EMPTY", "This backup file is empty, so there is nothing to restore. Make a new backup in the app it came from. If that app has app lock on, turn it off first."))
+        }
         return when (val readRes = NativeArchiveCodec.read(ByteArrayInputStream(raw), password?.ifEmpty { null })) {
             is DomainResult.Ok -> DomainResult.Ok(readRes.value.manifest)
             is DomainResult.Err -> readRes

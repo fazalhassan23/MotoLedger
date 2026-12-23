@@ -98,6 +98,16 @@ class RetestRound2Test {
         assertEquals(1, TripMath.stats(pts).stops.size)
         assertEquals(1, LiveTripNotification.parseRuntimeState(sess.stateJson)!!.stopsCount)
     }
+    @Test fun wrongFirstFixDoesNotHoldBackTheTrip() = runBlocking {
+        val s = svc(veh())
+        s.processLocationSample(loc(37.4, 0)) // a cached fix from far away
+        repeat(6) { s.processLocationSample(loc(23.8 + it * 0.0005, 2_000L + it * 5_000)) } // about 55 m apart
+        val sess = c.db.tripDao().getActiveSession()!!
+        assertEquals(278.0, LiveTripNotification.parseRuntimeState(sess.stateJson)!!.distanceM.toDouble(), 2.0)
+        val points = c.db.tripDao().getPoints(sess.tripId!!)
+        assertEquals("WRONG_START", points.first().rejectionReason)
+        assertEquals(listOf(0, 1, 1, 1, 1, 1, 1), points.map { it.accepted })
+    }
     @Test fun stopDuringPointStaysStopped() = runBlocking {
         var ghosts = 0
         val v = veh()

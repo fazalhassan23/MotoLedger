@@ -346,6 +346,9 @@ interface TripDao {
     @Upsert
     suspend fun insertPoints(points: List<TripPointEntity>)
 
+    @Query("UPDATE trip_point SET accepted = :accepted, rejection_reason = :reason WHERE trip_id = :tripId AND segment_no = :segmentNo AND elapsed_nanos = :elapsedNanos")
+    suspend fun reviewPoint(tripId: String, segmentNo: Int, elapsedNanos: Long, accepted: Int, reason: String?)
+
     @Query("DELETE FROM trip_point WHERE trip_id = :tripId")
     suspend fun deletePoints(tripId: String)
 

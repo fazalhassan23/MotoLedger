@@ -75,6 +75,8 @@ fun CameraScannerDialog(
     var flashOn by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var capturing by remember { mutableStateOf(false) }
+    // Taking a picture before the camera has started throws.
+    var cameraReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!hasCameraPerm) permLauncher.launch(Manifest.permission.CAMERA)
@@ -109,6 +111,12 @@ fun CameraScannerDialog(
                             }
                             controller = cam
                             previewView.controller = cam
+                            val starting = cam.initializationFuture
+                            starting.addListener({
+                                runCatching { starting.get() }
+                                    .onSuccess { cameraReady = true }
+                                    .onFailure { cameraError = "The camera couldn't start. Pick a photo instead." }
+                            }, mainExecutor)
                         }.onFailure { err ->
                             cameraError = err.message ?: "Camera unavailable"
                         }
@@ -176,7 +184,7 @@ fun CameraScannerDialog(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                     Text(mode.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(mode.guideHint, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    Text(if (hasCameraPerm && !cameraReady && cameraError == null) "Starting the camera…" else mode.guideHint, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
                 }
                 IconButton(
                     onClick = {
@@ -222,23 +230,28 @@ fun CameraScannerDialog(
                         stagingDir.mkdirs()
                         val outFile = File(stagingDir, "scan_${System.currentTimeMillis()}.jpg")
                         val opts = ImageCapture.OutputFileOptions.Builder(outFile).build()
-                        cam.takePicture(
-                            opts,
-                            mainExecutor,
-                            object : ImageCapture.OnImageSavedCallback {
-                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                    capturing = false
-                                    onCaptured(Uri.fromFile(outFile))
-                                }
+                        runCatching {
+                            cam.takePicture(
+                                opts,
+                                mainExecutor,
+                                object : ImageCapture.OnImageSavedCallback {
+                                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                        capturing = false
+                                        onCaptured(Uri.fromFile(outFile))
+                                    }
 
-                                override fun onError(exception: ImageCaptureException) {
-                                    capturing = false
-                                    cameraError = exception.message ?: "Capture failed"
-                                }
-                            },
-                        )
+                                    override fun onError(exception: ImageCaptureException) {
+                                        capturing = false
+                                        cameraError = exception.message ?: "Capture failed"
+                                    }
+                                },
+                            )
+                        }.onFailure {
+                            capturing = false
+                            cameraError = "The camera couldn't take the picture. Pick a photo instead."
+                        }
                     },
-                    enabled = hasCameraPerm && controller != null && !capturing && cameraError == null,
+                    enabled = hasCameraPerm && cameraReady && !capturing && cameraError == null,
                     modifier = Modifier.size(68.dp),
                     shape = CircleShape,
                 ) {

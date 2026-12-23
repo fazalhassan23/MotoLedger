@@ -1,5 +1,15 @@
 # Test & Verification Report
 
+## Fixes from the 2.0.0 emulator test (2026-12-23)
+
+Testing the signed 2.0.0 build on an emulator found empty backups with app lock on, a camera crash, a covered Save button and lost distance after a wrong first GPS point. After the fixes, in a Linux cloud container (JDK 17, SDK 36):
+
+- `:core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin`: `BUILD SUCCESSFUL in 8m 49s`. Domain `82` and app `136` tests, `0` failures; lint `0` errors, `48` warnings.
+- `AppLockPickerTest` runs the real screens with app lock on: a backup, one with a password after the picker stayed open past the limit, restoring an empty and a good file, rotation and leaving mid-entry. With the old lock behaviour put back, it fails.
+- `RetestRound2Test.wrongFirstFixDoesNotHoldBackTheTrip` feeds the recording service a far-away first point. New unit tests: `AppLockTest`, `ManualTripInputTest`, `WrongStartDetectorTest`.
+- The six flows of `EndToEndInstrumentationTest` passed in a temporary Robolectric copy. The test itself was updated for the new trip form but not run on a device.
+- Not checked on a phone or a working emulator: the camera fix, the keyboard in the new trip form, and app lock with the phone's own file picker and unlock prompt.
+
 ## New launcher icon (2026-12-23)
 
 Replaced the adaptive icon background and foreground and added a monochrome layer. Ran `:core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (JDK 17, SDK 34): `BUILD SUCCESSFUL in 1m 53s`, domain `62` tests and app `71` tests with `0` failures, lint `0` errors and `22` warnings, none about icons. All three layers were rendered from the app's resources with Robolectric native graphics and checked by eye. After merging the design, import and release work below, the same tasks (SDK 36): `BUILD SUCCESSFUL in 6m 28s`, domain `78` and app `124` tests with `0` failures, lint `0` errors and `48` warnings, none about icons. Not checked on a phone or emulator; no release build was made with the new icon.

@@ -100,7 +100,7 @@ private fun CostForm(
     var saving by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<OdometerQuestion?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
-    var showCamera by remember { mutableStateOf(false) }
+    var showCamera by rememberSaveable { mutableStateOf(false) }
     var showNewCategory by rememberSaveable { mutableStateOf(false) }
 
     val distanceUnit = vehicle.distanceUnitOrKm()

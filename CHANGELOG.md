@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Fixed (app lock)**: Backup, restore, import and photo pickers work with app lock on. Before, a backup could save as an empty file with no error, and restore did nothing. A picker the app opened may take up to two minutes before the app locks. Turning the phone keeps the app unlocked and what was typed, and unlocking returns to the same screen.
+- **Fixed (backup)**: A backup is read back after saving. A failed one is reported and its file removed. Restoring an empty file explains what is wrong.
+- **Fixed (camera)**: Capture stays off until the camera has started, which could crash the app before.
+- **Fixed (trips)**: A wrong first GPS point no longer stops distance from counting for two minutes. Adding a trip by hand is now a full-screen form that keeps Save above the keyboard and says which field to fix.
 - **New app logo**: Launcher icon is now a fuel pump with a fuel drop in its window and an M below, in the app's forest green and orange, with a single-colour layer for Android 13+ themed icons.
 - **Changed (release)**: 2.0.0 is a new install. The v1.1.0 signing key is lost, so the `applicationId` is now `io.github.fazalhassan23.motoledger` and 2.0 installs beside 1.x. Records move over with a backup file; tests restore backups written by v1.1.0 code.
 - **Changed (release)**: Targets Android 16 (API 36), which Google Play requires for new apps. Build tools moved to AGP 8.9.3 and Gradle 8.11.1.

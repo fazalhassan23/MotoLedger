@@ -70,6 +70,38 @@ data class TripStats(
 
 data class Stop(val startEpochMs: Long, val endEpochMs: Long, val lat: Double, val lon: Double)
 
+/**
+ * Notices that a segment began at a wrong place, such as an old cached fix. Every true fix after it
+ * looks like an impossible jump, so without this the trip would record nothing until [FilterConfig.gapMs].
+ */
+class WrongStartDetector(private val cfg: FilterConfig = FilterConfig()) {
+    private val jumps = mutableListOf<GpsSample>()
+
+    /**
+     * Takes each [decision] in order, with the samples [accepted] before it. Once [CONFIRMING_FIXES] rejected
+     * fixes agree with each other against a segment's only accepted sample, returns them: they are the true
+     * start, and that sample should be dropped.
+     */
+    fun onDecision(accepted: List<GpsSample>, decision: SampleDecision): List<GpsSample>? {
+        if (decision.accepted) jumps.clear()
+        if (decision.reason != "IMPOSSIBLE_JUMP") return null
+        val sample = decision.sample
+        when (jumps.lastOrNull()?.let { TripMath.filterSample(it, sample, cfg).reason }) {
+            null -> jumps += sample
+            "IMPOSSIBLE_JUMP" -> { jumps.clear(); jumps += sample }
+            else -> return null
+        }
+        val start = accepted.lastOrNull() ?: return null
+        val onlySampleInSegment = accepted.getOrNull(accepted.size - 2)?.segment != start.segment
+        if (!onlySampleInSegment || jumps.size < CONFIRMING_FIXES) return null
+        return jumps.toList().also { jumps.clear() }
+    }
+
+    companion object {
+        const val CONFIRMING_FIXES = 3
+    }
+}
+
 /** ALG-05 trip filtering and statistics. */
 object TripMath {
     /** Accepts/rejects a single sample relative to the last accepted sample. */

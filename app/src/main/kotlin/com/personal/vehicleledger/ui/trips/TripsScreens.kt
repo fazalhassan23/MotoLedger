@@ -96,12 +96,12 @@ fun TripsScreen(
     vm: MainViewModel,
     state: MainUiState,
     onOpenTrip: (String) -> Unit,
+    onAddManualTrip: () -> Unit = {},
     onOpenLiveTracker: () -> Unit = {},
     onAddVehicle: () -> Unit = {},
 ) {
     val active = state.activeVehicle
     val context = LocalContext.current
-    var showManualDialog by remember { mutableStateOf(false) }
     var showAutomationDialog by remember { mutableStateOf(false) }
 
     fun isLocationServicesEnabled(): Boolean {
@@ -200,7 +200,7 @@ fun TripsScreen(
                             Text(stringResource(R.string.trips_start_gps))
                         }
                         SecondaryButton(
-                            onClick = { showManualDialog = true },
+                            onClick = onAddManualTrip,
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.EditRoad, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -338,20 +338,6 @@ fun TripsScreen(
                 }
             }
         }
-    }
-
-    if (showManualDialog) {
-        ManualTripDialog(
-            distUnit = distUnit,
-            currency = active.currency,
-            categories = state.tripCategories,
-            initialDateTime = LocalDateTime.now(ZoneId.of(active.timezone)),
-            onSave = { startDt, distM, durMs, startL, endL, catId, rate, notes ->
-                vm.saveManualTrip(active.id, startDt, distM, durMs, startL, endL, catId, rate, notes)
-                showManualDialog = false
-            },
-            onDismiss = { showManualDialog = false },
-        )
     }
 
     if (showAutomationDialog) {
@@ -519,56 +505,6 @@ private fun TripAutomationDialog(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-}
-
-@Composable
-private fun ManualTripDialog(
-    distUnit: DistanceUnit,
-    currency: String,
-    categories: List<com.personal.vehicleledger.data.db.TripCategoryEntity>,
-    initialDateTime: LocalDateTime,
-    onSave: (LocalDateTime, Long, Long?, String?, String?, String?, java.math.BigDecimal?, String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var startDateTime by remember(initialDateTime) { mutableStateOf(initialDateTime) }
-    var distText by remember { mutableStateOf("") }
-    var minsText by remember { mutableStateOf("") }
-    var startLabel by remember { mutableStateOf("") }
-    var endLabel by remember { mutableStateOf("") }
-    var rateText by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var catId by remember { mutableStateOf(categories.firstOrNull()?.id) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add Manual Trip") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                DateTimeSelectorRow(dateTime = startDateTime, onDateTimeChange = { startDateTime = it })
-                OutlinedTextField(value = distText, onValueChange = { distText = it }, label = { Text("Distance (${distUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(value = minsText, onValueChange = { minsText = it }, label = { Text("Duration (minutes, optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(value = startLabel, onValueChange = { startLabel = it }, label = { Text("Origin label") })
-                OutlinedTextField(value = endLabel, onValueChange = { endLabel = it }, label = { Text("Destination label") })
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    categories.forEach { c ->
-                        FilterChip(selected = catId == c.id, onClick = { catId = c.id }, label = { Text(c.name) })
-                    }
-                }
-                OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("Cost rate ($currency/${distUnit.label}, optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") })
-            }
-        },
-        confirmButton = {
-            PrimaryButton(onClick = {
-                val d = distText.toDecimalOrNull() ?: return@PrimaryButton
-                if (d.signum() <= 0) return@PrimaryButton
-                val m = distUnit.toMetres(d)
-                val dur = minsText.toLongOrNull()?.let { it * 60_000L }
-                onSave(startDateTime, m, dur, startLabel, endLabel, catId, rateText.toDecimalOrNull(), notes)
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

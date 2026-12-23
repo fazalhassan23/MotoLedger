@@ -41,6 +41,7 @@ import com.personal.vehicleledger.tracking.WorkScheduler
 import com.personal.vehicleledger.ui.components.PrimaryButton
 import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.MainUiState
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.PremiumCard
@@ -54,7 +55,6 @@ import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.pvl.domain.DomainResult
 import com.pvl.domain.describe
 import kotlinx.coroutines.launch
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
@@ -80,42 +80,16 @@ fun BackupImportScreen(vm: MainViewModel, state: MainUiState, startOnBackup: Boo
 private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
-    var statusMsg by remember { mutableStateOf<String?>(null) }
+    val backup = viewModel<BackupViewModel>()
+    var passwordExpected by rememberSaveable { mutableStateOf(false) }
     var showCloud by rememberSaveable { mutableStateOf(state.prefs.cloudProvider != "NONE") }
-    var pendingRestore by remember { mutableStateOf<Triple<String, ByteArray, com.pvl.domain.backup.NativeManifest>?>(null) }
     var showRecoveryConfirm by remember { mutableStateOf(false) }
-    var hasRecoveryCopy by remember { mutableStateOf(vm.container.backupEngine.hasRecoveryCopy()) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) {
-            scope.launch {
-                when (val res = vm.container.backupEngine.exportToUri(uri, password.ifEmpty { null })) {
-                    is DomainResult.Ok -> {
-                        vm.container.prefs.update { it.copy(lastManualBackupAt = Instant.now().toString()) }
-                        statusMsg = if (password.isEmpty()) "Backup saved." else "Backup saved. You'll need the password to restore it."
-                    }
-                    is DomainResult.Err -> statusMsg = res.error.describe()
-                }
-            }
-        }
+        if (uri != null) backup.saveTo(uri, passwordExpected)
     }
-
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val input = context.contentResolver.openInputStream(uri)
-                if (input == null) {
-                    statusMsg = "Could not open backup file"
-                } else {
-                    val bytes = input.use { it.readBytes() }
-                    when (val insp = vm.container.backupEngine.inspectBytes(bytes, password.ifEmpty { null })) {
-                        is DomainResult.Ok -> pendingRestore = Triple("Local backup", bytes, insp.value)
-                        is DomainResult.Err -> statusMsg = insp.error.describe()
-                    }
-                }
-            }
-        }
+        if (uri != null) backup.read(uri)
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -123,8 +97,8 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
         Text("Saves everything: vehicles, entries, trips, reminders, pictures and settings. Keep the file in cloud storage or on a computer, so you still have it if you lose this phone.", style = MaterialTheme.typography.bodySmall)
 
         OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
+            value = backup.password,
+            onValueChange = { backup.password = it },
             label = { Text("Password (optional)") },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
@@ -133,7 +107,13 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            PrimaryButton(onClick = { exportLauncher.launch("vehicle-ledger-${LocalDate.now()}.pvl.zip") }, modifier = Modifier.weight(1f)) {
+            PrimaryButton(
+                onClick = {
+                    passwordExpected = backup.password.isNotEmpty()
+                    exportLauncher.launch("vehicle-ledger-${LocalDate.now()}.pvl.zip")
+                },
+                modifier = Modifier.weight(1f),
+            ) {
                 Text("Back up now")
             }
             SecondaryButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }, modifier = Modifier.weight(1f)) {
@@ -141,7 +121,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             }
         }
 
-        if (hasRecoveryCopy) {
+        if (backup.hasRecoveryCopy) {
             PremiumCard {
                 Row(
                     modifier = Modifier.padding(12.dp).fillMaxWidth(),
@@ -167,7 +147,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 }
                 scope.launch {
                     vm.container.prefs.update { it.copy(localAutoBackupTreeUri = uri.toString(), localAutoBackupEnabled = true) }
-                    statusMsg = "Daily backup is on."
+                    backup.status = "Daily backup is on."
                 }
             }
         }
@@ -193,7 +173,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             }
         }
 
-        statusMsg?.let {
+        backup.status?.let {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Text(it, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
             }
@@ -244,14 +224,14 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 PrimaryButton(
                     onClick = {
                         if (clientIdInput.isBlank()) {
-                            statusMsg = "Enter your ${humanizeCode(provider)} client ID first."
+                            backup.status = "Enter your ${humanizeCode(provider)} client ID first."
                             return@PrimaryButton
                         }
                         val authUri = vm.container.cloudBackup.startPkceAuthorization(provider, clientIdInput)
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, authUri))
                         }.onFailure {
-                            statusMsg = "No browser was found to sign in with."
+                            backup.status = "No browser was found to sign in with."
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -265,9 +245,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                         if (pasted.isNotEmpty()) {
                             vm.container.creds.put(tokenKey, pasted)
                             manualTokenOrCode = ""
-                            statusMsg = "${humanizeCode(provider)} token saved, encrypted on this phone."
+                            backup.status = "${humanizeCode(provider)} token saved, encrypted on this phone."
                         } else {
-                            statusMsg = "${humanizeCode(provider)} client ID saved, encrypted on this phone."
+                            backup.status = "${humanizeCode(provider)} client ID saved, encrypted on this phone."
                         }
                     },
                 ) { Text("Save") }
@@ -293,18 +273,18 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                             cloudBusy = true
                             try {
                                 val baos = ByteArrayOutputStream()
-                                when (val exp = vm.container.backupEngine.exportToStream(baos, password = password.ifEmpty { null })) {
+                                when (val exp = vm.container.backupEngine.exportToStream(baos, password = backup.passwordOrNull)) {
                                     is DomainResult.Ok -> {
                                         val fname = "vehicle-ledger-${LocalDate.now()}.pvl.zip"
                                         when (val up = vm.container.cloudBackup.uploadBackup(provider, fname, baos.toByteArray())) {
                                             is ProviderResult.Ok -> {
                                                 vm.container.prefs.update { it.copy(lastManualBackupAt = Instant.now().toString()) }
-                                                statusMsg = "Backup uploaded to ${humanizeCode(provider)}."
+                                                backup.status = "Backup uploaded to ${humanizeCode(provider)}."
                                             }
-                                            is ProviderResult.Err -> statusMsg = up.error.describe()
+                                            is ProviderResult.Err -> backup.status = up.error.describe()
                                         }
                                     }
-                                    is DomainResult.Err -> statusMsg = exp.error.describe()
+                                    is DomainResult.Err -> backup.status = exp.error.describe()
                                 }
                             } finally {
                                 cloudBusy = false
@@ -322,11 +302,11 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                                 when (val ls = vm.container.cloudBackup.listBackups(provider)) {
                                     is ProviderResult.Ok -> {
                                         remoteBackups = ls.value
-                                        statusMsg = if (ls.value.isEmpty()) "No backups there yet." else "Backups found: ${ls.value.size}"
+                                        backup.status = if (ls.value.isEmpty()) "No backups there yet." else "Backups found: ${ls.value.size}"
                                     }
                                     is ProviderResult.Err -> {
                                         remoteBackups = emptyList()
-                                        statusMsg = ls.error.describe()
+                                        backup.status = ls.error.describe()
                                     }
                                 }
                             } finally {
@@ -338,7 +318,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 TextButton(onClick = {
                     vm.container.cloudBackup.disconnect(provider)
                     remoteBackups = emptyList()
-                    statusMsg = "${humanizeCode(provider)} disconnected."
+                    backup.status = "${humanizeCode(provider)} disconnected."
                 }) { Text("Disconnect") }
             }
 
@@ -355,12 +335,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                                 try {
                                     when (val dl = vm.container.cloudBackup.downloadBackup(provider, rb.id)) {
                                         is ProviderResult.Ok -> {
-                                            when (val insp = vm.container.backupEngine.inspectBytes(dl.value, password.ifEmpty { null })) {
-                                                is DomainResult.Ok -> pendingRestore = Triple(rb.name, dl.value, insp.value)
-                                                is DomainResult.Err -> statusMsg = insp.error.describe()
-                                            }
+                                            backup.check(rb.name, dl.value)
                                         }
-                                        is ProviderResult.Err -> statusMsg = dl.error.describe()
+                                        is ProviderResult.Err -> backup.status = dl.error.describe()
                                     }
                                 } finally {
                                     cloudBusy = false
@@ -373,27 +350,17 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
         }
     }
 
-    pendingRestore?.let { (sourceLabel, bytes, manifest) ->
-        val countsText = manifest.counts.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+    backup.pendingRestore?.let { pending ->
+        val countsText = pending.manifest.counts.entries.joinToString(", ") { "${it.key}: ${it.value}" }
         ConfirmDialog(
             title = "Replace everything with this backup?",
-            body = "Source: $sourceLabel\nBackup date: ${manifest.exportedAt}\nRecords: $countsText\n\nThis replaces all vehicles, entries, trips, reminders and settings on this phone. You can undo it afterwards.",
+            body = "Source: ${pending.source}\nBackup date: ${pending.manifest.exportedAt}\nRecords: $countsText\n\nThis replaces all vehicles, entries, trips, reminders and settings on this phone. You can undo it afterwards.",
             confirmText = "Replace everything",
             destructive = true,
             onConfirm = {
-                pendingRestore = null
-                scope.launch {
-                    when (val res = vm.container.backupEngine.restoreFromStream(ByteArrayInputStream(bytes), password.ifEmpty { null })) {
-                        is DomainResult.Ok -> {
-                            hasRecoveryCopy = vm.container.backupEngine.hasRecoveryCopy()
-                            vm.refreshWidgets()
-                            statusMsg = "Backup restored."
-                        }
-                        is DomainResult.Err -> statusMsg = res.error.describe()
-                    }
-                }
+                backup.restore(pending, onRestored = { vm.refreshWidgets() })
             },
-            onDismiss = { pendingRestore = null },
+            onDismiss = { backup.pendingRestore = null },
         )
     }
 
@@ -405,15 +372,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             destructive = true,
             onConfirm = {
                 showRecoveryConfirm = false
-                scope.launch {
-                    when (val res = vm.container.backupEngine.restoreFromRecoveryCopy()) {
-                        is DomainResult.Ok -> {
-                            vm.refreshWidgets()
-                            statusMsg = "Your earlier records are back."
-                        }
-                        is DomainResult.Err -> statusMsg = res.error.describe()
-                    }
-                }
+                backup.undoRestore(onRestored = { vm.refreshWidgets() })
             },
             onDismiss = { showRecoveryConfirm = false },
         )

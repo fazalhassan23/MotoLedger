@@ -291,9 +291,9 @@ class EndToEndInstrumentationTest {
         composeRule.onNodeWithText("Trips").performClick()
         composeRule.onNodeWithText("Manual Trip").performClick()
         composeRule.onNodeWithText("Distance (km)").performTextInput("42")
-        composeRule.onNodeWithText("Origin label").performTextInput("Gulshan")
-        composeRule.onNodeWithText("Destination label").performTextInput("Uttara")
-        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("From (optional)").performTextInput("Gulshan")
+        composeRule.onNodeWithText("To (optional)").performTextInput("Uttara")
+        composeRule.onNodeWithText("Save trip").performClick()
 
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("Gulshan → Uttara").fetchSemanticsNodes().isNotEmpty()

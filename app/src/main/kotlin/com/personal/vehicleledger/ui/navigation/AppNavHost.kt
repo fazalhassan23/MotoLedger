@@ -36,13 +36,14 @@ import com.personal.vehicleledger.ui.logs.FuelFormScreen
 import com.personal.vehicleledger.ui.logs.LogsScreen
 import com.personal.vehicleledger.ui.more.*
 import com.personal.vehicleledger.ui.trips.LiveTripTrackerScreen
+import com.personal.vehicleledger.ui.trips.ManualTripScreen
 import com.personal.vehicleledger.ui.trips.TripDetailScreen
 import com.personal.vehicleledger.ui.trips.TripsScreen
 import com.personal.vehicleledger.ui.vehicle.VehicleFormScreen
 
 private const val BACKUP_SNOOZE_DAYS = 14L
 private val SAVE_BAR_HEIGHT = 72.dp
-private val FORM_ROUTES = setOf(Routes.FUEL_FORM, Routes.COST_FORM, Routes.VEHICLE_FORM)
+private val FORM_ROUTES = setOf(Routes.FUEL_FORM, Routes.COST_FORM, Routes.VEHICLE_FORM, Routes.MANUAL_TRIP)
 
 object Routes {
     const val HOME = "home"
@@ -54,6 +55,7 @@ object Routes {
     const val FUEL_FORM = "fuel_form?id={id}"
     const val COST_FORM = "cost_form?id={id}"
     const val TRIP_DETAIL = "trip_detail/{id}"
+    const val MANUAL_TRIP = "manual_trip"
     const val GARAGE = "garage"
     const val VEHICLE_FORM = "vehicle_form?id={id}"
     const val REMINDERS = "reminders"
@@ -220,9 +222,13 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             vm = vm,
                             state = state,
                             onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
+                            onAddManualTrip = { navController.navigate(Routes.MANUAL_TRIP) },
                             onOpenLiveTracker = { navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true } },
                             onAddVehicle = { openVehicleForm() },
                         )
+                    }
+                    composable(Routes.MANUAL_TRIP) {
+                        ManualTripScreen(vm, state, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
                     }
                     composable(Routes.LIVE_TRIP) {
                         LiveTripTrackerScreen(

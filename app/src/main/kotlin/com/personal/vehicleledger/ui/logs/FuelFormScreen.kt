@@ -125,7 +125,7 @@ private fun FuelForm(
     var question by remember { mutableStateOf<OdometerQuestion?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     var scanned by remember { mutableStateOf<OcrScanResult?>(null) }
-    var scanMode by remember { mutableStateOf<ScanMode?>(null) }
+    var scanMode by rememberSaveable { mutableStateOf<ScanMode?>(null) }
 
     val tank = state.tanks.firstOrNull { it.id == input.tankId } ?: state.tanks.firstOrNull()
     val unit = tank.displayQuantityUnit()

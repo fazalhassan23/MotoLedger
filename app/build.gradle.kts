@@ -134,6 +134,8 @@ dependencies {
 
     implementation(libs.play.location)
     implementation(libs.mlkit.text)
+    // ListenableFuture, used in CameraX signatures. Already in the app through androidx.car.app.
+    compileOnly(libs.guava)
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
@@ -155,6 +157,8 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.ext)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext)
