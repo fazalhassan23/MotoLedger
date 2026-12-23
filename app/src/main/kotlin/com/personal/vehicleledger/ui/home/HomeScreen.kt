@@ -57,7 +57,10 @@ fun HomeScreen(
     onOpenTrips: () -> Unit,
     onOpenLiveTrip: () -> Unit = onOpenTrips,
     onOpenGarage: () -> Unit,
+    onAddVehicle: () -> Unit = onOpenGarage,
     onOpenReminders: () -> Unit,
+    onOpenBackup: () -> Unit = {},
+    onSnoozeBackupReminder: () -> Unit = {},
     onOpenImport: () -> Unit,
     onSetVehicleHeroPhoto: (String, Uri) -> Unit = { _, _ -> },
     onRemoveVehicleHeroPhoto: (String) -> Unit = {},
@@ -97,6 +100,8 @@ fun HomeScreen(
             onEditFuel = onEditFuel,
             onEditCost = onEditCost,
             onOpenExplore = onOpenExplore,
+            onOpenBackup = onOpenBackup,
+            onSnoozeBackupReminder = onSnoozeBackupReminder,
             onChangePhotoClick = {
                 if (state.activeHeroPhotoPath != null) {
                     showPhotoMenu = true
@@ -151,24 +156,17 @@ fun HomeScreen(
         }
 
         if (active == null) {
+            if (state.isLoading) return@LazyColumn
             item {
                 EmptyStateCard(
                     title = "Welcome to MotoLedger",
-                    message = "Offline-first fuel, cost, maintenance, and trip tracking. Add a vehicle or import your Fuelio backup to begin.",
+                    message = "Keep track of fuel, costs, services and trips. No account needed, and everything stays on your phone.",
                     actionLabel = stringResource(R.string.home_add_first_vehicle),
-                    onAction = onOpenGarage,
+                    onAction = onAddVehicle,
                 )
             }
-            item {
-                SecondaryButton(
-                    onClick = onOpenImport,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Default.UploadFile, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Import Fuelio Backup / CSV")
-                }
-            }
+            item { WelcomeAction("Import from Fuelio", Icons.Default.UploadFile, onOpenImport) }
+            item { WelcomeAction("Restore a MotoLedger backup", Icons.Default.Restore, onOpenBackup) }
             return@LazyColumn
         }
 
@@ -211,6 +209,8 @@ fun HomeScreen(
                 onOpenTrips = onOpenTrips,
             )
         }
+
+        backupReminderItem(state, onOpenBackup, onSnoozeBackupReminder)
 
         // Economy & Odometer Calculations
         val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
@@ -291,6 +291,16 @@ fun HomeScreen(
         item { UpcomingServiceCard(state, distUnit, onOpenReminders) }
         item { RecentEntriesCard(state, onEditFuel, onEditCost) }
         item { StationSummaryCard(state, active.currency, onOpenExplore) }
+    }
+}
+
+/** For people who already have records somewhere and don't want to start from nothing. */
+@Composable
+private fun WelcomeAction(label: String, icon: ImageVector, onClick: () -> Unit) {
+    SecondaryButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Icon(icon, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(label)
     }
 }
 
@@ -441,6 +451,8 @@ private fun GarageHomeContent(
     onEditFuel: (String) -> Unit,
     onEditCost: (String) -> Unit,
     onOpenExplore: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onSnoozeBackupReminder: () -> Unit,
     onChangePhotoClick: () -> Unit,
 ) {
     val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
@@ -715,6 +727,8 @@ private fun GarageHomeContent(
                 onOpenTrips = onOpenTrips,
             )
         }
+
+        backupReminderItem(state, onOpenBackup, onSnoozeBackupReminder)
 
         item { RecentEntriesCard(state, onEditFuel, onEditCost) }
 

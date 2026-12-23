@@ -23,6 +23,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.personal.vehicleledger.ui.components.MoreDetailsToggle
+import com.personal.vehicleledger.ui.components.formatInstant
+import com.personal.vehicleledger.ui.components.currentLocale
 import com.personal.vehicleledger.BuildConfig
 import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.SecureCredentialStore
@@ -65,9 +69,11 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+private const val PRIVACY_POLICY_URL = "https://github.com/fazalhassan23/MotoLedger/blob/main/PRIVACY.md"
+
 @Composable
-fun BackupImportScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) } // 0=Fuelio Import, 1=Native Backup & Cloud
+fun BackupImportScreen(vm: MainViewModel, state: MainUiState, startOnBackup: Boolean = false, onBack: () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(if (startOnBackup) 1 else 0) } // 0=Fuelio Import, 1=Native Backup & Cloud
     Scaffold(
         topBar = {
             LedgerTopBar(title = "Backup & Migration", onBack = onBack)
@@ -281,6 +287,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var showCloud by rememberSaveable { mutableStateOf(state.prefs.cloudProvider != "NONE") }
     var pendingRestore by remember { mutableStateOf<Triple<String, ByteArray, com.pvl.domain.backup.NativeManifest>?>(null) }
     var showRecoveryConfirm by remember { mutableStateOf(false) }
     var hasRecoveryCopy by remember { mutableStateOf(vm.container.backupEngine.hasRecoveryCopy()) }
@@ -289,7 +296,10 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
         if (uri != null) {
             scope.launch {
                 when (val res = vm.container.backupEngine.exportToUri(uri, password.ifEmpty { null })) {
-                    is DomainResult.Ok -> statusMsg = "Backup saved (${res.value.byteSize} bytes, SHA-256 ${res.value.sha256.take(12)}…, encrypted=${password.isNotEmpty()})"
+                    is DomainResult.Ok -> {
+                        vm.container.prefs.update { it.copy(lastManualBackupAt = Instant.now().toString()) }
+                        statusMsg = if (password.isEmpty()) "Backup saved." else "Backup saved. You'll need the password to restore it."
+                    }
                     is DomainResult.Err -> statusMsg = res.error.describe()
                 }
             }
@@ -314,24 +324,25 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Native Backup (.pvl.zip)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text("Full lossless backup including all vehicles, logs, trips, reminders, media, and non-secret preferences. Optional AES-256-GCM + SCrypt encryption.", style = MaterialTheme.typography.bodySmall)
+        Text("Back up to a file", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Saves everything: vehicles, entries, trips, reminders, pictures and settings. Keep the file in cloud storage or on a computer, so you still have it if you lose this phone.", style = MaterialTheme.typography.bodySmall)
 
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Backup Password (optional; leave blank for unencrypted)") },
+            label = { Text("Password (optional)") },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
+            supportingText = { Text("Locks the file. A forgotten password can't be recovered.") },
             modifier = Modifier.fillMaxWidth(),
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             PrimaryButton(onClick = { exportLauncher.launch("vehicle-ledger-${LocalDate.now()}.pvl.zip") }, modifier = Modifier.weight(1f)) {
-                Text("Export .pvl.zip")
+                Text("Back up now")
             }
             SecondaryButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }, modifier = Modifier.weight(1f)) {
-                Text("Restore .pvl.zip")
+                Text("Restore")
             }
         }
 
@@ -343,10 +354,10 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Pre-Restore Recovery Copy", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        Text("Saved automatically before your last restore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Undo the last restore", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("Goes back to the records you had before it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    SecondaryButton(onClick = { showRecoveryConfirm = true }) { Text("Revert") }
+                    SecondaryButton(onClick = { showRecoveryConfirm = true }) { Text("Undo") }
                 }
             }
         }
@@ -361,28 +372,28 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 }
                 scope.launch {
                     vm.container.prefs.update { it.copy(localAutoBackupTreeUri = uri.toString(), localAutoBackupEnabled = true) }
-                    statusMsg = "Local auto-backup folder configured"
+                    statusMsg = "Daily backup is on."
                 }
             }
         }
         PremiumCard {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Automatic Local Folder Backup (SAF)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Text("Writes daily unencrypted .pvl.zip snapshots (keeps last ${state.prefs.localRetentionCount}) to a chosen folder offline.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Daily automatic backup", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text("Saves a copy to a folder you choose, and keeps the last ${state.prefs.localRetentionCount}. These copies have no password.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 state.prefs.lastLocalAutoBackupAt?.let {
-                    Text("Last successful local backup: ${it.take(19).replace('T', ' ')}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Last saved ${formatInstant(it, currentLocale())}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 state.prefs.lastLocalAutoBackupError?.let {
-                    Text("Last local backup error: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    Text("The last backup failed: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(onClick = { folderPicker.launch(null) }) { Text(if (state.prefs.localAutoBackupTreeUri == null) "Pick Folder" else "Change Folder") }
+                    SecondaryButton(onClick = { folderPicker.launch(null) }) { Text(if (state.prefs.localAutoBackupTreeUri == null) "Choose folder" else "Change folder") }
                     Switch(
                         checked = state.prefs.localAutoBackupEnabled,
                         enabled = state.prefs.localAutoBackupTreeUri != null,
                         onCheckedChange = { en -> scope.launch { vm.container.prefs.update { it.copy(localAutoBackupEnabled = en) } } },
                     )
-                    Text(if (state.prefs.localAutoBackupEnabled) "Daily ON" else "OFF", style = MaterialTheme.typography.labelMedium)
+                    Text(if (state.prefs.localAutoBackupEnabled) "On" else "Off", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -404,11 +415,12 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
         var remoteBackups by remember(provider) { mutableStateOf<List<RemoteBackupMeta>>(emptyList()) }
         var cloudBusy by remember { mutableStateOf(false) }
 
-        Text("Direct Cloud Backup (OAuth2 PKCE + SAF)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text("Provider: $provider (${cloudCap.label}) • Zero secrets shipped in APK; provide your own OAuth2 Client ID for direct Drive appDataFolder or Dropbox sync, or use SAF above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        MoreDetailsToggle(showCloud, "Advanced: connect Google Drive or Dropbox directly") { showCloud = !showCloud }
+        if (!showCloud) return@Column
+        Text("This needs your own developer app at Google or Dropbox. Most people don't need it: use the daily backup above and choose a synced folder.\nStatus: ${cloudCap.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("NONE" to "None (SAF)", "DRIVE" to "Google Drive", "DROPBOX" to "Dropbox").forEach { (id, lbl) ->
+            listOf("NONE" to "Off", "DRIVE" to "Google Drive", "DROPBOX" to "Dropbox").forEach { (id, lbl) ->
                 FilterChip(
                     selected = provider == id,
                     onClick = { scope.launch { vm.container.prefs.update { it.copy(cloudProvider = id) } } },
@@ -421,14 +433,14 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
             OutlinedTextField(
                 value = clientIdInput,
                 onValueChange = { clientIdInput = it },
-                label = { Text("$provider OAuth2 Client ID") },
+                label = { Text("${humanizeCode(provider)} client ID") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = manualTokenOrCode,
                 onValueChange = { manualTokenOrCode = it },
-                label = { Text("Auth Code or Access Token (optional manual paste)") },
+                label = { Text("Sign-in code or access token (optional)") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -437,18 +449,18 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                 PrimaryButton(
                     onClick = {
                         if (clientIdInput.isBlank()) {
-                            statusMsg = "Enter your $provider OAuth2 Client ID first"
+                            statusMsg = "Enter your ${humanizeCode(provider)} client ID first."
                             return@PrimaryButton
                         }
                         val authUri = vm.container.cloudBackup.startPkceAuthorization(provider, clientIdInput)
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, authUri))
                         }.onFailure {
-                            statusMsg = "No browser found to launch OAuth flow"
+                            statusMsg = "No browser was found to sign in with."
                         }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("Authorize (PKCE)") }
+                ) { Text("Sign in") }
                 SecondaryButton(
                     onClick = {
                         val clientKey = if (provider == "DRIVE") SecureCredentialStore.KEY_DRIVE_CLIENT_ID else SecureCredentialStore.KEY_DROPBOX_CLIENT_ID
@@ -458,25 +470,25 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                         if (pasted.isNotEmpty()) {
                             vm.container.creds.put(tokenKey, pasted)
                             manualTokenOrCode = ""
-                            statusMsg = "$provider token saved in Android Keystore"
+                            statusMsg = "${humanizeCode(provider)} token saved, encrypted on this phone."
                         } else {
-                            statusMsg = "$provider Client ID saved in Android Keystore"
+                            statusMsg = "${humanizeCode(provider)} client ID saved, encrypted on this phone."
                         }
                     },
-                ) { Text("Save Creds") }
+                ) { Text("Save") }
             }
             SwitchRow(
-                title = "Automatic scheduled cloud backup",
+                title = "Back up to the cloud automatically",
                 supportingText = "Keeps the last ${state.prefs.cloudRetentionCount} copies.",
                 checked = state.prefs.cloudAutoBackup,
                 onCheckedChange = { auto -> scope.launch { vm.container.prefs.update { it.copy(cloudAutoBackup = auto) } } },
             )
-            Text("Note: Automatic cloud backups are NOT password-encrypted. Use manual Export with a password for encrypted archives.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Automatic cloud backups have no password.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.prefs.lastCloudAutoBackupAt?.let {
-                Text("Last successful cloud backup: ${it.take(19).replace('T', ' ')}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Last saved ${formatInstant(it, currentLocale())}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             state.prefs.lastCloudAutoBackupError?.let {
-                Text("Last cloud backup error: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                Text("The last cloud backup failed: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 PrimaryButton(
@@ -490,7 +502,10 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                                     is DomainResult.Ok -> {
                                         val fname = "vehicle-ledger-${LocalDate.now()}.pvl.zip"
                                         when (val up = vm.container.cloudBackup.uploadBackup(provider, fname, baos.toByteArray())) {
-                                            is ProviderResult.Ok -> statusMsg = "Uploaded ${up.value.name} (${up.value.sizeBytes ?: 0} bytes) to $provider"
+                                            is ProviderResult.Ok -> {
+                                                vm.container.prefs.update { it.copy(lastManualBackupAt = Instant.now().toString()) }
+                                                statusMsg = "Backup uploaded to ${humanizeCode(provider)}."
+                                            }
                                             is ProviderResult.Err -> statusMsg = up.error.describe()
                                         }
                                     }
@@ -502,7 +517,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                         }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("Upload Now") }
+                ) { Text("Upload now") }
                 SecondaryButton(
                     enabled = !cloudBusy && cloudCap == ProviderCapability.READY,
                     onClick = {
@@ -512,7 +527,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                                 when (val ls = vm.container.cloudBackup.listBackups(provider)) {
                                     is ProviderResult.Ok -> {
                                         remoteBackups = ls.value
-                                        statusMsg = "Found ${ls.value.size} cloud backup(s) on $provider"
+                                        statusMsg = if (ls.value.isEmpty()) "No backups there yet." else "Backups found: ${ls.value.size}"
                                     }
                                     is ProviderResult.Err -> {
                                         remoteBackups = emptyList()
@@ -524,11 +539,11 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                             }
                         }
                     },
-                ) { Text("List Backups") }
+                ) { Text("Show backups") }
                 TextButton(onClick = {
                     vm.container.cloudBackup.disconnect(provider)
                     remoteBackups = emptyList()
-                    statusMsg = "Disconnected $provider tokens"
+                    statusMsg = "${humanizeCode(provider)} disconnected."
                 }) { Text("Disconnect") }
             }
 
@@ -566,9 +581,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
     pendingRestore?.let { (sourceLabel, bytes, manifest) ->
         val countsText = manifest.counts.entries.joinToString(", ") { "${it.key}: ${it.value}" }
         ConfirmDialog(
-            title = "Replace All Data with Backup?",
-            body = "Source: $sourceLabel\nBackup date: ${manifest.exportedAt}\nRecords: $countsText\n\nRestoring replaces ALL current vehicles, logs, trips, reminders, and settings. A private recovery copy will be saved first.",
-            confirmText = "Replace Everything",
+            title = "Replace everything with this backup?",
+            body = "Source: $sourceLabel\nBackup date: ${manifest.exportedAt}\nRecords: $countsText\n\nThis replaces all vehicles, entries, trips, reminders and settings on this phone. You can undo it afterwards.",
+            confirmText = "Replace everything",
             destructive = true,
             onConfirm = {
                 pendingRestore = null
@@ -577,7 +592,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                         is DomainResult.Ok -> {
                             hasRecoveryCopy = vm.container.backupEngine.hasRecoveryCopy()
                             vm.refreshWidgets()
-                            statusMsg = "Restored $sourceLabel from ${res.value.exportedAt} (${res.value.counts})"
+                            statusMsg = "Backup restored."
                         }
                         is DomainResult.Err -> statusMsg = res.error.describe()
                     }
@@ -589,9 +604,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
 
     if (showRecoveryConfirm) {
         ConfirmDialog(
-            title = "Restore Pre-Restore Recovery Copy?",
-            body = "This will replace current data with the snapshot saved right before your last restore.",
-            confirmText = "Revert Data",
+            title = "Undo the last restore?",
+            body = "This brings back the records you had just before it. Anything added since then is lost.",
+            confirmText = "Undo restore",
             destructive = true,
             onConfirm = {
                 showRecoveryConfirm = false
@@ -599,7 +614,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                     when (val res = vm.container.backupEngine.restoreFromRecoveryCopy()) {
                         is DomainResult.Ok -> {
                             vm.refreshWidgets()
-                            statusMsg = "Reverted to pre-restore snapshot (${res.value.counts})"
+                            statusMsg = "Your earlier records are back."
                         }
                         is DomainResult.Err -> statusMsg = res.error.describe()
                     }
@@ -649,6 +664,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var orsKey by remember { mutableStateOf(vm.container.creds.get(SecureCredentialStore.KEY_ORS_API_KEY) ?: "") }
     var feedUrl by remember(prefs.customPriceFeedUrl) { mutableStateOf(prefs.customPriceFeedUrl) }
     var matrixVersion by remember { mutableIntStateOf(0) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var showWipeConfirm by remember { mutableStateOf(false) }
     var showResetPrefsConfirm by remember { mutableStateOf(false) }
     var lastCrash by remember { mutableStateOf(vm.container.crashReports.readLastCrash()) }
@@ -660,13 +676,15 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     var attachCrashLog by remember { mutableStateOf(false) }
     val dynamicColorsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+    val matrix = remember(prefs, matrixVersion) { vm.capabilityMatrix() }
+
     Scaffold(
         topBar = {
-            LedgerTopBar(title = "Settings & Help", onBack = onBack)
+            LedgerTopBar(title = "Settings & help", onBack = onBack)
         }
     ) { pad ->
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SettingsSection("Appearance & Defaults") {
+            SettingsSection("Appearance") {
                 ChoiceSetting(
                     title = "Theme",
                     options = listOf("SYSTEM", "LIGHT", "DARK"),
@@ -697,10 +715,10 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 )
             }
 
-            SettingsSection("Privacy & Security") {
+            SettingsSection("Privacy & security") {
                 SwitchRow(
-                    title = "Privacy Mode",
-                    supportingText = "Hides money amounts in the app and widgets.",
+                    title = "Hide money amounts",
+                    supportingText = "In the app and on widgets.",
                     checked = prefs.privacyMode,
                     onCheckedChange = { v ->
                         scope.launch {
@@ -710,20 +728,21 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     },
                 )
                 SwitchRow(
-                    title = "Biometric App Lock",
+                    title = "App lock",
+                    supportingText = "Asks for your fingerprint, face or screen lock.",
                     checked = prefs.biometricLock,
                     onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(biometricLock = v) } } },
                 )
             }
 
-            SettingsSection("Automation, Widgets & Notifications") {
+            SettingsSection("Widgets, reminders & trips") {
                 val activeVehicles = remember(state.vehicles) { state.vehicles.filter { it.archived == 0 } }
                 if (activeVehicles.isNotEmpty()) {
                     ChoiceSetting(
-                        title = "Pinned Widget Vehicle",
+                        title = "Vehicle shown on widgets",
                         options = listOf<String?>(null) + activeVehicles.map { it.id },
                         selected = prefs.pinnedWidgetVehicleId,
-                        label = { id -> activeVehicles.firstOrNull { it.id == id }?.name ?: "Follow Active" },
+                        label = { id -> activeVehicles.firstOrNull { it.id == id }?.name ?: "Same as in the app" },
                         onSelect = { id ->
                             scope.launch {
                                 vm.container.prefs.update { it.copy(pinnedWidgetVehicleId = id) }
@@ -753,15 +772,15 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     )
                 }
                 SwitchRow(
-                    title = "Auto-apply GPS trip distance to odometer",
+                    title = "Add recorded trips to the odometer",
                     checked = prefs.autoOdoOnTrip,
                     onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(autoOdoOnTrip = v) } } },
                 )
             }
 
-            SettingsSection("Optional Online Services (off by default)") {
+            SettingsSection("Online services (off unless you turn them on)") {
                 SwitchRow(
-                    title = "Weather for trips",
+                    title = "Weather for fill-ups",
                     supportingText = "From Open-Meteo.",
                     checked = prefs.weatherOptIn,
                     onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(weatherOptIn = v) } } },
@@ -773,48 +792,50 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(stationOverpassOptIn = v) } } },
                 )
             }
-            OutlinedTextField(
-                value = orsKey,
-                onValueChange = { orsKey = it },
-                label = { Text("OpenRouteService API Key (Keystore encrypted)") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = feedUrl,
-                onValueChange = { feedUrl = it },
-                label = { Text("HTTPS Official Station Price Feed URL (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            PrimaryButton(onClick = {
-                vm.container.creds.put(SecureCredentialStore.KEY_ORS_API_KEY, orsKey)
-                matrixVersion++
-                scope.launch { vm.container.prefs.update { it.copy(customPriceFeedUrl = feedUrl.trim()) } }
-                vm.notify("Provider configuration saved")
-            }) { Text("Save Provider Config") }
+            MoreDetailsToggle(showAdvanced, "Advanced: route planning key, price feed and service status") { showAdvanced = !showAdvanced }
+            if (showAdvanced) {
+                OutlinedTextField(
+                    value = orsKey,
+                    onValueChange = { orsKey = it },
+                    label = { Text("OpenRouteService key (stored encrypted)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = feedUrl,
+                    onValueChange = { feedUrl = it },
+                    label = { Text("Fuel price feed address (https)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                PrimaryButton(onClick = {
+                    vm.container.creds.put(SecureCredentialStore.KEY_ORS_API_KEY, orsKey)
+                    matrixVersion++
+                    scope.launch { vm.container.prefs.update { it.copy(customPriceFeedUrl = feedUrl.trim()) } }
+                    vm.notify("Saved")
+                }) { Text("Save") }
 
-            // Capability Matrix
-            Text("Provider Capability Matrix", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            val matrix = remember(prefs, matrixVersion) { vm.capabilityMatrix() }
-            matrix.forEach { cap ->
-                val (bg, fg) = when (cap.status) {
-                    ProviderCapability.READY -> LedgerTheme.colors.economy.container to LedgerTheme.colors.economy.content
-                    ProviderCapability.OPT_IN_DISABLED, ProviderCapability.NOT_CONFIGURED -> LedgerTheme.colors.fuel.container to LedgerTheme.colors.fuel.content
-                    else -> LedgerTheme.colors.neutral.container to LedgerTheme.colors.neutral.content
-                }
-                PremiumCard {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${cap.feature} — ${cap.provider}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
-                        StatusPill(cap.status.label, bg, fg)
-                        Text(cap.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Capability Matrix
+                Text("Service status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                matrix.forEach { cap ->
+                    val (bg, fg) = when (cap.status) {
+                        ProviderCapability.READY -> LedgerTheme.colors.economy.container to LedgerTheme.colors.economy.content
+                        ProviderCapability.OPT_IN_DISABLED, ProviderCapability.NOT_CONFIGURED -> LedgerTheme.colors.fuel.container to LedgerTheme.colors.fuel.content
+                        else -> LedgerTheme.colors.neutral.container to LedgerTheme.colors.neutral.content
+                    }
+                    PremiumCard {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${cap.feature} — ${cap.provider}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                            StatusPill(cap.status.label, bg, fg)
+                            Text(cap.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
 
             HorizontalDivider()
-            Text("Feedback & Bug Reporting", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("Feedback", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             if (lastCrash != null) {
                 PremiumCard {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -825,7 +846,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.error,
                         )
                         Text(
-                            "A local crash log was captured. You can attach it to a bug report or dismiss it.",
+                            "Details of the crash are saved on this phone. You can send them with a bug report, or dismiss them.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -838,7 +859,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                                     showFeedbackDialog = true
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Send Crash Report") }
+                            ) { Text("Send report") }
                             SecondaryButton(
                                 onClick = {
                                     vm.container.crashReports.clearLastCrash()
@@ -853,7 +874,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 PrimaryButton(
                     onClick = { showFeedbackDialog = true },
                     modifier = Modifier.weight(1f),
-                ) { Text("Report Bug / Feedback") }
+                ) { Text("Report a problem") }
                 SecondaryButton(
                     onClick = {
                         val capSummary = matrix.map { "${it.feature}=${it.status.name}" }
@@ -864,40 +885,49 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         )
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("MotoLedger Diagnostics", diag))
-                        vm.notify("Diagnostics copied to clipboard")
+                        vm.notify("Device info copied")
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("Copy Diagnostics") }
+                ) { Text("Copy device info") }
             }
 
             HorizontalDivider()
-            Text("Offline Help & Algorithms", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("Good to know", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                "• Economy Engine: Uses full-tank and valid virtual-level anchors. Missed fills break intervals without fabricating mileage. Weighted economy is total consumed / total distance, never mean of ratios.\n" +
-                    "• Privacy: No accounts, telemetry, or forced cloud. All ledger data is stored locally in Room SQLite; optional credentials are encrypted in Android Keystore.\n" +
-                    "• Build: MotoLedger v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID}).",
+                "• Fuel economy is measured from one full tank to the next, so it appears after your second full fill-up. Partial fills in between are counted.\n" +
+                    "• If you forgot to log a fill-up, say so on the next one. That stretch is then left out instead of guessed.\n" +
+                    "• Your records stay on this phone unless you export them or turn on an online service. There is no account.\n" +
+                    "• Receipt and odometer photos are read on this phone by Google ML Kit. The photos aren't sent to Google, but ML Kit sends it technical data about its own use.\n" +
+                    "• MotoLedger ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            TextButton(
+                onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL))) }
+                        .onFailure { vm.notify("No browser was found to open the privacy policy.") }
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) { Text("Privacy policy") }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(
                     onClick = { showResetPrefsConfirm = true },
                     modifier = Modifier.weight(1f),
-                ) { Text("Reset Prefs") }
+                ) { Text("Reset settings") }
                 PrimaryButton(
                     onClick = { showWipeConfirm = true },
                     destructive = true,
                     modifier = Modifier.weight(1f),
-                ) { Text("Wipe All Data") }
+                ) { Text("Delete all data") }
             }
         }
     }
 
     if (showResetPrefsConfirm) {
         ConfirmDialog(
-            title = "Reset All Preferences?",
-            body = "This resets theme, language, reminder time, and online opt-ins to defaults, and turns OFF automatic local and cloud backups. Your vehicle records will be kept.",
-            confirmText = "Reset Preferences",
+            title = "Reset all settings?",
+            body = "Theme, language, reminder time and online services go back to how they started, and automatic backups are turned off. Your vehicles and entries are kept.",
+            confirmText = "Reset settings",
             destructive = true,
             onConfirm = {
                 showResetPrefsConfirm = false
@@ -906,7 +936,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     WorkScheduler.scheduleReminderCheck(context, reminderHour = 9, replaceExisting = true)
                     vm.refreshWidgets()
                     matrixVersion++
-                    vm.notify("Preferences reset (automatic backups turned off; records preserved)")
+                    vm.notify("Settings reset. Automatic backups are off.")
                 }
             },
             onDismiss = { showResetPrefsConfirm = false },
@@ -957,7 +987,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().clickable { includeDiagnostics = !includeDiagnostics },
                     ) {
                         Checkbox(checked = includeDiagnostics, onCheckedChange = { includeDiagnostics = it })
-                        Text("Include non-PII device diagnostics", style = MaterialTheme.typography.bodySmall)
+                        Text("Include device info (no personal data)", style = MaterialTheme.typography.bodySmall)
                     }
                     if (lastCrash != null) {
                         Row(
@@ -1010,9 +1040,9 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
 
     if (showWipeConfirm) {
         ConfirmDialog(
-            title = "Wipe All Vehicle Ledger Data?",
-            body = "This permanently deletes every vehicle, fuel log, expense, reminder, trip, attachment, stored credential, and any saved pre-restore recovery copy. Back up first!",
-            confirmText = "Wipe Everything",
+            title = "Delete all data?",
+            body = "This permanently deletes every vehicle, entry, reminder, trip and picture on this phone. It can't be undone, so make a backup first.",
+            confirmText = "Delete everything",
             destructive = true,
             onConfirm = { vm.wipeAllData(); showWipeConfirm = false },
             onDismiss = { showWipeConfirm = false },

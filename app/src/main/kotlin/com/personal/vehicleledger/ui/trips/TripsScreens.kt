@@ -69,6 +69,7 @@ import com.personal.vehicleledger.ui.components.ChartWithTableToggle
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.EmptyStateCard
+import com.personal.vehicleledger.ui.components.NoVehicleState
 import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
@@ -96,7 +97,7 @@ fun TripsScreen(
     state: MainUiState,
     onOpenTrip: (String) -> Unit,
     onOpenLiveTracker: () -> Unit = {},
-    onOpenGarage: () -> Unit = {},
+    onAddVehicle: () -> Unit = {},
 ) {
     val active = state.activeVehicle
     val context = LocalContext.current
@@ -134,13 +135,9 @@ fun TripsScreen(
     }
 
     if (active == null) {
+        if (state.isLoading) return
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            EmptyStateCard(
-                "No Active Vehicle",
-                "Add a vehicle in Garage before recording trips.",
-                stringResource(R.string.action_go_to_garage),
-                onAction = onOpenGarage,
-            )
+            NoVehicleState(onAddVehicle)
         }
         return
     }

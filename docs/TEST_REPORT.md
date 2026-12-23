@@ -1,5 +1,17 @@
 # Test & Verification Report
 
+## Usability review (2026-12-23)
+
+Ran in the same Linux cloud container (JDK 17, Android SDK 34):
+
+- `:core:domain:test`: `62` tests, `0` failures.
+- `:app:testDebugUnitTest`: `112` tests, `0` failures. An earlier run had `1` failure in a new test, which showed that a left-out distance came back as 9.9997 instead of 10 miles; the rounding was fixed.
+- New tests: `RegionDefaultsTest`, `BackupReminderTest`, `VehicleFormInputTest`, `EntryFormInputTest`, and two cases in `DatabaseAndLedgerTest`.
+- `:app:lintDebug`: `0` errors, `24` warnings. `:app:assembleDebug`: PASS. `:app:compileDebugAndroidTestKotlin`: PASS.
+- `EndToEndInstrumentationTest` was updated for the new forms and labels but not run on a device or emulator. Its six flows passed in a temporary Robolectric copy adapted for Robolectric's timing. Flow 1 now creates its vehicle through the form there too.
+- Those flows found that a "Saved" message could cover the Save button of the next form. It is now dismissed when a form opens and drawn above the button.
+- Screens were compared as Robolectric renders in light, dark and 1.5x text. Not checked on a phone: how the keyboard and system bars push the edge-to-edge layout, the camera, and TalkBack.
+
 ## Design review (2026-12-22)
 
 Ran in a Linux cloud container (JDK 17, Android SDK 34):

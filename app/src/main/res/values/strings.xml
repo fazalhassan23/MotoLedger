@@ -26,7 +26,7 @@
     <string name="home_upcoming_service">Upcoming service</string>
     <string name="home_view_all">View all</string>
     <string name="home_recent_entries">Recent entries</string>
-    <string name="home_add_first_vehicle">Add First Vehicle</string>
+    <string name="home_add_first_vehicle">Add your first vehicle</string>
 
     <string name="logs_search_hint">Search notes, station, title…</string>
     <string name="logs_timeline">Timeline</string>
@@ -52,7 +52,7 @@
     <string name="more_reports">Reports (PDF / CSV / Text)</string>
     <string name="more_calculator">Fuel &amp; Range Calculator</string>
     <string name="more_backup">Backup, Restore &amp; Fuelio Import</string>
-    <string name="more_settings">Settings, Providers &amp; Help</string>
+    <string name="more_settings">Settings &amp; Help</string>
 
     <string name="action_more_options">More options</string>
     <string name="action_go_to_garage">Go to Garage</string>
