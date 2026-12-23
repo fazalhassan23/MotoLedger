@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased (`staging`)
-- **New app logo**: Launcher icon is now an M holding a fuel drop in the app's forest green and orange, with a single-colour layer for Android 13+ themed icons.
+- **New app logo**: Launcher icon is now a fuel pump carrying an M and a fuel drop, in the app's forest green and orange, with a single-colour layer for Android 13+ themed icons.
 - **Fixed (#6)**: Report date presets exclude fuel intervals crossing the selected dates. The ownership view and exports show operating cost when depreciation inputs are unavailable.
 - **Fixed (#6)**: Direct Drive and Dropbox backups refresh expired access tokens on authentication failure. Dropbox restore lists follow pagination.
 - **Changed (#6)**: Android package metadata now reports version `1.1.0` with version code `2`.
