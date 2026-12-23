@@ -165,7 +165,7 @@ fun TripsScreen(
                     IconSquircle(Icons.Default.GpsFixed, LedgerTheme.colors.fuel.container, LedgerTheme.colors.fuel.content, size = 34.dp, iconSize = 18.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.trips_recorder_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Background-safe GPS tracking with Bluetooth auto-start.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Keeps recording in the background. Bluetooth can offer to start a trip.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { showAutomationDialog = true }) {
                         Icon(Icons.Default.Tune, contentDescription = "Auto-Trip Rules")
@@ -378,6 +378,10 @@ private fun TripAutomationDialog(
     val btPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         btGranted = granted
     }
+    // The offer to start a trip is a notification, so without this nothing would show.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) vm.notify("Allow notifications for MotoLedger, or it can't offer to start a trip.")
+    }
     val pairedDevices = remember(btGranted) {
         if (!btGranted) emptyList() else loadPairedBtDevices(context)
     }
@@ -411,7 +415,7 @@ private fun TripAutomationDialog(
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Work Hours (${schedules.size})") })
         }
         if (tab == 0) {
-            Text("Bind a vehicle Bluetooth device to auto-start & stop GPS trip tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("When your vehicle's Bluetooth connects, a notification offers to start the trip. When it disconnects, the trip stops or pauses by itself.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!btGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 SecondaryButton(onClick = { btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Grant Bluetooth Access to Pick Paired Device")
@@ -437,6 +441,9 @@ private fun TripAutomationDialog(
             PrimaryButton(
                 onClick = {
                     vm.saveBluetoothBinding(vehicleId, btAddress, btLabel, disconnectPolicy)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                     btAddress = ""; btLabel = ""
                 },
                 modifier = Modifier.fillMaxWidth(),

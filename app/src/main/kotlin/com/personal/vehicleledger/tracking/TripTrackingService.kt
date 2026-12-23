@@ -89,6 +89,7 @@ class TripTrackingService : LifecycleService() {
                 val trigger = intent.getStringExtra(EXTRA_TRIGGER) ?: "MANUAL"
                 if (vehicleId != null) {
                     if (!safeStartForeground("Starting trip…", paused = false)) {
+                        askToTryAgain(StartTripActivity.startIntent(this, trigger, vehicleId))
                         stopSelf()
                         return START_NOT_STICKY
                     }
@@ -104,6 +105,7 @@ class TripTrackingService : LifecycleService() {
                 btDisconnectJob?.cancel()
                 btDisconnectJob = null
                 if (hydratedTripId == null && !safeStartForeground("Resuming trip…", paused = false)) {
+                    askToTryAgain(StartTripActivity.resumeIntent(this))
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -141,6 +143,14 @@ class TripTrackingService : LifecycleService() {
             startForeground(NOTIF_ID, buildBootstrapNotification(statusText, paused))
         }.isSuccess
     }
+
+    /** A trip that can't be recorded must not fail unnoticed. */
+    private fun askToTryAgain(onTap: Intent) = TripPrompt.show(
+        this,
+        getString(R.string.trip_not_recording_title),
+        getString(R.string.trip_not_recording_text),
+        onTap,
+    )
 
     private suspend fun ensureHydrated(session: TrackingSessionEntity) {
         val tripId = session.tripId ?: return
@@ -223,6 +233,7 @@ class TripTrackingService : LifecycleService() {
             return@withLock
         }
         if (!hasLocationPermission()) {
+            askToTryAgain(StartTripActivity.startIntent(this@TripTrackingService, trigger, vehicleId))
             stopSelf()
             return@withLock
         }
@@ -274,6 +285,7 @@ class TripTrackingService : LifecycleService() {
         runtimeState = initialRuntime
         hydratedTripId = tripId
         sessionContext = LiveTripNotification.loadSessionContext(db, vehicleId, tripId, trigger, localStart)
+        TripPrompt.clear(this)
         beginLocationUpdates()
         notifyLive(sessionStartedMs = now, paused = false, force = true)
     }

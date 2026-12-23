@@ -80,4 +80,13 @@
         <item quantity="one">%1$d trip • %2$s in total</item>
         <item quantity="other">%1$d trips • %2$s in total</item>
     </plurals>
+    <string name="trip_start_needs_permission">Allow precise location for MotoLedger to record a trip.</string>
+    <string name="trip_start_needs_location_on">Turn on location on your phone to record a trip.</string>
+    <string name="trip_start_needs_vehicle">Add a vehicle first, then start a trip.</string>
+    <string name="trip_start_failed">The trip could not start. Try again on the Trips page.</string>
+    <string name="trip_not_recording_title">Trip not recording</string>
+    <string name="trip_not_recording_text">Tap to try again</string>
+    <string name="trip_prompt_start">Tap to start recording the trip</string>
+    <string name="trip_prompt_resume">Tap to resume the trip</string>
+    <string name="trip_prompt_connected">%s connected</string>
 </resources>

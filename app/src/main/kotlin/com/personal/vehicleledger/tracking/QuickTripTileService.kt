@@ -1,16 +1,11 @@
 package com.personal.vehicleledger.tracking
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import androidx.core.content.ContextCompat
-import com.personal.vehicleledger.MainActivity
 import com.personal.vehicleledger.VehicleLedgerApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +17,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Android Quick Settings tile for one-tap GPS trip start/stop from the notification shade.
- * Falls back safely to opening the Trips tab when location permission or foreground start
- * is unavailable.
+ * Starting goes through [StartTripActivity], because Android gives no location to a trip started out of sight.
  */
 class QuickTripTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -39,35 +33,14 @@ class QuickTripTileService : TileService() {
             val app = applicationContext as VehicleLedgerApp
             val db = app.container.db
             val activeSession = db.tripDao().getActiveSession()
-            if (activeSession != null) {
-                runCatching {
-                    startService(Intent(this@QuickTripTileService, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP))
-                }
-                refreshTileState()
-                return@launch
-            }
-
-            val prefs = app.container.prefs.preferences.first()
-            val vehicles = db.vehicleDao().getAll().filter { it.archived == 0 }
-            val activeVehicle = vehicles.firstOrNull { it.id == prefs.activeVehicleId } ?: vehicles.firstOrNull()
-            val hasLoc = ContextCompat.checkSelfPermission(this@QuickTripTileService, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(this@QuickTripTileService, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-            val started = if (activeVehicle != null && hasLoc) {
-                runCatching {
-                    ContextCompat.startForegroundService(
-                        this@QuickTripTileService,
-                        TripTrackingService.startIntent(this@QuickTripTileService, activeVehicle.id, trigger = "QS_TILE"),
-                    )
-                }.isSuccess
-            } else {
-                false
-            }
-
-            if (started) {
+            val isStopping = activeSession != null && runCatching {
+                startService(Intent(this@QuickTripTileService, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP))
+            }.isSuccess
+            if (isStopping) {
                 refreshTileState()
             } else {
-                withContext(Dispatchers.Main) { openTripsScreen() }
+                // Also shows the trip if it couldn't be stopped from here.
+                withContext(Dispatchers.Main) { openStartTrip() }
             }
         }
     }
@@ -99,11 +72,8 @@ class QuickTripTileService : TileService() {
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
-    private fun openTripsScreen() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            data = Uri.parse("pvl://trips")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+    private fun openStartTrip() {
+        val intent = StartTripActivity.startIntent(this, trigger = "QS_TILE")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pi = PendingIntent.getActivity(
                 this,

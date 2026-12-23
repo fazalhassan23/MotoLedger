@@ -1,5 +1,15 @@
 # Test & Verification Report
 
+## Starting a trip while the app is out of sight (2026-12-23)
+
+On an Android 15 emulator the Quick Settings tile started no trip in 3 of 3 tries unless the app was in front, and gave no message. Android [refuses a location service that starts from the background](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start) without the background location permission, which the app does not ask for. From Android 11 to 13 the service starts but gets no location.
+
+- The tile and the Bluetooth notification now open `StartTripActivity`, which starts the trip while the app is visible and then shows it. If the trip can't start, it says why and opens Trips.
+- If the recording service itself can't start or has no location permission, it leaves a "Trip not recording" notification.
+- Other ways in were checked in the code: the widgets and launcher shortcuts only open the app, and work hours only classify trips.
+- `TripStartTest` covers the tile, the start screen, each reason a trip can't start, resuming, the Bluetooth notification and the service failure. Robolectric does not enforce Android's background rule, so the tile must still be checked on a device.
+- `:core:domain:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug`: `BUILD SUCCESSFUL in 4m 29s`. Domain `88` and app `168` tests, `0` failures, lint `0` errors, `45` warnings. The six flows of `EndToEndInstrumentationTest` passed in a temporary Robolectric copy. The signed test build of the release variant builds in 4m 18s.
+
 ## Stops without movement (2026-12-23)
 
 An emulator test found that a stop of about 200 seconds was not counted when the phone did not move, because the app asked for GPS updates only after 10 m of movement. It now takes a fix every 5 seconds all the time, as it already did while moving, and `StillnessFilter` leaves out those within 10 m of the last recorded point. A stop is recorded as one point when it ends, plus one every three minutes, which is when the live page counts it. Pausing ends a stop, as it already ended distance and active time, so the saved length no longer includes the pause.
@@ -57,7 +67,7 @@ The second emulator retest passed for the pickers, app lock and full-screen form
 - `:core:domain:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin`: `BUILD SUCCESSFUL in 3m 30s`. Domain `82` and app `149` tests, `0` failures. `:app:lintDebug`: `BUILD SUCCESSFUL in 2m`, lint `0` errors, `48` warnings.
 - `InputDialogTest` opens a simulated keyboard over tall and short dialogs. It checks that the buttons stay above it, that the rest scrolls, that they stay above it in a window shorter than the screen, that the window keeps its size, that only a tap outside dismisses the dialog, and that a sideways phone shows a whole field and can scroll to every button. The two window checks and the sideways check fail on the version before.
 - The six flows of `EndToEndInstrumentationTest` passed in a temporary Robolectric copy.
-- The last version is not checked with a real keyboard yet.
+- On an Android 15 emulator with a real keyboard, all 11 dialogs keep every button in reach, upright and sideways. Turning the phone was tried on three of them: the dialog closes and the app keeps running. Dark mode was not repeated on this version.
 
 ## Fixes from the emulator retest of the debug build (2026-12-23)
 

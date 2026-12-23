@@ -8,6 +8,8 @@
 - **Fixed (backup)**: A backup is read back after saving. A failed one is reported and its file removed. Restoring an empty file explains what is wrong. Restoring keeps this phone's app lock setting instead of the backup's.
 - **Fixed (camera)**: Capture stays off until the camera has started, which could crash the app before.
 - **Fixed (trips)**: A trip that Bluetooth or the Quick Settings tile starts together with the app is no longer sometimes marked as interrupted, which left it without a route or distance.
+- **Fixed (trips)**: The Quick Settings tile starts a trip when the app is closed or behind another app. Since Android 14 it did nothing and gave no message, because Android gives no location to a trip started out of sight. The tile now opens the app with the trip running. For the same reason, a linked Bluetooth device now offers the trip in a notification from Android 11, not 14.
+- **Fixed (trips)**: A trip that can't start says why: no location permission, location switched off, or no vehicle.
 - **Fixed (trips)**: "Discard" on the Trips page no longer breaks over two lines on narrow phones.
 - **Fixed (trips)**: A stop of three minutes or more is counted even if the phone does not move at all. Before, GPS reported only after 10 m of movement, so such a stop was missed, along with the first stretch after a stop of over two minutes. The live page counts the stop while it lasts, and paused time is no longer part of a stop.
 - **Fixed (trips)**: A wrong first GPS point no longer stops distance from counting for two minutes. Saving an edited trip no longer rounds its recorded distance and duration.
