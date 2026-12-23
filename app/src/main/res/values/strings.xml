@@ -26,7 +26,7 @@
     <string name="home_upcoming_service">Upcoming service</string>
     <string name="home_view_all">View all</string>
     <string name="home_recent_entries">Recent entries</string>
-    <string name="home_add_first_vehicle">Add First Vehicle</string>
+    <string name="home_add_first_vehicle">Add your first vehicle</string>
 
     <string name="logs_search_hint">Search notes, station, title…</string>
     <string name="logs_timeline">Timeline</string>
@@ -51,6 +51,33 @@
     <string name="more_analytics">Analytics &amp; Charts</string>
     <string name="more_reports">Reports (PDF / CSV / Text)</string>
     <string name="more_calculator">Fuel &amp; Range Calculator</string>
-    <string name="more_backup">Backup, Restore &amp; Fuelio Import</string>
-    <string name="more_settings">Settings, Providers &amp; Help</string>
+    <string name="more_backup">Backup, Restore &amp; Import</string>
+    <string name="more_settings">Settings &amp; Help</string>
+
+    <string name="action_more_options">More options</string>
+    <string name="action_go_to_garage">Go to Garage</string>
+    <string name="home_this_month">This month</string>
+    <string name="home_last_month">Last month</string>
+    <string name="home_fuel_economy">Fuel economy</string>
+    <string name="home_no_fills">No fills yet</string>
+    <string name="home_needs_full_fills">Add 2 full fills</string>
+    <string name="home_economy_better">Better than the previous fill</string>
+    <string name="home_economy_worse">Worse than the previous fill</string>
+    <string name="home_stations">Local stations &amp; prices</string>
+    <string name="home_stations_hint">Save the stations you use to compare prices.</string>
+    <string name="home_recent_empty">No entries yet. Add your first fuel or cost above.</string>
+    <string name="home_reminders_ok">All reminders up to date</string>
+    <string name="home_reminders_none">No reminders set</string>
+    <plurals name="home_reminders_due">
+        <item quantity="one">%d reminder needs attention</item>
+        <item quantity="other">%d reminders need attention</item>
+    </plurals>
+    <plurals name="home_measured_fills">
+        <item quantity="one">%d measured fill</item>
+        <item quantity="other">%d measured fills</item>
+    </plurals>
+    <plurals name="trips_summary">
+        <item quantity="one">%1$d trip • %2$s in total</item>
+        <item quantity="other">%1$d trips • %2$s in total</item>
+    </plurals>
 </resources>

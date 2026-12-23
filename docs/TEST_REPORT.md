@@ -2,7 +2,51 @@
 
 ## New launcher icon (2026-12-23)
 
-Replaced the adaptive icon background and foreground and added a monochrome layer. Ran `:core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (JDK 17, SDK 34): `BUILD SUCCESSFUL in 1m 53s`, domain `62` tests and app `71` tests with `0` failures, lint `0` errors and `22` warnings, none about icons. All three layers were rendered from the app's resources with Robolectric native graphics and checked by eye. Not checked on a phone or emulator; no release build was made.
+Replaced the adaptive icon background and foreground and added a monochrome layer. Ran `:core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (JDK 17, SDK 34): `BUILD SUCCESSFUL in 1m 53s`, domain `62` tests and app `71` tests with `0` failures, lint `0` errors and `22` warnings, none about icons. All three layers were rendered from the app's resources with Robolectric native graphics and checked by eye. After merging the design, import and release work below, the same tasks (SDK 36): `BUILD SUCCESSFUL in 6m 28s`, domain `78` and app `124` tests with `0` failures, lint `0` errors and `48` warnings, none about icons. Not checked on a phone or emulator; no release build was made with the new icon.
+
+## Imports from other apps (2026-12-23)
+
+Ran in a Linux cloud container (JDK 17, Android SDK 34):
+
+```sh
+./gradlew :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue
+```
+
+- `BUILD SUCCESSFUL in 3m 21s`; `64 actionable tasks: 30 executed, 4 from cache, 30 up-to-date`.
+- Domain tests: `78` tests, `0` failures; line coverage `3118/3386` (`92.1%`). New: `ImportScannerTest` (16).
+- App tests: `96` tests, `0` failures. New: `OtherAppImportTest` (9), which commits imports to an in-memory database.
+- Lint: `0` errors, `28` warnings, `1` informational finding. Five warnings were plural hints on new strings; those strings were reworded and lint and assembly were run again (see below).
+- After the rewording, `:app:lintDebug :app:assembleDebug`: `BUILD SUCCESSFUL in 39s`; lint `0` errors, `23` warnings, `1` informational finding.
+- After merging the usability review below, the same tasks plus `:app:compileDebugAndroidTestKotlin`: `BUILD SUCCESSFUL in 2m 50s`; domain `78` and app `121` tests, `0` failures; lint `0` errors, `24` warnings, `1` informational finding.
+- Test files use invented rows under published headers. One published Road Trip export (from the MIT-licensed `nugget/roadtrip-go`, not added here) was also read once: 107 fill-ups, 7 costs and 5 trips, with no invalid row.
+- Not checked: exports from a real account of the other apps, a phone or emulator, and `EndToEndInstrumentationTest`. The import preview was only viewed as a Robolectric render (English light, Bengali dark).
+
+## Usability review (2026-12-23)
+
+Ran in the same Linux cloud container (JDK 17, Android SDK 34):
+
+- `:core:domain:test`: `62` tests, `0` failures.
+- `:app:testDebugUnitTest`: `112` tests, `0` failures.
+- New tests: `RegionDefaultsTest`, `BackupReminderTest`, `VehicleFormInputTest`, `EntryFormInputTest`, and two cases in `DatabaseAndLedgerTest`.
+- `:app:lintDebug`: `0` errors, `24` warnings. `:app:assembleDebug`: PASS. `:app:compileDebugAndroidTestKotlin`: PASS.
+- `EndToEndInstrumentationTest` was updated for the new forms and labels but not run on a device or emulator. Its six flows passed in a temporary Robolectric copy adapted for Robolectric's timing. Flow 1 now creates its vehicle through the form there too.
+- Those flows found that a "Saved" message could cover the Save button of the next form. It is now dismissed when a form opens and drawn above the button.
+- Screens were compared as Robolectric renders in light, dark and 1.5x text. Not checked on a phone: how the keyboard and system bars push the edge-to-edge layout, the camera, and TalkBack.
+
+## Design review (2026-12-22)
+
+Ran in a Linux cloud container (JDK 17, Android SDK 34):
+
+```sh
+./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue
+```
+
+- Domain tests: `62` tests, `0` failures.
+- App tests: `87` tests. The first run had `3` failures in `LiveTripNotificationTest`, which expected ungrouped odometer text (`5235 km`; the app now shows `5,235 km`). After updating those expectations, that class was re-run alone and passed. No application code changed in between.
+- New tests: `FormattingTest`, `ChartAxisTest`, `HomeListsTest`, `ThemeContrastTest` (WCAG AA ratios for both themes).
+- Lint: `0` errors, `23` warnings, `1` informational finding. Debug assembly: PASS.
+- `EndToEndInstrumentationTest` was not run on a device or emulator. Its six flows passed in a temporary Robolectric copy, adapted for Robolectric's timing; flow 1 created its vehicle through the repository because Robolectric never goes idle while the vehicle dialog is open (it does the same on `staging` before this change).
+- Screens were compared before and after as Robolectric renders in light, dark and 1.5x text. No physical-device check was made.
 
 ## Free OpenStreetMap background map (2026-12-11)
 

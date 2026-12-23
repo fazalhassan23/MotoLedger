@@ -1,0 +1,47 @@
+# Releasing MotoLedger
+
+## Signing key
+
+Android accepts an update only if it is signed with the same key as the installed app. The v1.1.0 key was lost, which is why 2.0 is a new install.
+
+- Key file: `motoledger-release.p12`, alias `motoledger`.
+- Certificate SHA-256: `3D:65:29:53:6C:72:B2:29:9E:1F:7F:28:05:4B:9E:8F:B5:28:E3:C9:21:5D:0F:47:A0:B4:D5:FE:8E:17:A5:E2`
+- This repository is public. Never commit the key file, its password or `keystore.properties`.
+- Keep two copies of the key file in different places, and the password in a password manager.
+
+On Google Play, use Play App Signing. Google then holds the key that signs installs, and this key can be the upload key, which Google can reset if it is lost. To let people move between the GitHub and Play versions, choose to provide this key as the app signing key when creating the app. Otherwise the two versions cannot update each other.
+
+## Making a release
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`. `versionCode` must go up every time.
+2. Copy `keystore.properties.example` to `keystore.properties` and fill it in. Without it, the release build comes out unsigned.
+3. Build and check:
+   ```sh
+   ./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:bundleRelease
+   apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+   ```
+   The SHA-256 must match the one above.
+4. Install the APK on a phone and check fuel entry, trip recording, the camera, and backup and restore. Also check that the keyboard and system bars cover nothing, with both gesture and three-button navigation.
+5. Upload `app-release.apk` to a GitHub release, or `app-release.aab` to Google Play. Keep `app/build/outputs/mapping/release/mapping.txt` to read crash logs.
+
+## Moving records from 1.x
+
+2.0 installs beside 1.x, so nothing is lost while moving.
+
+1. In the old app, open the backup screen and export a full backup (`.pvl.zip`).
+2. Install 2.0, open its backup screen and restore that file.
+3. Check the vehicles, fill-ups and photos in 2.0, then uninstall the old app.
+
+API keys and cloud sign-ins are left out of backups on purpose and need to be entered again. Home screen widgets and the Quick Settings tile need to be added again.
+
+`V110BackupCompatibilityTest` restores plain and encrypted backups written by the v1.1.0 code.
+
+## Google Play
+
+- New apps must target API 36 ([requirement](https://developer.android.com/google/play/requirements/target-sdk)). The app does.
+- A personal developer account created after 13 November 2023 needs a closed test with at least 12 testers for 14 days before going public ([requirement](https://support.google.com/googleplay/android-developer/answer/14151465)).
+- Privacy policy address: `https://github.com/fazalhassan23/MotoLedger/blob/main/PRIVACY.md`, once this is on `main`.
+- Data safety form: ML Kit sends Google device information, an installation identifier and diagnostics, so declare those. The optional online services send location when turned on. Check the [ML Kit disclosure](https://developers.google.com/ml-kit/android-data-disclosure) when filling it in.
+- Foreground service declaration: type `location`, used to record a trip the user starts, with a visible notification. Google asks for a short video of it.
+- The app includes an Android Auto screen, so Google also reviews it against the car app rules.
+- The public OpenStreetMap tile server is meant for light use. Move to a hosted tile provider before the app has many users.
