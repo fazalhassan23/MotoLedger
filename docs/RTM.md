@@ -52,7 +52,7 @@
 | NFR | Requirement | Verification Evidence / Status |
 |---|---|---|
 | NFR-01 | 100% offline core ledger/migration/reports/trips | Verified via unit & Robolectric tests with zero network |
-| NFR-02 | Launch/save performance benchmarks (10k entries) | Not benchmarked on physical device yet |
+| NFR-02 | Launch/save performance benchmarks (10k entries) | Main-thread and save times with 10,000 records measured on a JVM and an emulator before and after the 2026-12-23 speed work (`docs/TEST_REPORT.md`, ADR 0004). Not benchmarked on a physical device yet |
 | NFR-03 | Streaming archive & zip-bomb/size limits | `SafeZip` + `GpxAndArchiveTest` passed |
 | NFR-04 | Crash-safe transactions, recovery journal, schema integrity | `DatabaseAndLedgerTest` (`PRAGMA integrity_check = ok`) + `ImportAndBackupIntegrationTest` passed |
 | NFR-05 | GPS battery <= 10%/hr physical test | Pending physical device run |

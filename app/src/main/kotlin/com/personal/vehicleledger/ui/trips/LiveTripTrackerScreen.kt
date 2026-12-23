@@ -63,8 +63,11 @@ import com.pvl.domain.DistanceUnit
 import com.pvl.domain.Geo
 import com.pvl.domain.GeoPoint
 import com.pvl.domain.GpsSample
+import com.pvl.domain.Stop
 import com.pvl.domain.TripMath
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -582,22 +585,24 @@ private fun LiveTelemetryMapCard(
     var followMode by remember { mutableStateOf(true) }
     var showStations by remember { mutableStateOf(false) }
 
-    val stops = remember(acceptedPoints) {
-        if (acceptedPoints.size < 2) emptyList()
-        else TripMath.stops(
-            acceptedPoints.map {
-                GpsSample(
-                    epochMs = it.capturedMs,
-                    elapsedMs = (it.elapsedNanos ?: (it.capturedMs * 1_000_000L)) / 1_000_000L,
-                    lat = it.latitude,
-                    lon = it.longitude,
-                    accuracyM = it.accuracyM,
-                    speedMps = it.speedMps,
-                    altitudeM = it.altitudeM,
-                    segment = it.segmentNo,
-                )
-            }
-        )
+    // Looks through the whole trip again for every GPS point, so it stays off the main thread.
+    val stops by produceState(emptyList<Stop>(), acceptedPoints) {
+        value = if (acceptedPoints.size < 2) emptyList() else withContext(Dispatchers.Default) {
+            TripMath.stops(
+                acceptedPoints.map {
+                    GpsSample(
+                        epochMs = it.capturedMs,
+                        elapsedMs = (it.elapsedNanos ?: (it.capturedMs * 1_000_000L)) / 1_000_000L,
+                        lat = it.latitude,
+                        lon = it.longitude,
+                        accuracyM = it.accuracyM,
+                        speedMps = it.speedMps,
+                        altitudeM = it.altitudeM,
+                        segment = it.segmentNo,
+                    )
+                }
+            )
+        }
     }
 
     val latestPt = acceptedPoints.lastOrNull()

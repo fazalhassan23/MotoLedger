@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -50,10 +51,11 @@ internal fun recentEntries(
     costs: List<CostEntryEntity>,
     limit: Int = MAX_RECENT_ENTRIES,
 ): List<RecentEntry> {
-    val fuelEntries = fuels.map {
+    // Only the newest few of each can make the list, so the rest are never formatted.
+    val fuelEntries = fuels.sortedByDescending { it.localDatetime }.take(limit).map {
         RecentEntry(it.id, true, "${formatQuantity(it.originalQuantity, it.originalUnit)} ${humanizeFuel(it.fuelType)}", it.localDatetime, it.paidDecimal, it.currency, false)
     }
-    val costEntries = costs.map {
+    val costEntries = costs.sortedByDescending { it.localDatetime }.take(limit).map {
         RecentEntry(it.id, false, it.title, it.localDatetime, it.amountDecimal, it.currency, it.direction == Direction.INCOME.name)
     }
     return (fuelEntries + costEntries).sortedByDescending { it.localDatetime }.take(limit)
@@ -82,7 +84,8 @@ internal fun economyChartPoints(
     unit: EconomyUnit,
     locale: Locale,
 ): List<ChartPoint> {
-    val dateById = fuels.associate { it.id to it.localDatetime }
+    val closingIds = segments.mapTo(HashSet()) { it.endId }
+    val dateById = fuels.filter { it.id in closingIds }.associate { it.id to it.localDatetime }
     return segments.mapNotNull { segment ->
         val economy = segment.economy(unit) ?: return@mapNotNull null
         ChartPoint(dateById[segment.endId]?.let { formatDay(it, locale) }.orEmpty(), economy.toDouble())
@@ -91,7 +94,10 @@ internal fun economyChartPoints(
 
 @Composable
 internal fun EconomyTrendCard(segments: List<ConsumptionSegment>, fuels: List<FuelEntryEntity>, unit: EconomyUnit) {
-    val points = economyChartPoints(segments.takeLast(MAX_CHART_POINTS), fuels, unit, currentLocale())
+    val locale = currentLocale()
+    val points = remember(segments, fuels, unit, locale) {
+        economyChartPoints(segments.takeLast(MAX_CHART_POINTS), fuels, unit, locale)
+    }
     if (points.size >= 2) ChartWithTableToggle(stringResource(R.string.home_fuel_economy), unit.label, points)
 }
 
@@ -152,7 +158,7 @@ internal fun ActiveTripCard(session: TrackingSessionEntity, onOpen: () -> Unit) 
 
 @Composable
 internal fun EfficiencyDropCard(segments: List<ConsumptionSegment>, unit: EconomyUnit) {
-    val anomaly = Analytics.detectConsumptionAnomaly(segments, unit) ?: return
+    val anomaly = remember(segments, unit) { Analytics.detectConsumptionAnomaly(segments, unit) } ?: return
     val danger = LedgerTheme.colors.danger
     val dropPct = formatNumber(anomaly.dropFraction.multiply(BigDecimal(100), MC), maxDecimals = 1)
     PremiumCard(containerColor = danger.container, borderColor = danger.content.copy(alpha = 0.5f)) {
@@ -211,8 +217,10 @@ internal fun BiFuelCostCard(state: MainUiState, currency: String, distanceUnit: 
 
 @Composable
 internal fun StationSummaryCard(state: MainUiState, currency: String, onOpenExplore: () -> Unit) {
-    val cheapest = state.stationPrices.filter { it.currency == currency && it.priceDecimal.toDecimalOrNull() != null }
-        .minByOrNull { it.priceDecimal.toDecimalOrNull()!! }
+    val cheapest = remember(state.stationPrices, currency) {
+        state.stationPrices.filter { it.currency == currency && it.priceDecimal.toDecimalOrNull() != null }
+            .minByOrNull { it.priceDecimal.toDecimalOrNull()!! }
+    }
     val stationName = cheapest?.let { price -> state.stations.firstOrNull { it.id == price.stationId }?.name }
     PremiumCard(onClick = onOpenExplore) {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -237,7 +245,7 @@ internal fun StationSummaryCard(state: MainUiState, currency: String, onOpenExpl
 
 @Composable
 internal fun RecentEntriesCard(state: MainUiState, onEditFuel: (String) -> Unit, onEditCost: (String) -> Unit) {
-    val entries = recentEntries(state.fuels, state.costs)
+    val entries = remember(state.fuels, state.costs) { recentEntries(state.fuels, state.costs) }
     PremiumCard {
         Text(
             stringResource(R.string.home_recent_entries),

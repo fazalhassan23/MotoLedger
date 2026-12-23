@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Faster (long histories)**: Changing a setting no longer reads every record again. Home, Logs, Analytics and Reminders work out totals only when records change, and Home reads a vehicle photo at the size it is shown. Saving a fill rewrites only the fuel economy intervals it affects.
+- **Faster (GPS trips)**: Moving the route slider no longer reads the whole trip again at every step. Stops on the live map are worked out in the background. Speed and altitude charts draw only as many points as fit on the screen, and leave out the point markers where they would overlap.
+- **Changed (charts and reports)**: Data tables show 100 rows and the report preview 200 lines at a time, with "Load more". Opening the table of a long trip froze the app before. PDF, CSV and GPX files are written in the background and are always complete.
 - **Fixed (app lock)**: Backup, restore, import and photo pickers work with app lock on. Before, a backup could save as an empty file with no error, and restore did nothing. A picker the app opened may take up to two minutes before the app locks, but pressing Home or turning the screen off in it locks at once. An import preview, receipt values and the daily backup folder are kept if the app locks meanwhile. Turning the phone keeps the app unlocked and what was typed, and unlocking returns to the same screen.
 - **Fixed (backup)**: A backup is read back after saving. A failed one is reported and its file removed. Restoring an empty file explains what is wrong. Restoring keeps this phone's app lock setting instead of the backup's.
 - **Fixed (camera)**: Capture stays off until the camera has started, which could crash the app before.
