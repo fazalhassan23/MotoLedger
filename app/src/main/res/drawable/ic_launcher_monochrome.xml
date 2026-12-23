@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Single-colour launcher mark, tinted by the system for themed icons (Android 13+). The M and drop are holes. -->
+<!-- Single-colour launcher mark, tinted by the system for themed icons (Android 13+). The window and M are holes. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -8,7 +8,7 @@
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M37,30H62A7,7 0,0 1,69 37V71A7,7 0,0 1,62 78H37A7,7 0,0 1,30 71V37A7,7 0,0 1,37 30ZM36,69L36,51A3,3 0,0 1,41.17 48.93L49.5,57.66L57.83,48.93A3,3 0,0 1,63 51L63,69A3,3 0,0 1,57 69L57,69L57,58.49L51.67,64.07A3,3 0,0 1,47.33 64.07L42,58.49L42,69A3,3 0,0 1,36 69ZM49.5,37L53.46,44.37A4.5,4.5 0,1 1,45.54 44.37Z" />
+        android:pathData="M37,30H62A7,7 0,0 1,69 37V71A7,7 0,0 1,62 78H37A7,7 0,0 1,30 71V37A7,7 0,0 1,37 30ZM39,36H60A3,3 0,0 1,63 39V48A3,3 0,0 1,60 51H39A3,3 0,0 1,36 48V39A3,3 0,0 1,39 36ZM37.5,71L37.5,59A2.5,2.5 0,0 1,41.61 57.09L49.5,63.73L57.39,57.09A2.5,2.5 0,0 1,61.5 59L61.5,71A2.5,2.5 0,0 1,56.5 71L56.5,71L56.5,64.37L51.11,68.91A2.5,2.5 0,0 1,47.89 68.91L42.5,64.37L42.5,71A2.5,2.5 0,0 1,37.5 71ZM49.5,37.5L52.60,43.37A3.5,3.5 0,1 1,46.40 43.37Z" />
     <path
         android:pathData="M71,66H74Q78,66 78,62V45L73,40"
         android:strokeWidth="4.5"
