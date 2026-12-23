@@ -17,6 +17,8 @@ import java.time.format.ResolverStyle
 
 const val FUELIO_ADAPTER_VERSION = "fuelio-csv-1"
 
+enum class DateOrder { DAY_FIRST, MONTH_FIRST }
+enum class PriceMeaning { TOTAL, PER_UNIT }
 enum class TimePrecision { DATE, MINUTE, SECOND }
 enum class RowStatus { READY, DUPLICATE, CONFLICT, INVALID, ARCHIVED, SKIPPED_APPROVED }
 
@@ -31,6 +33,10 @@ data class MappingOptions(
     val distanceUnitOverride: DistanceUnit? = null,
     val quantityUnitOverride: QuantityUnit? = null,
     val dateFormatOverride: String? = null,
+    /** Order of day and month when an export writes dates such as 03/04/2026. */
+    val dateOrder: DateOrder? = null,
+    /** What a bare "Price" column means when an export does not say. */
+    val priceMeaning: PriceMeaning? = null,
 )
 
 data class RowOutcome(
@@ -52,6 +58,10 @@ data class StagedVehicle(
     val vin: String?, val plate: String?, val insurance: String?, val active: Boolean,
     val distanceUnit: DistanceUnit, val quantityUnit: QuantityUnit, val consumptionRaw: String?, val dateFormat: String,
     val tanks: List<StagedTank>, val warnings: List<String>,
+    /** False when the export names no vehicle, so [name] is only a suggestion taken from the file name. */
+    val named: Boolean = true,
+    val kindHint: String? = null,
+    val purchasePrice: BigDecimal? = null, val purchaseDate: LocalDate? = null, val salePrice: BigDecimal? = null,
 )
 
 data class StagedFuel(
@@ -62,6 +72,9 @@ data class StagedFuel(
     val missed: Boolean, val tankSlot: Int, val fuelFamily: FuelFamily, val fuelCodeRaw: String?,
     val latitude: Double?, val longitude: Double?, val city: String?, val notes: String?, val stationRef: String?,
     val excludedM: Long, val rawConsumption: String?, val weatherRaw: String?, val tankCalcRaw: String?, val contentHash: String,
+    val stationName: String? = null,
+    /** Position in time order, for exports that list the newest fill-up first. */
+    val ordinal: Int = recordNo,
 )
 
 data class StagedCategory(val sourceKey: String, val sourceId: String, val name: String, val priority: Int?, val color: String?)
@@ -71,6 +84,8 @@ data class StagedCost(
     val localDateTime: LocalDateTime, val precision: TimePrecision, val odoRaw: BigDecimal?, val categorySourceId: String?,
     val notes: String?, val amount: BigDecimal?, val isIncome: Boolean, val isTemplate: Boolean, val repeatMonths: Int?,
     val repeatOdoRaw: BigDecimal?, val remindOdoRaw: BigDecimal?, val remindDate: LocalDate?, val contentHash: String,
+    /** Unit of [odoRaw]; null means the vehicle's own unit. */
+    val odoUnit: DistanceUnit? = null,
 )
 
 data class StagedStation(val sourceKey: String, val name: String, val latitude: Double?, val longitude: Double?, val stationId: String?, val description: String?, val countryCode: String?)

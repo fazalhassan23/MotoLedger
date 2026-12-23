@@ -48,6 +48,12 @@ object ProviderHttp {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
+    fun mapCapability(context: Context, optedIn: Boolean): ProviderCapability = when {
+        !optedIn -> ProviderCapability.OPT_IN_DISABLED
+        !isOnline(context) -> ProviderCapability.OFFLINE
+        else -> ProviderCapability.READY
+    }
+
     /** Executes an idempotent request with bounded exponential backoff + jitter and Retry-After respect. */
     suspend fun executeIdempotent(
         request: Request,

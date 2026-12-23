@@ -1,6 +1,7 @@
 package com.pvl.domain
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
 /** A reading on the vehicle's chronological odometer stream. */
@@ -21,6 +22,12 @@ object Odometer {
         data class HigherThanNext(val next: OdoPoint) : Check
     }
 
+    data class JumpWarning(
+        val previous: OdoPoint,
+        val deltaM: Long,
+        val maxPlausibleM: Long,
+    )
+
     /**
      * FR-03 AC1: a reading must not be lower than the latest earlier reading nor higher than the
      * next later one. Equal readings are allowed (zero distance). [excludeId] skips the entry being edited.
@@ -33,6 +40,34 @@ object Odometer {
         if (prev != null && logicalM < prev.logicalM) return Check.LowerThanPrevious(prev)
         if (next != null && logicalM > next.logicalM) return Check.HigherThanNext(next)
         return Check.Ok
+    }
+
+    /**
+     * Flags implausibly large forward odometer jumps so the UI can ask the user to confirm.
+     * Rule: allows up to max(2,500 km, 2,000 km * elapsedDays) between consecutive readings.
+     * Never blocks when the user explicitly confirms.
+     */
+    fun checkJump(
+        stream: List<OdoPoint>,
+        localDateTime: String,
+        ordinal: Int,
+        logicalM: Long,
+        excludeId: String? = null,
+    ): JumpWarning? {
+        val others = stream.filter { it.id != excludeId }
+        val key = localDateTime to ordinal
+        val prev = others.filter { (it.localDateTime to it.ordinal).cmp(key) <= 0 }
+            .maxWithOrNull(compareBy({ it.localDateTime }, { it.ordinal }))
+            ?: return null
+        val deltaM = logicalM - prev.logicalM
+        if (deltaM <= 0L) return null
+        val prevDate = runCatching { LocalDateTime.parse(prev.localDateTime).toLocalDate() }.getOrNull()
+        val curDate = runCatching { LocalDateTime.parse(localDateTime).toLocalDate() }.getOrNull()
+        val elapsedDays = if (prevDate != null && curDate != null) {
+            maxOf(1L, ChronoUnit.DAYS.between(prevDate, curDate))
+        } else 1L
+        val maxPlausibleM = maxOf(2_500_000L, elapsedDays * 2_000_000L)
+        return if (deltaM > maxPlausibleM) JumpWarning(prev, deltaM, maxPlausibleM) else null
     }
 
     private fun Pair<String, Int>.cmp(o: Pair<String, Int>): Int = compareValuesBy(this, o, { it.first }, { it.second })
@@ -96,7 +131,6 @@ object Reminders {
         if (spec.repeatMonths == null && spec.repeatDistanceM == null) return null
         val date = spec.repeatMonths?.let { completedOn.plusMonths(it.toLong()) }
         val odo = if (spec.repeatDistanceM != null && completedOdoM != null) completedOdoM + spec.repeatDistanceM else null
-        if (date == null && odo == null) return null
         return NextSchedule(date, odo, completedOn, completedOdoM)
     }
 }
@@ -110,6 +144,32 @@ object Recurrence {
         intervalMonths != null && intervalMonths > 0 -> anchor.plusMonths(intervalMonths.toLong() * n) // plusMonths clamps to month end
         intervalDays != null && intervalDays > 0 -> anchor.plusDays(intervalDays.toLong() * n)
         else -> anchor
+    }
+
+    /** First occurrence strictly after [after], computed from [anchor]. Returns null if non-repeating. */
+    fun nextAfter(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, after: LocalDate): LocalDate? {
+        val m = intervalMonths?.takeIf { it > 0 }
+        val d = intervalDays?.takeIf { it > 0 }
+        if (m == null && d == null) return null
+        var n = when {
+            !after.isAfter(anchor) -> 0
+            m != null -> maxOf(0L, ChronoUnit.MONTHS.between(anchor, after) / m - 1).toInt()
+            else -> maxOf(0L, ChronoUnit.DAYS.between(anchor, after) / d!!).toInt()
+        }
+        var steps = 0
+        while (steps < 10_000) {
+            val candidate = occurrence(anchor, m, d, n)
+            if (candidate.isAfter(after)) return candidate
+            n++
+            steps++
+        }
+        return null
+    }
+
+    /** First occurrence on or after [onOrAfter], computed from [anchor]. */
+    fun nextOnOrAfter(anchor: LocalDate, intervalMonths: Int?, intervalDays: Int?, onOrAfter: LocalDate): LocalDate? {
+        if (!anchor.isBefore(onOrAfter)) return anchor
+        return nextAfter(anchor, intervalMonths, intervalDays, onOrAfter.minusDays(1))
     }
 
     /** Occurrences in [from, to] inclusive; bounded to [limit] to avoid unbounded catch-up. */

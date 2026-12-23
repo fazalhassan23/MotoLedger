@@ -17,14 +17,16 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.personal.vehicleledger"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.personal.vehicleledger"
+        // Permanent once published. v1.x used com.personal.vehicleledger with a signing key that no
+        // longer exists, so 2.0 installs beside it. The code namespace above is unchanged.
+        applicationId = "io.github.fazalhassan23.motoledger"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        versionCode = 3
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -49,6 +51,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Phones are ARM. Including x86 as well doubles the APK, mostly with map and text reading code.
+            // Debug builds keep every type, for emulators.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -57,6 +62,11 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+    }
+
+    // Static shortcuts need the installed package name, which differs between debug and release.
+    applicationVariants.all {
+        resValue("string", "shortcut_target_package", applicationId)
     }
 
     compileOptions {
@@ -79,8 +89,13 @@ android {
         }
     }
 
+    sourceSets.getByName("test").resources.srcDir("schemas")
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.forkEvery = 1
+        }
     }
 
     lint {
@@ -122,11 +137,14 @@ dependencies {
 
     implementation(libs.play.location)
     implementation(libs.mlkit.text)
+    // ListenableFuture, used in CameraX signatures. Already in the app through androidx.car.app.
+    compileOnly(libs.guava)
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.exifinterface)
+    implementation(libs.maplibre.android)
 
     implementation(libs.glance.appwidget)
     implementation(libs.car.app)
@@ -142,6 +160,8 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.ext)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext)

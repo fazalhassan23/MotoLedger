@@ -29,19 +29,12 @@ import com.pvl.domain.TcoSlice
 import com.pvl.domain.TcoSummary
 import com.pvl.domain.plain
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 private fun colorForCostClass(costClass: CostClass): Color = when (costClass) {
     CostClass.FUEL -> Color(0xFFE67E22)
     CostClass.VARIABLE -> Color(0xFF16A085)
     CostClass.FIXED -> Color(0xFF4F46E5)
     CostClass.DEPRECIATION -> Color(0xFFE11D48)
-}
-
-private fun formatMoney(amount: BigDecimal?, currency: String, privacyMode: Boolean): String {
-    if (amount == null) return "Unavailable"
-    if (privacyMode) return "•••• $currency"
-    return "${amount.setScale(2, RoundingMode.HALF_EVEN).plain()} $currency"
 }
 
 @Composable
@@ -58,7 +51,7 @@ fun TcoDonutChart(
     PremiumCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("TCO Cost Breakdown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Cost Breakdown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 if (selectedSlice != null) {
                     Text(
                         "Tap slice to reset",
@@ -124,7 +117,7 @@ fun TcoDonutChart(
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = selectedSlice?.label ?: "Total TCO",
+                        text = selectedSlice?.label ?: "Gross Costs",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -334,6 +327,10 @@ private fun LegendChip(label: String, color: Color) {
     }
 }
 
+/** Per-distance and per-day figures can be impossible to work out, which is not the same as an unknown amount. */
+private fun moneyOrUnavailable(amount: BigDecimal?, currency: String, privacyMode: Boolean): String =
+    if (amount == null) "Unavailable" else formatMoney(amount, currency, privacyMode)
+
 @Composable
 fun TcoUnitEconomicsCard(
     tco: TcoSummary,
@@ -342,15 +339,15 @@ fun TcoUnitEconomicsCard(
 ) {
     val unit = tco.distanceUnit.label
     val items = buildList {
-        add("Total / $unit" to formatMoney(tco.costPerDistanceUnit, tco.currency, privacyMode))
-        add("Fuel / $unit" to formatMoney(tco.fuelPerDistanceUnit, tco.currency, privacyMode))
-        add("Variable / $unit" to formatMoney(tco.variablePerDistanceUnit, tco.currency, privacyMode))
-        add("Fixed / $unit" to formatMoney(tco.fixedPerDistanceUnit, tco.currency, privacyMode))
-        add("Cost / Day" to formatMoney(tco.costPerDay, tco.currency, privacyMode))
-        add("Cost / Month" to formatMoney(tco.costPerMonth, tco.currency, privacyMode))
-        add("Cost / Year" to formatMoney(tco.costPerYear, tco.currency, privacyMode))
+        add("Total / $unit" to moneyOrUnavailable(tco.costPerDistanceUnit, tco.currency, privacyMode))
+        add("Fuel / $unit" to moneyOrUnavailable(tco.fuelPerDistanceUnit, tco.currency, privacyMode))
+        add("Variable / $unit" to moneyOrUnavailable(tco.variablePerDistanceUnit, tco.currency, privacyMode))
+        add("Fixed / $unit" to moneyOrUnavailable(tco.fixedPerDistanceUnit, tco.currency, privacyMode))
+        add("Cost / Day" to moneyOrUnavailable(tco.costPerDay, tco.currency, privacyMode))
+        add("Cost / Month" to moneyOrUnavailable(tco.costPerMonth, tco.currency, privacyMode))
+        add("Cost / Year" to moneyOrUnavailable(tco.costPerYear, tco.currency, privacyMode))
         val distText = tco.totalDistanceM?.let {
-            "${tco.distanceUnit.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain()} $unit"
+            formatDistance(it, tco.distanceUnit)
         } ?: "Unavailable"
         add("Distance" to distText)
     }

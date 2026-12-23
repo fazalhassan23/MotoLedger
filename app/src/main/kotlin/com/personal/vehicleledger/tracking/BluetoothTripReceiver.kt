@@ -1,20 +1,14 @@
 package com.personal.vehicleledger.tracking
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.personal.vehicleledger.MainActivity
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.VehicleLedgerApp
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +18,7 @@ import kotlinx.coroutines.launch
 /**
  * FR-13 opt-in Bluetooth trip automation receiver.
  * Handles ACL connect/disconnect for user-bound vehicle Bluetooth devices with debounce and
- * safe actionable-notification fallback when Android 12+ blocks background FGS start.
+ * a notification to tap since Android 11, which gives no location to a trip started in the background.
  */
 class BluetoothTripReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -52,29 +46,34 @@ class BluetoothTripReceiver : BroadcastReceiver() {
                 val activeSession = db.tripDao().getActiveSession()
 
                 if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
+                    val deviceLabel = binding.label ?: "Vehicle Bluetooth"
+                    val title = context.getString(R.string.trip_prompt_connected, deviceLabel)
+                    val isSameVehicle = activeSession?.vehicleId == binding.vehicleId
                     if (activeSession == null) {
-                        val started = runCatching {
-                            ContextCompat.startForegroundService(
-                                context,
-                                TripTrackingService.startIntent(context, binding.vehicleId, trigger = "BLUETOOTH")
-                            )
-                        }.isSuccess
-                        if (!started) {
-                            postActionableTripPrompt(context, binding.label ?: "Car Bluetooth", "Tap to start trip tracking")
+                        startOrAsk(context, TripTrackingService.startIntent(context, binding.vehicleId, trigger = "BLUETOOTH")) {
+                            val start = StartTripActivity.startIntent(context, trigger = "BLUETOOTH", vehicleId = binding.vehicleId)
+                            TripPrompt.show(context, title, context.getString(R.string.trip_prompt_start), start)
                         }
-                    } else if (activeSession.status == "PAUSED" && activeSession.vehicleId == binding.vehicleId) {
-                        runCatching {
-                            ContextCompat.startForegroundService(
-                                context,
-                                Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)
-                            )
+                    } else if (isSameVehicle && activeSession.status == "RECORDING") {
+                        cancelPendingDisconnect(context)
+                    } else if (isSameVehicle && activeSession.status in listOf("PAUSED", "RECOVERABLE")) {
+                        if (activeSession.status == "PAUSED") cancelPendingDisconnect(context)
+                        val resume = Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)
+                        startOrAsk(context, resume) {
+                            TripPrompt.show(context, title, context.getString(R.string.trip_prompt_resume), StartTripActivity.resumeIntent(context))
                         }
                     }
                 } else if (action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+                    TripPrompt.clear(context)
                     if (activeSession != null && activeSession.vehicleId == binding.vehicleId) {
-                        val svcAction = if (binding.disconnectPolicy == "PAUSE") TripTrackingService.ACTION_PAUSE else TripTrackingService.ACTION_STOP
                         runCatching {
-                            context.startService(Intent(context, TripTrackingService::class.java).setAction(svcAction))
+                            context.startService(
+                                Intent(context, TripTrackingService::class.java).apply {
+                                    this.action = TripTrackingService.ACTION_BT_DISCONNECT_GRACE
+                                    putExtra(TripTrackingService.EXTRA_DISCONNECT_POLICY, binding.disconnectPolicy)
+                                    putExtra(TripTrackingService.EXTRA_GRACE_SECONDS, binding.graceSeconds)
+                                }
+                            )
                         }
                     }
                 }
@@ -84,24 +83,16 @@ class BluetoothTripReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun postActionableTripPrompt(context: Context, deviceName: String, message: String) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val chId = "pvl_bt_prompt"
-        if (nm.getNotificationChannel(chId) == null) {
-            nm.createNotificationChannel(NotificationChannel(chId, "Trip Automation Prompts", NotificationManager.IMPORTANCE_DEFAULT))
+    /** Since Android 11 a trip started from here would run without location, so [ask] offers it in a notification. */
+    private fun startOrAsk(context: Context, service: Intent, ask: () -> Unit) {
+        val isStarted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
+            runCatching { ContextCompat.startForegroundService(context, service) }.isSuccess
+        if (!isStarted) ask()
+    }
+
+    private fun cancelPendingDisconnect(context: Context) {
+        runCatching {
+            context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_BT_RECONNECTED))
         }
-        val pi = PendingIntent.getActivity(
-            context, 42,
-            Intent(context, MainActivity::class.java).apply { data = Uri.parse("pvl://trips") },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notif = NotificationCompat.Builder(context, chId)
-            .setSmallIcon(R.drawable.ic_notif_trip)
-            .setContentTitle("$deviceName connected")
-            .setContentText(message)
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .build()
-        nm.notify(4102, notif)
     }
 }

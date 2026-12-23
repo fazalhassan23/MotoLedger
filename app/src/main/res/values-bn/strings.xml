@@ -35,6 +35,11 @@
     <string name="trips_recorder_title">ট্রিপ রেকর্ডার</string>
     <string name="trips_start_gps">জিপিএস ট্রিপ শুরু</string>
     <string name="trips_manual_trip">ম্যানুয়াল ট্রিপ</string>
+    <string name="live_trip_title">লাইভ ট্রিপ ট্র্যাকার</string>
+    <string name="trips_open_live_tracker">লাইভ ট্র্যাকার খুলুন</string>
+    <string name="shortcut_add_cost">+ খরচ</string>
+    <string name="fuel_save_entry">জ্বালানি সংরক্ষণ</string>
+    <string name="reminders_log_service">সার্ভিস লগ করুন</string>
 
     <string name="explore_tab_stations">স্টেশন ও দাম</string>
     <string name="explore_tab_routes">রুট প্ল্যানার</string>
@@ -46,6 +51,51 @@
     <string name="more_analytics">অ্যানালিটিক্স ও চার্ট</string>
     <string name="more_reports">রিপোর্ট (PDF / CSV / টেক্সট)</string>
     <string name="more_calculator">জ্বালানি ও রেঞ্জ ক্যালকুলেটর</string>
-    <string name="more_backup">ব্যাকআপ, রিস্টোর ও Fuelio ইমপোর্ট</string>
-    <string name="more_settings">সেটিংস, প্রোভাইডার ও সহায়তা</string>
+    <string name="more_backup">ব্যাকআপ, রিস্টোর ও ইমপোর্ট</string>
+    <string name="more_settings">সেটিংস ও সহায়তা</string>
+
+    <string name="action_more_options">আরও অপশন</string>
+    <string name="action_go_to_garage">গ্যারেজে যান</string>
+    <string name="home_this_month">এই মাস</string>
+    <string name="home_last_month">গত মাস</string>
+    <string name="home_fuel_economy">মাইলেজ</string>
+    <string name="home_no_fills">এখনো কোনো ফিল নেই</string>
+    <string name="home_needs_full_fills">২টি ফুল ফিল যোগ করুন</string>
+    <string name="home_economy_better">আগের ফিলের চেয়ে ভালো</string>
+    <string name="home_economy_worse">আগের ফিলের চেয়ে খারাপ</string>
+    <string name="home_stations">স্থানীয় স্টেশন ও দাম</string>
+    <string name="home_stations_hint">দাম তুলনা করতে আপনার স্টেশনগুলো সংরক্ষণ করুন।</string>
+    <string name="home_recent_empty">এখনো কোনো এন্ট্রি নেই। উপরে জ্বালানি বা খরচ যোগ করুন।</string>
+    <string name="home_reminders_ok">সব রিমাইন্ডার ঠিক আছে</string>
+    <string name="home_reminders_none">কোনো রিমাইন্ডার নেই</string>
+    <plurals name="home_reminders_due">
+        <item quantity="one">%dটি রিমাইন্ডার দেখা দরকার</item>
+        <item quantity="other">%dটি রিমাইন্ডার দেখা দরকার</item>
+    </plurals>
+    <plurals name="home_measured_fills">
+        <item quantity="one">%dটি পরিমাপকৃত ফিল</item>
+        <item quantity="other">%dটি পরিমাপকৃত ফিল</item>
+    </plurals>
+    <plurals name="trips_summary">
+        <item quantity="one">%1$dটি ট্রিপ • মোট %2$s</item>
+        <item quantity="other">%1$dটি ট্রিপ • মোট %2$s</item>
+    </plurals>
+    <string name="trip_start_needs_permission">ট্রিপ রেকর্ড করতে MotoLedger-কে সুনির্দিষ্ট লোকেশনের অনুমতি দিন।</string>
+    <string name="trip_start_needs_location_on">ট্রিপ রেকর্ড করতে ফোনের লোকেশন চালু করুন।</string>
+    <string name="trip_start_needs_vehicle">আগে একটি গাড়ি যোগ করুন, তারপর ট্রিপ শুরু করুন।</string>
+    <string name="trip_start_failed">ট্রিপ শুরু করা যায়নি। ট্রিপ পাতায় আবার চেষ্টা করুন।</string>
+    <string name="trip_not_recording_title">ট্রিপ রেকর্ড হচ্ছে না</string>
+    <string name="trip_not_recording_text">আবার চেষ্টা করতে ট্যাপ করুন</string>
+    <string name="trip_prompt_start">ট্রিপ রেকর্ড শুরু করতে ট্যাপ করুন</string>
+    <string name="trip_prompt_resume">ট্রিপ আবার চালু করতে ট্যাপ করুন</string>
+    <string name="trip_prompt_connected">%s সংযুক্ত হয়েছে</string>
+    <string name="trip_map_toggle">ম্যাপ</string>
+    <string name="trip_map_description">ট্রিপের রুটের ম্যাপ</string>
+    <string name="trip_map_loading">ম্যাপ লোড হচ্ছে…</string>
+    <string name="trip_map_unavailable">ম্যাপ পাওয়া যাচ্ছে না। অফলাইন রুট দেখানো হচ্ছে।</string>
+    <string name="trip_map_attribution">OpenFreeMap © OpenMapTiles, ডেটা: OpenStreetMap</string>
+    <string name="trip_map_consent_title">ট্রিপের পেছনে রাস্তার ম্যাপ দেখাবেন?</string>
+    <string name="trip_map_consent_body">ম্যাপটি OpenFreeMap থেকে আসে। আপনি যে এলাকা দেখছেন, ফোন সেই এলাকার ম্যাপ চায়। তাই তারা মোটামুটি বুঝতে পারে ট্রিপটি কোথায় ছিল, এবং আপনার আইপি ঠিকানা দেখতে পায়। রেকর্ড করা রুট পাঠানো হয় না। ম্যাপ বন্ধ থাকলে ইন্টারনেট ছাড়াই রুট আঁকা হয়।</string>
+    <string name="trip_map_consent_confirm">ম্যাপ চালু করুন</string>
+    <string name="trip_map_consent_dismiss">বন্ধ থাকুক</string>
 </resources>

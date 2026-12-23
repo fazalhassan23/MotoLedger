@@ -184,6 +184,20 @@ class TripMathTest {
         assertEquals(listOf(null, "DUPLICATE", "LOW_ACCURACY", "IMPOSSIBLE_JUMP", null), d.map { it.reason })
     }
 
+    @Test fun `C3 resuming after reboot in a new segment accepts smaller elapsedMs`() {
+        val pts = listOf(
+            s(500_000, 23.70, 90.40, seg = 0),
+            s(510_000, 23.701, 90.40, seg = 0),
+            // Phone rebooted: elapsedMs restarts at 5_000 in new segment 1
+            s(5_000, 23.702, 90.40, seg = 1),
+            s(15_000, 23.703, 90.40, seg = 1),
+        )
+        val decs = TripMath.filter(pts)
+        assertTrue("All post-reboot points in new segment should be accepted: ${decs.map { it.reason }}", decs.all { it.accepted })
+        val st = TripMath.stats(decs.filter { it.accepted }.map { it.sample })
+        assertTrue(st.distanceM > 200.0)
+    }
+
     @Test fun `TC-FR-14-AC3-01 overnight work window and weekday selection`() {
         val rule = WorkRule(setOf(DayOfWeek.MONDAY), 22 * 60, 6 * 60)
         assertTrue(rule.isWork(LocalDateTime.of(2026, 12, 7, 23, 0)))  // Monday night
