@@ -1,5 +1,9 @@
 # Test & Verification Report
 
+## New launcher icon (2026-12-23)
+
+Replaced the adaptive icon background and foreground and added a monochrome layer. Ran `:core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (JDK 17, SDK 34): `BUILD SUCCESSFUL in 1m 53s`, domain `62` tests and app `71` tests with `0` failures, lint `0` errors and `22` warnings, none about icons. All three layers were rendered from the app's resources with Robolectric native graphics and checked by eye. After merging the design, import and release work below, the same tasks (SDK 36): `BUILD SUCCESSFUL in 6m 28s`, domain `78` and app `124` tests with `0` failures, lint `0` errors and `48` warnings, none about icons. Not checked on a phone or emulator; no release build was made with the new icon.
+
 ## Imports from other apps (2026-12-23)
 
 Ran in a Linux cloud container (JDK 17, Android SDK 34):
