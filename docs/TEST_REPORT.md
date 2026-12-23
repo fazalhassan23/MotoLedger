@@ -1,5 +1,14 @@
 # Test & Verification Report
 
+## Stops without movement (2026-12-23)
+
+An emulator test found that a stop of about 200 seconds was not counted when the phone did not move, because the app asked for GPS updates only after 10 m of movement. It now takes a fix every 5 seconds all the time, as it already did while moving, and `StillnessFilter` leaves out those within 10 m of the last recorded point. A stop is recorded as one point when it ends, plus one every three minutes, which is when the live page counts it. Pausing ends a stop, as it already ended distance and active time, so the saved length no longer includes the pause.
+
+- Battery: GPS stays at the same accuracy and interval. Android's documentation says a minimum distance is not a dependable way to save power. A stopped phone now handles a fix every 5 seconds but writes to the database only about 20 times an hour. The real battery use was not measured.
+- `StillnessFilterTest` checks that one hour of small GPS wobble counts as one stop and adds no distance. A new test in `RetestRound2Test` runs the recording service through a 200-second stop without movement, and a second stop that lasts until recording ends. It also checks that the first one is counted before the phone moves on.
+- `:core:domain:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug`: `BUILD SUCCESSFUL in 4m 24s`, together with the speed and dialog changes below. Domain `88` and app `159` tests, `0` failures, lint `0` errors, `48` warnings. The six flows of `EndToEndInstrumentationTest` passed in a temporary Robolectric copy.
+- An emulator check of the first version, with a fix sent every 5 seconds, found one saved stop after 200 seconds, both when driving on and when ending the trip, and none after 60 seconds. Pausing during a stop did not crash or add distance. It also showed that the live page counted a stop only after driving on, and that a saved stop included a pause. Both are fixed since, and not checked on the emulator again yet.
+
 ## Speed with long histories (2026-12-23)
 
 Measured with made-up data: 2,501 fills, 4,000 costs, 3,500 trips and one trip of 5,400 GPS points. A temporary Robolectric test opened the real screens in the cloud container (JDK 17, SDK 36), before and after, and read the CPU time of the main thread. Phones are slower, so only the difference matters. Medians of 3 to 9 runs, unless noted:

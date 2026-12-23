@@ -37,6 +37,7 @@ import com.pvl.domain.Geo
 import com.pvl.domain.GeoPoint
 import com.pvl.domain.GpsSample
 import com.pvl.domain.SampleDecision
+import com.pvl.domain.StillnessFilter
 import com.pvl.domain.TripMath
 import com.pvl.domain.WrongStartDetector
 import com.pvl.domain.WorkRule
@@ -63,6 +64,7 @@ class TripTrackingService : LifecycleService() {
     private var platformListener: LocationListener? = null
     private val acceptedSamples = mutableListOf<GpsSample>()
     private val wrongStart = WrongStartDetector()
+    private val stillness = StillnessFilter()
     private var seqCounter = 0
     private var sessionContext: LiveTripSessionContext? = null
     private var runtimeState = TrackingSessionRuntimeState()
@@ -268,6 +270,7 @@ class TripTrackingService : LifecycleService() {
         stopAnchor = null
         stopCountedForAnchor = false
         incrementalStopsCount = 0
+        stillness.finish()
         runtimeState = initialRuntime
         hydratedTripId = tripId
         sessionContext = LiveTripNotification.loadSessionContext(db, vehicleId, tripId, trigger, localStart)
@@ -281,6 +284,7 @@ class TripTrackingService : LifecycleService() {
         if (s.status != "RECORDING") return@withLock
         stopLocationUpdates()
         ensureHydrated(s)
+        recordEndOfStop(s)
         val now = System.currentTimeMillis()
         val segElapsed = (now - (runtimeState.segmentStartedMs ?: s.lastCheckpointMs ?: s.startedMs)).coerceAtLeast(0L)
         runtimeState = runtimeState.copy(
@@ -339,6 +343,7 @@ class TripTrackingService : LifecycleService() {
             return@withLock
         }
 
+        recordEndOfStop(session)
         val pts = db.tripDao().getPoints(tripId).filter { it.accepted == 1 }.map {
             GpsSample(
                 epochMs = it.capturedMs,
@@ -423,6 +428,7 @@ class TripTrackingService : LifecycleService() {
         stopAnchor = null
         stopCountedForAnchor = false
         incrementalStopsCount = 0
+        stillness.finish()
         runtimeState = TrackingSessionRuntimeState()
         lastNotifUpdateElapsedMs = 0L
     }
@@ -433,9 +439,9 @@ class TripTrackingService : LifecycleService() {
         if (!fine && !coarse) return
         try {
             val client = LocationServices.getFusedLocationProviderClient(this).also { fusedClient = it }
-            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
-                .setMinUpdateDistanceMeters(10f)
-                .build()
+            // No minimum distance: a phone that stays put must still report, or its stop goes unnoticed.
+            // StillnessFilter keeps those fixes from being written one by one.
+            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L).build()
             val cb = object : LocationCallback() {
                 override fun onLocationResult(res: LocationResult) {
                     res.locations.forEach { onNewLocation(it) }
@@ -450,7 +456,7 @@ class TripTrackingService : LifecycleService() {
             platformManager = lm
             val listener = LocationListener { loc -> onNewLocation(loc) }.also { platformListener = it }
             try {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5_000L, 10f, listener, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5_000L, 0f, listener, Looper.getMainLooper())
             } catch (_: SecurityException) {
                 stopSelf()
             }
@@ -491,11 +497,22 @@ class TripTrackingService : LifecycleService() {
             altitudeM = if (loc.hasAltitude()) loc.altitude else null,
             segment = s.segmentNo,
         )
+        stillness.toRecord(sample).forEach { record(s, it) }
+    }
+
+    /** Recording is ending or pausing, so a stop that is under way ends here too. */
+    private suspend fun recordEndOfStop(session: TrackingSessionEntity) {
+        stillness.finish()?.let { record(session, it) }
+    }
+
+    private suspend fun record(s: TrackingSessionEntity, sample: GpsSample) {
+        val tripId = s.tripId ?: return
+        val db = app.container.db
         val filterCfg = FilterConfig()
         val prevSample = acceptedSamples.lastOrNull()
         var d = TripMath.filterSample(prevSample, sample, filterCfg)
         wrongStart.onDecision(acceptedSamples, d)?.let { trueStart ->
-            replaceWrongStart(s.tripId, trueStart.dropLast(1), filterCfg)
+            replaceWrongStart(tripId, trueStart.dropLast(1), filterCfg)
             d = SampleDecision(sample, accepted = true, reason = null)
         }
         val instantSpeedMps = if (d.accepted) accept(sample, filterCfg) else null
@@ -503,7 +520,7 @@ class TripTrackingService : LifecycleService() {
         db.tripDao().insertPoints(
             listOf(
                 TripPointEntity(
-                    tripId = s.tripId,
+                    tripId = tripId,
                     seq = seq,
                     segmentNo = sample.segment,
                     capturedMs = sample.epochMs,

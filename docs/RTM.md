@@ -35,7 +35,7 @@
 | FR-11 | Reminders (date OR odo), predictive ETA, completion + undo | `Reminders`, `Analytics.predictServiceEta`, `ReminderCheckWorker` | `RemindersTest`, `AnalyticsTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-12 | GPS trip recording FGS, Quick Settings Tile & recovery | `TripTrackingService.kt`, `QuickTripTileService.kt`, `TripsScreens.kt` | `DatabaseAndLedgerTest` (partial unique index) | Implemented & Compiled (Live Device Run Pending) |
 | FR-13 | Bluetooth car automation, work schedules & fallback prompt | `BluetoothTripReceiver.kt`, `TripAutomationDialog`, `BluetoothBindingEntity` | `DatabaseAndLedgerTest` (BT + WorkRule) | Implemented & Tested (Adapter/DB); Physical Car Pending |
-| FR-14 | Trip log, stop markers, scrubber, editor, work rules, GPX | `Trips.kt`, `GpxCodec.kt`, `TripDetailScreen` | `TripMathTest`, `GpxAndArchiveTest`, `e2e_04` | Implemented & Emulator-Tested |
+| FR-14 | Trip log, stop markers, scrubber, editor, work rules, GPX | `Trips.kt`, `GpxCodec.kt`, `TripDetailScreen` | `TripMathTest`, `StillnessFilterTest`, `GpxAndArchiveTest`, `e2e_04` | Implemented & Emulator-Tested |
 | FR-15 | Deep Analytics (ranges, leaderboard, anomaly, tax mileage) | `Analytics.kt`, `AnalyticsScreen`, `HomeScreen.kt` | `ConsumptionEngineTest`, `AnalyticsTest`, `e2e_02` | Implemented & Emulator-Tested |
 | FR-16 | All 9 offline reports + branded PDF with vector charts | `ReportBuilder.kt`, `PdfReportRenderer`, `ReportsScreen` | `NativeBackupAndReportTest`, `PdfAndProviderTest`, `e2e_02` | Implemented & Emulator-Tested |
 | FR-17 | Calculator (4 modes, usable reserve range) | `TripCalculator`, `CalculatorScreen` | `CalculatorAndPlannerTest`, `e2e_02` | Implemented & Emulator-Tested |

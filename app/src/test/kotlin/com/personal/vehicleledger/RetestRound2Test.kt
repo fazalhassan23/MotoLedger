@@ -10,6 +10,7 @@ import com.personal.vehicleledger.data.db.*
 import com.personal.vehicleledger.tracking.*
 import com.personal.vehicleledger.ui.MainViewModel
 import com.pvl.domain.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -104,6 +105,24 @@ class RetestRound2Test {
         val pts = c.db.tripDao().getPoints(sess.tripId!!).filter { it.accepted == 1 }.map { GpsSample(epochMs = it.capturedMs, elapsedMs = it.elapsedNanos!! / 1_000_000, lat = it.latitude, lon = it.longitude, accuracyM = it.accuracyM, speedMps = it.speedMps, altitudeM = it.altitudeM, segment = it.segmentNo) }
         assertEquals(1, TripMath.stats(pts).stops.size)
         assertEquals(1, LiveTripNotification.parseRuntimeState(sess.stateJson)!!.stopsCount)
+    }
+    @Test fun stopIsCountedWhenThePhoneDoesNotMove() = runBlocking {
+        val v = veh(); val s = svc(v); var t = 0L; var lat = 23.8
+        repeat(10) { s.processLocationSample(loc(lat, t)); lat += 0.0005; t += 5000 }
+        lat -= 0.0005; repeat(40) { s.processLocationSample(loc(lat, t)); t += 5000 } // 200 s in one place
+        val whileStopped = LiveTripNotification.parseRuntimeState(c.db.tripDao().getActiveSession()!!.stateJson)!!
+        assertEquals("counted before driving on", 1, whileStopped.stopsCount)
+        repeat(10) { lat += 0.0005; s.processLocationSample(loc(lat, t)); t += 5000 }
+        val sess = c.db.tripDao().getActiveSession()!!
+        val live = LiveTripNotification.parseRuntimeState(sess.stateJson)!!
+        assertEquals(1, live.stopsCount)
+        assertEquals(19 * 55.6, live.distanceM.toDouble(), 2.0)
+        assertEquals("only two points for the whole stop", 22, c.db.tripDao().getPoints(sess.tripId!!).size)
+        // Another stop, and recording ends before the phone moves again.
+        repeat(38) { s.processLocationSample(loc(lat, t)); t += 5000 }
+        s.onStartCommand(android.content.Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP), 0, 2)
+        s.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
+        assertEquals(2, c.db.tripDao().observeStops(sess.tripId!!).first().size)
     }
     @Test fun wrongFirstFixDoesNotHoldBackTheTrip() = runBlocking {
         val s = svc(veh())
