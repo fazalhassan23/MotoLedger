@@ -89,4 +89,13 @@
     <string name="trip_prompt_start">Tap to start recording the trip</string>
     <string name="trip_prompt_resume">Tap to resume the trip</string>
     <string name="trip_prompt_connected">%s connected</string>
+    <string name="trip_map_toggle">Map</string>
+    <string name="trip_map_description">Map of the trip route</string>
+    <string name="trip_map_loading">Loading map…</string>
+    <string name="trip_map_unavailable">Map not available. Showing the offline trail.</string>
+    <string name="trip_map_attribution">OpenFreeMap © OpenMapTiles, data from OpenStreetMap</string>
+    <string name="trip_map_consent_title">Show streets behind your trips?</string>
+    <string name="trip_map_consent_body">The map comes from OpenFreeMap. Your phone asks it for the area you are looking at, so it can tell roughly where the trip was, and it sees your IP address. Your recorded route is not sent. With the map off, the route is drawn without internet.</string>
+    <string name="trip_map_consent_confirm">Turn on map</string>
+    <string name="trip_map_consent_dismiss">Keep it off</string>
 </resources>

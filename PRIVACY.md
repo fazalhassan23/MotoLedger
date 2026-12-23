@@ -26,7 +26,7 @@ These are off until you turn them on or set them up. Each request goes from your
 |---|---|
 | Weather (Open-Meteo) | The location and date of the entry |
 | Nearby stations (Overpass, OpenStreetMap) | The area being searched |
-| Map background (OpenStreetMap) | The map area being viewed |
+| Map behind trips ([OpenFreeMap](https://openfreemap.org/privacy/)) | The map area being viewed, which shows roughly where a trip was. The recorded route itself is not sent. |
 | Route planning (OpenRouteService) | The points of the route and your own API key |
 | Price feed | A request to the web address you enter |
 | Cloud backup (Google Drive or Dropbox) | Your backup file, sent to your own account. Backups you upload by hand can be encrypted with a password; automatic ones are not encrypted. |

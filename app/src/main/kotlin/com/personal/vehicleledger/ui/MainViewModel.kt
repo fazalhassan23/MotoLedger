@@ -25,6 +25,7 @@ import com.personal.vehicleledger.importexport.ReconciliationReport
 import com.personal.vehicleledger.providers.CapabilityEntry
 import com.personal.vehicleledger.providers.OcrScanResult
 import com.personal.vehicleledger.providers.ProviderCapability
+import com.personal.vehicleledger.providers.ProviderHttp
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
@@ -954,6 +955,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             CapabilityEntry("Station POIs", "Overpass / OSM", container.stationProviders.poiCapability(prefs.stationOverpassOptIn), "Local stations always offline; OSM POIs opt-in."),
             CapabilityEntry("Live Fuel Prices (BD)", "Configurable Feed", container.stationProviders.livePriceFeedCapability(prefs.customPriceFeedUrl), "No default live Bangladesh price dataset; local ledger active."),
             CapabilityEntry("Route Planner", "OpenRouteService", container.routingProvider.capability(), "Requires user ORS API key; manual distance always available."),
+            CapabilityEntry("Trip Map", "OpenFreeMap", ProviderHttp.mapCapability(getApplication(), prefs.openFreeMapOptIn), "Opt-in streets behind trips; the offline trail always works."),
             CapabilityEntry("Traffic Layer", "Route Provider", ProviderCapability.UNSUPPORTED, "Live traffic unavailable without commercial traffic tier."),
             CapabilityEntry("Cloud Backup", prefs.cloudProvider, container.cloudBackup.capability(prefs.cloudProvider), "SAF Drive/Dropbox works without OAuth config; direct OAuth requires client ID + PKCE."),
         )

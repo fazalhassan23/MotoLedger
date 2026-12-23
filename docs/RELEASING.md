@@ -24,6 +24,8 @@ On Google Play, use Play App Signing. Google then holds the key that signs insta
 4. Install the APK on a phone and check fuel entry, trip recording, the camera, and backup and restore. Also check that the keyboard and system bars cover nothing, with both gesture and three-button navigation.
 5. Upload `app-release.apk` to a GitHub release, or `app-release.aab` to Google Play. Keep `app/build/outputs/mapping/release/mapping.txt` to read crash logs.
 
+Release builds contain ARM code only, which keeps the APK about as small as before the map was added. An emulator needs a system image that can run ARM apps, or a debug build. On emulators the map shows no place names, a [known MapLibre problem](https://github.com/maplibre/maplibre-native/issues/3648); check those on a phone.
+
 ## Moving records from 1.x
 
 2.0 installs beside 1.x, so nothing is lost while moving.
@@ -44,4 +46,4 @@ API keys and cloud sign-ins are left out of backups on purpose and need to be en
 - Data safety form: ML Kit sends Google device information, an installation identifier and diagnostics, so declare those. The optional online services send location when turned on. Check the [ML Kit disclosure](https://developers.google.com/ml-kit/android-data-disclosure) when filling it in.
 - Foreground service declaration: type `location`, used to record a trip the user starts, with a visible notification. Google asks for a short video of it.
 - The app includes an Android Auto screen, so Google also reviews it against the car app rules.
-- The public OpenStreetMap tile server is meant for light use. Move to a hosted tile provider before the app has many users.
+- The trip map uses OpenFreeMap, which is free, needs no key and has no set limit, but may stop [without notice](https://openfreemap.org/tos/). Trips then show the offline trail. The two style addresses are in `OnlineTripMap.kt`. A new provider also needs a new consent setting, so people are asked again, and an update to PRIVACY.md.
