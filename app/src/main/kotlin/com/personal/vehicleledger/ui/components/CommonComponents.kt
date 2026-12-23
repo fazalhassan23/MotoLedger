@@ -344,7 +344,7 @@ fun ActiveVehicleHeroCard(
                     odometer?.let { HeroGlassPill("Odo $it") }
                     HeroGlassPill(fuelLabel)
                     tank?.capacityDecimal?.let { cap ->
-                        HeroGlassPill("${cap.toDecimalStringClean()} ${tank.displayUnit}")
+                        HeroGlassPill(formatQuantity(cap.toDecimalStringClean(), tank.displayUnit))
                     }
                     HeroGlassPill("${vehicle.currency} · ${vehicle.distanceUnit}")
                 }
@@ -403,6 +403,7 @@ fun ConfirmDialog(
     title: String,
     body: String,
     confirmText: String = "Confirm",
+    dismissText: String = "Cancel",
     destructive: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -420,8 +421,19 @@ fun ConfirmDialog(
             ) { Text(confirmText) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(dismissText) }
         },
+    )
+}
+
+/** Shown wherever a screen needs a vehicle and there is none yet. */
+@Composable
+fun NoVehicleState(onAddVehicle: () -> Unit) {
+    EmptyStateCard(
+        title = "Add a vehicle first",
+        message = "Fuel, costs, trips and reminders are kept separately for each vehicle.",
+        actionLabel = "Add vehicle",
+        onAction = onAddVehicle,
     )
 }
 
@@ -801,7 +813,7 @@ fun DatePickerField(
 fun humanizeFillKind(raw: String): String = when (raw.uppercase()) {
     "FULL" -> "Full"
     "PARTIAL" -> "Partial"
-    "VIRTUAL" -> "Gauge Level"
+    "VIRTUAL" -> "By gauge"
     "UNKNOWN" -> "Unknown"
     else -> raw.lowercase().replaceFirstChar { it.uppercase() }
 }

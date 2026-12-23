@@ -15,6 +15,7 @@ import com.google.android.gms.location.LocationServices
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.personal.vehicleledger.data.AppPreferences
 import com.personal.vehicleledger.data.LedgerRepository
+import com.personal.vehicleledger.data.RegionDefaults
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.data.db.*
@@ -27,6 +28,7 @@ import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
+import com.personal.vehicleledger.ui.vehicle.VehicleDraft
 import com.personal.vehicleledger.widgets.DashboardWidget
 import com.personal.vehicleledger.widgets.QuickTripWidget
 import com.pvl.domain.*
@@ -42,14 +44,14 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.resume
 import java.math.BigDecimal
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 data class MainUiState(
+    /** True until the first read from disk, so screens don't claim there are no vehicles yet. */
+    val isLoading: Boolean = false,
     val prefs: AppPreferences = AppPreferences(),
     val vehicles: List<VehicleEntity> = emptyList(),
     val activeVehicle: VehicleEntity? = null,
@@ -90,19 +92,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val vehiclesFlow: StateFlow<List<VehicleEntity>> = repo.observeVehicles()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val activeVehicleFlow: StateFlow<VehicleEntity?> = combine(vehiclesFlow, prefsFlow) { list, prefs ->
-        val activeOnly = list.filter { it.archived == 0 }
-        activeOnly.firstOrNull { it.id == prefs.activeVehicleId } ?: activeOnly.firstOrNull()
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val activeVehicleFlow: StateFlow<VehicleEntity?> = combine(vehiclesFlow, prefsFlow, ::resolveActiveVehicle)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val uiState: StateFlow<MainUiState> = combine(
-        prefsFlow,
-        vehiclesFlow,
-        activeVehicleFlow,
+        container.prefs.preferences,
+        repo.observeVehicles(),
         repo.observeCostCategories(),
         repo.observeTripCategories(),
-    ) { prefs, vehicles, active, costCats, tripCats ->
-        Tuple5(prefs, vehicles, active, costCats, tripCats)
+    ) { prefs, vehicles, costCats, tripCats ->
+        Tuple5(prefs, vehicles, resolveActiveVehicle(vehicles, prefs), costCats, tripCats)
     }.flatMapLatest { (prefs, vehicles, active, costCats, tripCats) ->
         if (active == null) {
             combine(
@@ -175,7 +174,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState(isLoading = true))
+
+    private fun resolveActiveVehicle(vehicles: List<VehicleEntity>, prefs: AppPreferences): VehicleEntity? {
+        val current = vehicles.filter { it.archived == 0 }
+        return current.firstOrNull { it.id == prefs.activeVehicleId } ?: current.firstOrNull()
+    }
 
     fun notify(msg: String) {
         _message.tryEmit(msg)
@@ -196,42 +200,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateVehicle(
-        existing: VehicleEntity,
-        name: String,
-        kind: String,
-        make: String?,
-        model: String?,
-        year: Int?,
-        vin: String?,
-        plate: String?,
-        insuranceRef: String?,
-        purchasePrice: BigDecimal? = existing.purchasePriceDecimal?.toDecimalOrNull(),
-        purchaseDate: String? = existing.purchaseDate,
-        resaleValue: BigDecimal? = existing.resaleValueDecimal?.toDecimalOrNull(),
-    ) = viewModelScope.launch {
-        if (name.isBlank()) {
-            notify("Vehicle name is required")
-            return@launch
-        }
-        db.vehicleDao().upsert(
-            existing.copy(
-                name = name.trim(),
-                kind = kind,
-                make = make?.trim()?.ifEmpty { null },
-                model = model?.trim()?.ifEmpty { null },
-                modelYear = year,
-                vin = vin?.trim()?.ifEmpty { null },
-                plate = plate?.trim()?.ifEmpty { null },
-                insuranceRef = insuranceRef?.trim()?.ifEmpty { null },
-                purchasePriceDecimal = purchasePrice?.plain(),
-                purchaseDate = purchaseDate?.trim()?.ifEmpty { null },
-                resaleValueDecimal = resaleValue?.plain(),
-                updatedMs = System.currentTimeMillis(),
+    /** Saves [draft] over [existing], or as a new vehicle that becomes the active one. */
+    suspend fun saveVehicle(existing: VehicleEntity?, draft: VehicleDraft): DomainResult<String> {
+        if (existing != null) {
+            db.vehicleDao().upsert(
+                existing.copy(
+                    name = draft.name,
+                    kind = draft.kind,
+                    make = draft.make,
+                    model = draft.model,
+                    modelYear = draft.year,
+                    vin = draft.vin,
+                    plate = draft.plate,
+                    insuranceRef = draft.insuranceRef,
+                    purchasePriceDecimal = draft.purchasePrice?.plain(),
+                    purchaseDate = draft.purchaseDate,
+                    resaleValueDecimal = draft.resaleValue?.plain(),
+                    updatedMs = System.currentTimeMillis(),
+                )
             )
+            refreshWidgets()
+            return DomainResult.Ok(existing.id)
+        }
+        val prefs = container.prefs.current()
+        val volumeUnit = runCatching { QuantityUnit.valueOf(prefs.defaultQuantityUnit) }.getOrNull()
+            ?.takeIf { it.dimension == Dimension.VOLUME } ?: QuantityUnit.L
+        val created = repo.createVehicleWithDefaultTank(
+            name = draft.name, kind = draft.kind, make = draft.make, model = draft.model, modelYear = draft.year,
+            vin = draft.vin, plate = draft.plate, insuranceRef = draft.insuranceRef,
+            currency = draft.currency, distanceUnit = draft.distanceUnit, timezone = prefs.defaultTimezone,
+            fuelFamily = draft.fuelFamily, tankCapacity = draft.capacity, tankReserve = draft.reserve,
+            initialOdoRaw = draft.odometer, purchasePrice = draft.purchasePrice,
+            purchaseDate = draft.purchaseDate, resaleValue = draft.resaleValue,
+            volumeUnit = volumeUnit,
+            volumeEconomyUnit = RegionDefaults.from().economyUnitFor(volumeUnit, draft.distanceUnit),
         )
-        refreshWidgets()
-        notify("Vehicle updated")
+        if (created is DomainResult.Ok) {
+            container.prefs.setActiveVehicle(created.value)
+            refreshWidgets()
+        }
+        return created
     }
 
     fun updateTank(
@@ -247,46 +255,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         if (displayUnit.dimension.name != existing.dimension || economyUnit.dimension.name != existing.dimension) {
-            notify("Incompatible unit dimension for this tank")
+            notify("That unit doesn't fit this fuel")
             return@launch
         }
         repo.updateTank(existing, name, displayUnit, economyUnit, capacity, reserve)
         refreshWidgets()
         notify("Tank updated")
-    }
-
-    fun addVehicle(
-        name: String,
-        kind: String,
-        make: String?,
-        model: String?,
-        year: Int?,
-        vin: String?,
-        plate: String?,
-        currency: String,
-        distanceUnit: DistanceUnit,
-        fuelFamily: FuelFamily,
-        capacity: BigDecimal?,
-        reserve: BigDecimal?,
-        initialOdo: BigDecimal?,
-        purchasePrice: BigDecimal? = null,
-        purchaseDate: String? = null,
-        resaleValue: BigDecimal? = null,
-    ) = viewModelScope.launch {
-        when (val res = repo.createVehicleWithDefaultTank(
-            name = name, kind = kind, make = make, model = model, modelYear = year,
-            vin = vin, plate = plate, currency = currency, distanceUnit = distanceUnit,
-            timezone = prefsFlow.value.defaultTimezone, fuelFamily = fuelFamily,
-            tankCapacity = capacity, tankReserve = reserve, initialOdoRaw = initialOdo,
-            purchasePrice = purchasePrice, purchaseDate = purchaseDate, resaleValue = resaleValue,
-        )) {
-            is DomainResult.Ok -> {
-                container.prefs.setActiveVehicle(res.value)
-                refreshWidgets()
-                notify("Vehicle added")
-            }
-            is DomainResult.Err -> notify(res.error.describe())
-        }
     }
 
     fun archiveVehicle(v: VehicleEntity, archived: Boolean) = viewModelScope.launch {
@@ -297,6 +271,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteVehicle(vehicleId: String) = viewModelScope.launch {
         repo.deleteVehicleAndCleanupMedia(vehicleId)
         notify("Vehicle deleted")
+    }
+
+    fun snoozeBackupReminder(days: Long) = viewModelScope.launch {
+        container.prefs.update { it.copy(backupReminderSnoozedUntil = LocalDate.now().plusDays(days).toString()) }
     }
 
     fun addSecondTank(vehicleId: String, name: String, fuelFamily: FuelFamily, capacity: BigDecimal?, reserve: BigDecimal?) = viewModelScope.launch {
@@ -345,7 +323,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteFuel(fuelId: String) = viewModelScope.launch {
         repo.deleteFuelEntry(fuelId)
         refreshWidgets()
-        notify("Fuel record deleted")
+        notify("Fuel entry deleted")
     }
 
     suspend fun saveCost(cmd: SaveCostCommand, attachUri: Uri?): DomainResult<String> {
@@ -364,16 +342,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteCost(costId: String) = viewModelScope.launch {
         repo.deleteCostEntry(costId)
-        notify("Cost record deleted")
+        notify("Cost deleted")
     }
 
-    fun addCostCategory(name: String) = viewModelScope.launch {
-        if (name.isBlank()) return@launch
-        val count = db.costDao().getCategories().size
-        db.costDao().upsertCategory(
-            CostCategoryEntity(UUID.randomUUID().toString(), name.trim(), sortOrder = count + 1, createdMs = System.currentTimeMillis())
+    /** Returns the id of the category called [name], creating it when there is none yet. */
+    suspend fun addCostCategory(name: String): String {
+        val wanted = name.trim()
+        val categories = db.costDao().getCategories()
+        categories.firstOrNull { it.archived == 0 && it.name.equals(wanted, ignoreCase = true) }?.let { return it.id }
+        val category = CostCategoryEntity(
+            UUID.randomUUID().toString(), wanted, sortOrder = categories.size + 1, createdMs = System.currentTimeMillis(),
         )
-        notify("Category added")
+        db.costDao().upsertCategory(category)
+        return category.id
     }
 
     fun saveReminder(
@@ -388,7 +369,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         note: String?,
     ) = viewModelScope.launch {
         if (title.isBlank() || (dueDate == null && dueOdoM == null)) {
-            notify("Provide a title and either a due date or odometer target")
+            notify("Enter a title and a due date or odometer")
             return@launch
         }
         val now = System.currentTimeMillis()
@@ -503,7 +484,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteRecurringTemplate(templateId: String) = viewModelScope.launch {
         db.costDao().deleteTemplateById(templateId)
-        notify("Recurring schedule deleted (past costs kept)")
+        notify("Recurring cost deleted. Past entries are kept.")
     }
 
     fun completeReminder(
@@ -620,7 +601,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 updatedMs = now,
             )
         )
-        notify("Recurring template saved")
+        notify("Recurring cost saved")
     }
 
     fun postTemplateNow(t: CostTemplateEntity) = viewModelScope.launch {
@@ -796,7 +777,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         endMinute: Int,
     ) = viewModelScope.launch {
         if (!isValidWorkWindow(dayMask, startMinute, endMinute)) {
-            notify("Select at least one day and a non-empty time window")
+            notify("Choose at least one day and a time range")
             return@launch
         }
         val zone = activeVehicleFlow.value?.timezone ?: prefsFlow.value.defaultTimezone
@@ -937,7 +918,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             )
         }
-        notify("Station saved locally")
+        notify("Station saved")
     }
 
     fun toggleFavoriteStation(vehicleId: String, stationId: String, currentlyFav: Boolean) = viewModelScope.launch {
@@ -1143,7 +1124,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         container.creds.clearAll()
         container.prefs.resetToDefaults()
         refreshWidgets()
-        notify("All vehicle ledger data wiped")
+        notify("All data deleted")
     }
 
     private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)

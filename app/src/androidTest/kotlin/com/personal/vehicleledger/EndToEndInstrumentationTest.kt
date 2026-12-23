@@ -40,6 +40,10 @@ class EndToEndInstrumentationTest {
             app.container.repo.wipeAllData()
             app.container.creds.clearAll()
             app.container.prefs.resetToDefaults()
+            // Defaults follow the device's region, so pin them for the amounts and units below.
+            app.container.prefs.update {
+                it.copy(defaultCurrency = "BDT", defaultDistanceUnit = "KM", defaultQuantityUnit = "L", defaultTimezone = "Asia/Dhaka", localeTag = "en")
+            }
         }
         composeRule.waitForIdle()
     }
@@ -55,21 +59,18 @@ class EndToEndInstrumentationTest {
 
     @Test
     fun e2e_01_garageFuelLedgerEconomyAndOdometerResetGuard() {
-        // Onboarding empty state -> Add First Vehicle
+        // Onboarding empty state -> Add your first vehicle
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Add First Vehicle").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Add your first vehicle").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Add First Vehicle").performClick()
-        composeRule.onNodeWithContentDescription("Add vehicle").performClick()
-
-        composeRule.onNodeWithText("Vehicle Name").performTextInput("Dhaka Sedan")
-        composeRule.onNodeWithText("Create").performClick()
+        composeRule.onNodeWithText("Add your first vehicle").performClick()
+        composeRule.onNodeWithText("Vehicle name").performTextInput("Dhaka Sedan")
+        composeRule.onAllNodesWithText("Add vehicle").onLast().performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("Dhaka Sedan").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Back to Home
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        // Saving returns to Home
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
         }
@@ -77,9 +78,9 @@ class EndToEndInstrumentationTest {
         // Fill 1: Full 1000 km, 40 L, 100 BDT/L -> 4000 BDT
         composeRule.onNodeWithText("+ Fuel").performClick()
         composeRule.onNodeWithText("Odometer (km)").performTextInput("1000")
-        composeRule.onNodeWithText("Quantity (L)").performTextInput("40")
-        composeRule.onNodeWithText("Unit Price (BDT)").performTextInput("100")
-        clickNode("Save Fuel Entry")
+        composeRule.onNodeWithText("Amount (L)").performTextInput("40")
+        composeRule.onNodeWithText("Price (BDT/L)").performTextInput("100")
+        composeRule.onNodeWithText("Save fuel").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
         }
@@ -87,11 +88,11 @@ class EndToEndInstrumentationTest {
         // Fill 2: Partial 1200 km, 10 L, 110 BDT/L -> 1100 BDT
         composeRule.onNodeWithText("+ Fuel").performClick()
         composeRule.onNodeWithText("Odometer (km)").performTextInput("1200")
-        composeRule.onNodeWithText("Quantity (L)").performTextInput("10")
-        composeRule.onNodeWithText("Unit Price (BDT)").performTextReplacement("110")
-        clickNode("PARTIAL")
-        composeRule.onNodeWithText("PARTIAL").assertIsSelected()
-        clickNode("Save Fuel Entry")
+        composeRule.onNodeWithText("Amount (L)").performTextInput("10")
+        composeRule.onNodeWithText("Price (BDT/L)").performTextReplacement("110")
+        clickNode("Partial")
+        composeRule.onNodeWithText("Partial").assertIsSelected()
+        composeRule.onNodeWithText("Save fuel").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
         }
@@ -99,9 +100,9 @@ class EndToEndInstrumentationTest {
         // Fill 3: Full 1500 km, 30 L, 120 BDT/L -> 3600 BDT
         composeRule.onNodeWithText("+ Fuel").performClick()
         composeRule.onNodeWithText("Odometer (km)").performTextInput("1500")
-        composeRule.onNodeWithText("Quantity (L)").performTextInput("30")
-        composeRule.onNodeWithText("Unit Price (BDT)").performTextReplacement("120")
-        clickNode("Save Fuel Entry")
+        composeRule.onNodeWithText("Amount (L)").performTextInput("30")
+        composeRule.onNodeWithText("Price (BDT/L)").performTextReplacement("120")
+        composeRule.onNodeWithText("Save fuel").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Fuel").fetchSemanticsNodes().isNotEmpty()
         }
@@ -110,16 +111,16 @@ class EndToEndInstrumentationTest {
         composeRule.onAllNodesWithText("12.5").assertCountEquals(2) // Latest + Weighted
         composeRule.onNodeWithText("Fuel: 8,700 BDT").assertIsDisplayed()
 
-        // Attempt lower odometer (1100 km) -> blocked with Confirm Odometer Reset? dialog
+        // Attempt lower odometer (1100 km) -> blocked with Is the odometer right? dialog
         composeRule.onNodeWithText("+ Fuel").performClick()
         composeRule.onNodeWithText("Odometer (km)").performTextInput("1100")
-        composeRule.onNodeWithText("Quantity (L)").performTextInput("15")
-        clickNode("Save Fuel Entry")
+        composeRule.onNodeWithText("Amount (L)").performTextInput("15")
+        composeRule.onNodeWithText("Save fuel").performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Confirm Odometer Reset?").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Is the odometer right?").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Confirm Odometer Reset?").assertIsDisplayed()
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Is the odometer right?").assertIsDisplayed()
+        composeRule.onNodeWithText("Go back").performClick()
     }
 
     @Test
@@ -136,19 +137,21 @@ class EndToEndInstrumentationTest {
 
         // Add Expense: Engine Oil 1500 BDT
         composeRule.onNodeWithText("+ Cost").performClick()
-        composeRule.onNodeWithText("Title").performTextInput("Engine Oil")
-        composeRule.onNodeWithText("Amount (BDT, blank = unknown)").performTextInput("1500")
-        clickNode("Save")
+        composeRule.onNodeWithText("Oil").performClick()
+        composeRule.onNodeWithText("Title (optional)").performTextInput("Engine Oil")
+        composeRule.onNodeWithText("Amount (BDT)").performTextInput("1500")
+        composeRule.onNodeWithText("Save cost").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
         }
 
         // Add Income: Rebate 200 BDT
         composeRule.onNodeWithText("+ Cost").performClick()
-        composeRule.onNodeWithText("Income").performClick()
-        composeRule.onNodeWithText("Title").performTextInput("Rebate")
-        composeRule.onNodeWithText("Amount (BDT, blank = unknown)").performTextInput("200")
-        clickNode("Save")
+        composeRule.onNodeWithText("Received").performClick()
+        composeRule.onNodeWithText("Other").performClick()
+        composeRule.onNodeWithText("Title (optional)").performTextInput("Rebate")
+        composeRule.onNodeWithText("Amount (BDT)").performTextInput("200")
+        composeRule.onNodeWithText("Save income").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
         }
@@ -166,8 +169,11 @@ class EndToEndInstrumentationTest {
 
         // Open Calculator
         composeRule.onNodeWithText("Fuel & Range Calculator").performClick()
-        composeRule.onNodeWithText("Required Fuel: 24").assertIsDisplayed()
-        composeRule.onNodeWithText("Estimated Cost: 3,000 BDT").assertIsDisplayed()
+        composeRule.onNodeWithText("Distance (km)").performTextInput("300")
+        composeRule.onNodeWithText("Fuel economy (km/L)").performTextInput("12.5")
+        composeRule.onNodeWithText("Fuel price (BDT/L)").performTextInput("125")
+        composeRule.onNodeWithText("Fuel needed: 24 L").assertIsDisplayed()
+        composeRule.onNodeWithText("Cost: 3,000 BDT").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
 
         // Open Reports & verify Seller redaction
@@ -311,8 +317,9 @@ class EndToEndInstrumentationTest {
 
         // More -> Settings -> Capability Matrix + Bengali Locale
         composeRule.onNodeWithText("More").performClick()
-        composeRule.onNodeWithText("Settings, Providers & Help").performClick()
-        composeRule.onNodeWithText("Provider Capability Matrix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Settings & Help").performClick()
+        composeRule.onNodeWithText("Advanced", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Service status").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("বাংলা").performScrollTo().performClick()
         composeRule.onNodeWithContentDescription("Back").performClick()
 
@@ -350,9 +357,10 @@ class EndToEndInstrumentationTest {
 
         // Add a cost record so TCO has positive spend
         composeRule.onNodeWithText("+ Cost").performClick()
-        composeRule.onNodeWithText("Title").performTextInput("Annual Insurance")
-        composeRule.onNodeWithText("Amount (BDT, blank = unknown)").performTextInput("6000")
-        clickNode("Save")
+        composeRule.onNodeWithText("Insurance").performClick()
+        composeRule.onNodeWithText("Title (optional)").performTextInput("Annual Insurance")
+        composeRule.onNodeWithText("Amount (BDT)").performTextInput("6000")
+        composeRule.onNodeWithText("Save cost").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("+ Cost").fetchSemanticsNodes().isNotEmpty()
         }
@@ -430,7 +438,7 @@ class EndToEndInstrumentationTest {
 
         // Switch Home layout to Garage in Settings -> Appearance & Defaults
         composeRule.onNodeWithText("More").performClick()
-        composeRule.onNodeWithText("Settings, Providers & Help").performClick()
+        composeRule.onNodeWithText("Settings & Help").performClick()
         composeRule.onNodeWithText("Garage").performScrollTo().performClick()
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Home").performClick()

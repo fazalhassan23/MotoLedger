@@ -3,8 +3,14 @@ package com.personal.vehicleledger.ui.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
@@ -21,6 +27,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.personal.vehicleledger.R
+import kotlinx.coroutines.flow.collectLatest
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.explore.ExploreScreen
 import com.personal.vehicleledger.ui.home.HomeScreen
@@ -31,6 +38,11 @@ import com.personal.vehicleledger.ui.more.*
 import com.personal.vehicleledger.ui.trips.LiveTripTrackerScreen
 import com.personal.vehicleledger.ui.trips.TripDetailScreen
 import com.personal.vehicleledger.ui.trips.TripsScreen
+import com.personal.vehicleledger.ui.vehicle.VehicleFormScreen
+
+private const val BACKUP_SNOOZE_DAYS = 14L
+private val SAVE_BAR_HEIGHT = 72.dp
+private val FORM_ROUTES = setOf(Routes.FUEL_FORM, Routes.COST_FORM, Routes.VEHICLE_FORM)
 
 object Routes {
     const val HOME = "home"
@@ -43,11 +55,12 @@ object Routes {
     const val COST_FORM = "cost_form?id={id}"
     const val TRIP_DETAIL = "trip_detail/{id}"
     const val GARAGE = "garage"
+    const val VEHICLE_FORM = "vehicle_form?id={id}"
     const val REMINDERS = "reminders"
     const val ANALYTICS = "analytics"
     const val REPORTS = "reports"
     const val CALCULATOR = "calculator"
-    const val BACKUP_IMPORT = "backup_import"
+    const val BACKUP_IMPORT = "backup_import?backup={backup}"
     const val SETTINGS = "settings"
 }
 
@@ -59,6 +72,13 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
 
+    val onForm = currentRoute in FORM_ROUTES
+
+    // "Saved" from the last entry must not cover the next form's Save button.
+    LaunchedEffect(onForm) {
+        if (onForm) snackbarHostState.currentSnackbarData?.dismiss()
+    }
+
     fun openTab(route: String) {
         navController.navigate(route) {
             popUpTo(Routes.HOME) { saveState = true }
@@ -67,12 +87,13 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
         }
     }
 
-    LaunchedEffect(Unit) {
-        vm.messages.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    fun openVehicleForm(id: String? = null) {
+        navController.navigate(if (id == null) "vehicle_form" else "vehicle_form?id=$id")
     }
 
-    LaunchedEffect(currentRoute) {
-        snackbarHostState.currentSnackbarData?.dismiss()
+    LaunchedEffect(Unit) {
+        // The newest message replaces the one on screen instead of waiting behind it.
+        vm.messages.collectLatest { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
     LaunchedEffect(initialDeepLink) {
@@ -88,7 +109,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
             "reminders" -> { navController.navigate(Routes.REMINDERS); onDeepLinkHandled() }
             "oauth2redirect" -> {
                 vm.handleOAuthRedirect(initialDeepLink)
-                navController.navigate(Routes.BACKUP_IMPORT)
+                navController.navigate("backup_import?backup=true")
                 onDeepLinkHandled()
             }
         }
@@ -105,7 +126,10 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
     val wide = LocalConfiguration.current.screenWidthDp >= 720
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+        snackbarHost = {
+            SnackbarHost(snackbarHostState, modifier = Modifier.imePadding().padding(bottom = if (onForm) SAVE_BAR_HEIGHT else 0.dp))
+        },
         bottomBar = {
             if (showBottomBar && !wide) {
                 Column {
@@ -135,7 +159,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
             }
         }
     ) { pad ->
-        Row(modifier = Modifier.padding(pad).fillMaxSize()) {
+        Row(modifier = Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
             if (showBottomBar && wide) {
                 NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     val railItemColors = NavigationRailItemDefaults.colors(
@@ -165,8 +189,11 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onOpenTrips = { navController.navigate(Routes.TRIPS) },
                             onOpenLiveTrip = { navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true } },
                             onOpenGarage = { navController.navigate(Routes.GARAGE) },
+                            onAddVehicle = { openVehicleForm() },
                             onOpenReminders = { navController.navigate(Routes.REMINDERS) },
-                            onOpenImport = { navController.navigate(Routes.BACKUP_IMPORT) },
+                            onOpenBackup = { navController.navigate("backup_import?backup=true") },
+                            onSnoozeBackupReminder = { vm.snoozeBackupReminder(BACKUP_SNOOZE_DAYS) },
+                            onOpenImport = { navController.navigate("backup_import") },
                             onSetVehicleHeroPhoto = vm::setVehicleHeroPhoto,
                             onRemoveVehicleHeroPhoto = vm::removeVehicleHeroPhoto,
                             onEditFuel = { id -> navController.navigate("fuel_form?id=$id") },
@@ -185,7 +212,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onEditCost = { id -> navController.navigate("cost_form?id=$id") },
                             onDeleteCost = vm::deleteCost,
                             onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
-                            onOpenGarage = { navController.navigate(Routes.GARAGE) },
+                            onAddVehicle = { openVehicleForm() },
                         )
                     }
                     composable(Routes.TRIPS) {
@@ -194,7 +221,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             state = state,
                             onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
                             onOpenLiveTracker = { navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true } },
-                            onOpenGarage = { navController.navigate(Routes.GARAGE) },
+                            onAddVehicle = { openVehicleForm() },
                         )
                     }
                     composable(Routes.LIVE_TRIP) {
@@ -217,7 +244,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             onOpenAnalytics = { navController.navigate(Routes.ANALYTICS) },
                             onOpenReports = { navController.navigate(Routes.REPORTS) },
                             onOpenCalculator = { navController.navigate(Routes.CALCULATOR) },
-                            onOpenBackupImport = { navController.navigate(Routes.BACKUP_IMPORT) },
+                            onOpenBackupImport = { navController.navigate("backup_import") },
                             onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         )
                     }
@@ -225,13 +252,13 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                         route = Routes.FUEL_FORM,
                         arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
                     ) { entry ->
-                        FuelFormScreen(vm, state, entry.arguments?.getString("id")) { navController.popBackStack() }
+                        FuelFormScreen(vm, state, entry.arguments?.getString("id"), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
                     }
                     composable(
                         route = Routes.COST_FORM,
                         arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
                     ) { entry ->
-                        CostFormScreen(vm, state, entry.arguments?.getString("id")) { navController.popBackStack() }
+                        CostFormScreen(vm, state, entry.arguments?.getString("id"), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
                     }
                     composable(
                         route = Routes.TRIP_DETAIL,
@@ -239,12 +266,25 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                     ) { entry ->
                         TripDetailScreen(vm, state, entry.arguments?.getString("id").orEmpty()) { navController.popBackStack() }
                     }
-                    composable(Routes.GARAGE) { GarageScreen(vm, state) { navController.popBackStack() } }
-                    composable(Routes.REMINDERS) { RemindersScreen(vm, state) { navController.popBackStack() } }
-                    composable(Routes.ANALYTICS) { AnalyticsScreen(state, onSelectVehicle = vm::selectVehicle) { navController.popBackStack() } }
-                    composable(Routes.REPORTS) { ReportsScreen(state, onSelectVehicle = vm::selectVehicle) { navController.popBackStack() } }
+                    composable(Routes.GARAGE) {
+                        GarageScreen(vm, state, onAddVehicle = { openVehicleForm() }, onEditVehicle = ::openVehicleForm) { navController.popBackStack() }
+                    }
+                    composable(
+                        route = Routes.VEHICLE_FORM,
+                        arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                    ) { entry ->
+                        VehicleFormScreen(vm, state, entry.arguments?.getString("id")) { navController.popBackStack() }
+                    }
+                    composable(Routes.REMINDERS) { RemindersScreen(vm, state, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() } }
+                    composable(Routes.ANALYTICS) { AnalyticsScreen(state, onSelectVehicle = vm::selectVehicle, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() } }
+                    composable(Routes.REPORTS) { ReportsScreen(state, onSelectVehicle = vm::selectVehicle, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() } }
                     composable(Routes.CALCULATOR) { CalculatorScreen(state, onSelectVehicle = vm::selectVehicle) { navController.popBackStack() } }
-                    composable(Routes.BACKUP_IMPORT) { BackupImportScreen(vm, state) { navController.popBackStack() } }
+                    composable(
+                        route = Routes.BACKUP_IMPORT,
+                        arguments = listOf(navArgument("backup") { type = NavType.BoolType; defaultValue = false }),
+                    ) { entry ->
+                        BackupImportScreen(vm, state, startOnBackup = entry.arguments?.getBoolean("backup") == true) { navController.popBackStack() }
+                    }
                     composable(Routes.SETTINGS) { SettingsScreen(vm, state) { navController.popBackStack() } }
                 }
             }

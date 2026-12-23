@@ -13,8 +13,21 @@ Ran in a Linux cloud container (JDK 17, Android SDK 34):
 - App tests: `96` tests, `0` failures. New: `OtherAppImportTest` (9), which commits imports to an in-memory database.
 - Lint: `0` errors, `28` warnings, `1` informational finding. Five warnings were plural hints on new strings; those strings were reworded and lint and assembly were run again (see below).
 - After the rewording, `:app:lintDebug :app:assembleDebug`: `BUILD SUCCESSFUL in 39s`; lint `0` errors, `23` warnings, `1` informational finding.
+- After merging the usability review below, the same tasks plus `:app:compileDebugAndroidTestKotlin`: `BUILD SUCCESSFUL in 2m 50s`; domain `78` and app `121` tests, `0` failures; lint `0` errors, `24` warnings, `1` informational finding.
 - Test files use invented rows under published headers. One published Road Trip export (from the MIT-licensed `nugget/roadtrip-go`, not added here) was also read once: 107 fill-ups, 7 costs and 5 trips, with no invalid row.
 - Not checked: exports from a real account of the other apps, a phone or emulator, and `EndToEndInstrumentationTest`. The import preview was only viewed as a Robolectric render (English light, Bengali dark).
+
+## Usability review (2026-12-23)
+
+Ran in the same Linux cloud container (JDK 17, Android SDK 34):
+
+- `:core:domain:test`: `62` tests, `0` failures.
+- `:app:testDebugUnitTest`: `112` tests, `0` failures. An earlier run had `1` failure in a new test, which showed that a left-out distance came back as 9.9997 instead of 10 miles; the rounding was fixed.
+- New tests: `RegionDefaultsTest`, `BackupReminderTest`, `VehicleFormInputTest`, `EntryFormInputTest`, and two cases in `DatabaseAndLedgerTest`.
+- `:app:lintDebug`: `0` errors, `24` warnings. `:app:assembleDebug`: PASS. `:app:compileDebugAndroidTestKotlin`: PASS.
+- `EndToEndInstrumentationTest` was updated for the new forms and labels but not run on a device or emulator. Its six flows passed in a temporary Robolectric copy adapted for Robolectric's timing. Flow 1 now creates its vehicle through the form there too.
+- Those flows found that a "Saved" message could cover the Save button of the next form. It is now dismissed when a form opens and drawn above the button.
+- Screens were compared as Robolectric renders in light, dark and 1.5x text. Not checked on a phone: how the keyboard and system bars push the edge-to-edge layout, the camera, and TalkBack.
 
 ## Design review (2026-12-22)
 

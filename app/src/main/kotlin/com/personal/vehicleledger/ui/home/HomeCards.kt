@@ -2,6 +2,7 @@ package com.personal.vehicleledger.ui.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
+import com.personal.vehicleledger.data.BackupReminder
 import com.personal.vehicleledger.data.db.CostEntryEntity
 import com.personal.vehicleledger.data.db.FuelEntryEntity
 import com.personal.vehicleledger.data.db.ReminderEntity
@@ -49,7 +51,7 @@ internal fun recentEntries(
     limit: Int = MAX_RECENT_ENTRIES,
 ): List<RecentEntry> {
     val fuelEntries = fuels.map {
-        RecentEntry(it.id, true, "${it.originalQuantity} ${it.originalUnit} ${humanizeFuel(it.fuelType)}", it.localDatetime, it.paidDecimal, it.currency, false)
+        RecentEntry(it.id, true, "${formatQuantity(it.originalQuantity, it.originalUnit)} ${humanizeFuel(it.fuelType)}", it.localDatetime, it.paidDecimal, it.currency, false)
     }
     val costEntries = costs.map {
         RecentEntry(it.id, false, it.title, it.localDatetime, it.amountDecimal, it.currency, it.direction == Direction.INCOME.name)
@@ -91,6 +93,35 @@ internal fun economyChartPoints(
 internal fun EconomyTrendCard(segments: List<ConsumptionSegment>, fuels: List<FuelEntryEntity>, unit: EconomyUnit) {
     val points = economyChartPoints(segments.takeLast(MAX_CHART_POINTS), fuels, unit, currentLocale())
     if (points.size >= 2) ChartWithTableToggle(stringResource(R.string.home_fuel_economy), unit.label, points)
+}
+
+/** Suggests a backup when [BackupReminder] says the records are at risk; otherwise adds nothing. */
+internal fun LazyListScope.backupReminderItem(state: MainUiState, onBackUp: () -> Unit, onNotNow: () -> Unit) {
+    val status = BackupReminder.evaluate(state.prefs, entryCount = state.fuels.size + state.costs.size + state.trips.size)
+    if (status == BackupReminder.Status.NotNeeded) return
+    item { BackupReminderCard(status, onBackUp, onNotNow) }
+}
+
+@Composable
+private fun BackupReminderCard(status: BackupReminder.Status, onBackUp: () -> Unit, onNotNow: () -> Unit) {
+    val tone = LedgerTheme.colors.fuel
+    PremiumCard(containerColor = tone.container) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                if (status is BackupReminder.Status.Outdated) "Last backup was ${status.days} days ago" else "Your records aren't backed up",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "They are kept only on this phone. Save a copy somewhere else in case it is lost or broken.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton(onClick = onBackUp) { Text("Back up") }
+                TextButton(onClick = onNotNow, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) { Text("Not now") }
+            }
+        }
+    }
 }
 
 @Composable

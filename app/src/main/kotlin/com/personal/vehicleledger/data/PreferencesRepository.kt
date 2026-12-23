@@ -62,6 +62,8 @@ data class AppPreferences(
     val lastLocalAutoBackupError: String? = null,
     val lastCloudAutoBackupAt: String? = null,
     val lastCloudAutoBackupError: String? = null,
+    val lastManualBackupAt: String? = null,
+    val backupReminderSnoozedUntil: String? = null,
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -99,6 +101,8 @@ class PreferencesRepository(private val context: Context) {
         val lastLocalAutoBackupError = stringPreferencesKey("last_local_auto_backup_error")
         val lastCloudAutoBackupAt = stringPreferencesKey("last_cloud_auto_backup_at")
         val lastCloudAutoBackupError = stringPreferencesKey("last_cloud_auto_backup_error")
+        val lastManualBackupAt = stringPreferencesKey("last_manual_backup_at")
+        val backupReminderSnoozedUntil = stringPreferencesKey("backup_reminder_snoozed_until")
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -107,19 +111,20 @@ class PreferencesRepository(private val context: Context) {
     private var latestSnapshot: AppPreferences? = null
 
     val preferences: Flow<AppPreferences> = context.pvlDataStore.data.map { p ->
+        val regional = regionalPreferences()
         val muted = p[Keys.mutedVehicles]?.let {
             runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
         } ?: emptySet()
         AppPreferences(
             activeVehicleId = p[Keys.activeVehicleId],
-            defaultCurrency = p[Keys.defaultCurrency] ?: "BDT",
-            defaultDistanceUnit = p[Keys.defaultDistanceUnit] ?: "KM",
-            defaultQuantityUnit = p[Keys.defaultQuantityUnit] ?: "L",
-            defaultTimezone = p[Keys.defaultTimezone] ?: "Asia/Dhaka",
+            defaultCurrency = p[Keys.defaultCurrency] ?: regional.defaultCurrency,
+            defaultDistanceUnit = p[Keys.defaultDistanceUnit] ?: regional.defaultDistanceUnit,
+            defaultQuantityUnit = p[Keys.defaultQuantityUnit] ?: regional.defaultQuantityUnit,
+            defaultTimezone = p[Keys.defaultTimezone] ?: regional.defaultTimezone,
             themeMode = p[Keys.themeMode] ?: "SYSTEM",
             dynamicColors = p[Keys.dynamicColors] ?: false,
             homeLayout = HomeLayout.fromStored(p[Keys.homeLayout]).id,
-            localeTag = p[Keys.localeTag] ?: "en",
+            localeTag = p[Keys.localeTag] ?: regional.localeTag,
             privacyMode = p[Keys.privacyMode] ?: false,
             biometricLock = p[Keys.biometricLock] ?: false,
             reminderHour = p[Keys.reminderHour] ?: 9,
@@ -144,6 +149,8 @@ class PreferencesRepository(private val context: Context) {
             lastLocalAutoBackupError = p[Keys.lastLocalAutoBackupError],
             lastCloudAutoBackupAt = p[Keys.lastCloudAutoBackupAt],
             lastCloudAutoBackupError = p[Keys.lastCloudAutoBackupError],
+            lastManualBackupAt = p[Keys.lastManualBackupAt],
+            backupReminderSnoozedUntil = p[Keys.backupReminderSnoozedUntil],
         )
     }.onEach { latestSnapshot = it }
 
@@ -160,7 +167,7 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun resetToDefaults() {
         val currentActive = current().activeVehicleId
-        writeAll(AppPreferences(activeVehicleId = currentActive, onboardingCompleted = true))
+        writeAll(regionalPreferences().copy(activeVehicleId = currentActive, onboardingCompleted = true))
     }
 
     suspend fun exportJson(): String = json.encodeToString(current())
@@ -205,6 +212,8 @@ class PreferencesRepository(private val context: Context) {
             if (s.lastLocalAutoBackupError != null) p[Keys.lastLocalAutoBackupError] = s.lastLocalAutoBackupError else p.remove(Keys.lastLocalAutoBackupError)
             if (s.lastCloudAutoBackupAt != null) p[Keys.lastCloudAutoBackupAt] = s.lastCloudAutoBackupAt else p.remove(Keys.lastCloudAutoBackupAt)
             if (s.lastCloudAutoBackupError != null) p[Keys.lastCloudAutoBackupError] = s.lastCloudAutoBackupError else p.remove(Keys.lastCloudAutoBackupError)
+            if (s.lastManualBackupAt != null) p[Keys.lastManualBackupAt] = s.lastManualBackupAt else p.remove(Keys.lastManualBackupAt)
+            if (s.backupReminderSnoozedUntil != null) p[Keys.backupReminderSnoozedUntil] = s.backupReminderSnoozedUntil else p.remove(Keys.backupReminderSnoozedUntil)
         }
         latestSnapshot = s.copy(homeLayout = HomeLayout.fromStored(s.homeLayout).id)
     }

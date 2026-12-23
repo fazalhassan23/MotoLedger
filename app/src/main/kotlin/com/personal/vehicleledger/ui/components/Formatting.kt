@@ -4,14 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalConfiguration
 import com.pvl.domain.DistanceUnit
+import com.pvl.domain.QuantityUnit
 import com.pvl.domain.plain
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -55,6 +58,10 @@ fun formatDayTime(iso: String, locale: Locale, today: LocalDate = LocalDate.now(
     return dateTime.format(DateTimeFormatter.ofPattern("${dayPattern(dateTime.year, today)}, HH:mm", locale))
 }
 
+/** A stored UTC instant as local "22 Dec, 09:12". */
+fun formatInstant(iso: String, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
+    runCatching { formatDayTime(LocalDateTime.ofInstant(Instant.parse(iso), zone).toString(), locale) }.getOrDefault(iso)
+
 fun formatMonth(month: YearMonth, locale: Locale): String =
     month.format(DateTimeFormatter.ofPattern("MMM yyyy", locale))
 
@@ -64,6 +71,10 @@ fun humanizeCode(raw: String): String =
 
 /** Fuel and energy names keep their acronyms: "CNG", but "Petrol". */
 fun humanizeFuel(raw: String): String = if (raw.length <= MAX_ACRONYM_LENGTH) raw else humanizeCode(raw)
+
+/** An amount as typed, with a readable unit: "10 US gal", not "10 US_GAL". */
+fun formatQuantity(quantity: String, unitCode: String): String =
+    "$quantity ${runCatching { QuantityUnit.valueOf(unitCode).label }.getOrDefault(unitCode)}"
 
 private const val ISO_DATE_LENGTH = 10
 private const val MAX_ACRONYM_LENGTH = 3
