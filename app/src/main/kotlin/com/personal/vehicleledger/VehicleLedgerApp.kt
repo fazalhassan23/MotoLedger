@@ -54,6 +54,7 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        val appStartedMs = System.currentTimeMillis()
         container = AppContainer(this)
         container.crashReports.install()
         // The first screen doesn't depend on scheduled work, and setting it up opens WorkManager's own database.
@@ -66,12 +67,7 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
             }
         }
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching {
-                val active = container.db.tripDao().getActiveSession()
-                if (active != null && active.status == "RECORDING") {
-                    container.db.tripDao().updateSession(active.copy(status = "RECOVERABLE"))
-                }
-            }
+            runCatching { container.db.tripDao().markInterruptedSessions(appStartedMs) }
         }
     }
 }

@@ -124,6 +124,15 @@ class RetestRound2Test {
         s.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
         assertEquals(2, c.db.tripDao().observeStops(sess.tripId!!).first().size)
     }
+    @Test fun onlyRecordingsFromBeforeTheAppStartedAreInterrupted() = runBlocking {
+        val dao = c.db.tripDao(); svc(veh())
+        val session = dao.getActiveSession()!!; val lastSeen = session.lastCheckpointMs!!
+        suspend fun statusAfterAppStart(at: Long): String { dao.updateSession(session); dao.markInterruptedSessions(at); return dao.getActiveSession()!!.status }
+        assertEquals("RECOVERABLE", statusAfterAppStart(lastSeen + 1))
+        assertEquals("started together with the app", "RECORDING", statusAfterAppStart(lastSeen))
+        dao.updateSession(session.copy(status = "PAUSED")); dao.markInterruptedSessions(lastSeen + 1)
+        assertEquals("PAUSED", dao.getActiveSession()!!.status)
+    }
     @Test fun wrongFirstFixDoesNotHoldBackTheTrip() = runBlocking {
         val s = svc(veh())
         s.processLocationSample(loc(37.4, 0)) // a cached fix from far away

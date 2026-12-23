@@ -333,6 +333,16 @@ interface TripDao {
     @Update
     suspend fun updateSession(session: TrackingSessionEntity)
 
+    /**
+     * Marks a recording the app didn't get to end. One that was started or resumed since [appStartedMs] is left
+     * alone: Bluetooth or the tile can start the app and a trip at the same moment.
+     */
+    @Query(
+        "UPDATE tracking_session SET status = 'RECOVERABLE' " +
+            "WHERE status = 'RECORDING' AND COALESCE(last_checkpoint_ms, started_ms) < :appStartedMs"
+    )
+    suspend fun markInterruptedSessions(appStartedMs: Long)
+
     @Upsert
     suspend fun upsertSessions(sessions: List<TrackingSessionEntity>)
 
