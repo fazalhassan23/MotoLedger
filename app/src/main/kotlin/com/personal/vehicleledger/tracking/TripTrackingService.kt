@@ -41,6 +41,7 @@ import com.pvl.domain.StillnessFilter
 import com.pvl.domain.TripMath
 import com.pvl.domain.WrongStartDetector
 import com.pvl.domain.WorkRule
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -77,9 +78,16 @@ class TripTrackingService : LifecycleService() {
     private var stopAnchor: GpsSample? = null
     private var stopCountedForAnchor: Boolean = false
     private var incrementalStopsCount: Int = 0
+    private val startsLock = Any()
+    private var lastStartId = 0
+    private var waitingStarts = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        synchronized(startsLock) {
+            lastStartId = startId
+            if (intent?.action == ACTION_START && intent.hasExtra(EXTRA_VEHICLE_ID)) waitingStarts++
+        }
         ensureChannel()
         when (intent?.action) {
             ACTION_START -> {
@@ -93,13 +101,13 @@ class TripTrackingService : LifecycleService() {
                         stopSelf()
                         return START_NOT_STICKY
                     }
-                    lifecycleScope.launch(Dispatchers.IO) { startRecording(vehicleId, trigger) }
+                    runInOrder { startRecording(vehicleId, trigger) }
                 }
             }
             ACTION_PAUSE -> {
                 btDisconnectJob?.cancel()
                 btDisconnectJob = null
-                lifecycleScope.launch(Dispatchers.IO) { pauseRecording() }
+                runInOrder { pauseRecording() }
             }
             ACTION_RESUME -> {
                 btDisconnectJob?.cancel()
@@ -109,7 +117,7 @@ class TripTrackingService : LifecycleService() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                lifecycleScope.launch(Dispatchers.IO) { resumeRecording() }
+                runInOrder { resumeRecording() }
             }
             ACTION_BT_RECONNECTED -> {
                 btDisconnectJob?.cancel()
@@ -127,15 +135,20 @@ class TripTrackingService : LifecycleService() {
             ACTION_STOP -> {
                 btDisconnectJob?.cancel()
                 btDisconnectJob = null
-                lifecycleScope.launch(Dispatchers.IO) { stopAndFinalize(discard = false) }
+                runInOrder { stopAndFinalize(discard = false) }
             }
             ACTION_DISCARD -> {
                 btDisconnectJob?.cancel()
                 btDisconnectJob = null
-                lifecycleScope.launch(Dispatchers.IO) { stopAndFinalize(discard = true) }
+                runInOrder { stopAndFinalize(discard = true) }
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** Takes its place in the queue for [sampleMutex] at once, so a start right after a stop can't overtake it. */
+    private fun runInOrder(command: suspend () -> Unit) {
+        lifecycleScope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { command() }
     }
 
     private fun safeStartForeground(statusText: String, paused: Boolean): Boolean {
@@ -225,6 +238,7 @@ class TripTrackingService : LifecycleService() {
     }
 
     private suspend fun startRecording(vehicleId: String, trigger: String) = sampleMutex.withLock {
+        synchronized(startsLock) { waitingStarts-- }
         val db = app.container.db
         val existing = db.tripDao().getActiveSession()
         if (existing != null) {
@@ -239,7 +253,7 @@ class TripTrackingService : LifecycleService() {
         }
 
         val now = System.currentTimeMillis()
-        val vehicle = db.vehicleDao().getById(vehicleId) ?: return@withLock
+        val vehicle = db.vehicleDao().getById(vehicleId) ?: return@withLock stopUnlessStartedAgain()
         val zone = ZoneId.of(vehicle.timezone)
         val localStart = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val tripId = UUID.randomUUID().toString()
@@ -316,7 +330,7 @@ class TripTrackingService : LifecycleService() {
 
     private suspend fun resumeRecording() = sampleMutex.withLock {
         val db = app.container.db
-        val s = db.tripDao().getActiveSession() ?: return@withLock
+        val s = db.tripDao().getActiveSession() ?: return@withLock stopUnlessStartedAgain()
         if (s.status != "PAUSED" && s.status != "RECOVERABLE") return@withLock
         ensureHydrated(s)
         val now = System.currentTimeMillis()
@@ -339,8 +353,7 @@ class TripTrackingService : LifecycleService() {
         val session = db.tripDao().getActiveSession()
         if (session == null || session.tripId == null) {
             clearCachedSessionState()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopUnlessStartedAgain()
             return@withLock
         }
         val tripId = session.tripId
@@ -350,8 +363,7 @@ class TripTrackingService : LifecycleService() {
                 db.tripDao().deleteById(tripId)
             }
             clearCachedSessionState()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopUnlessStartedAgain()
             return@withLock
         }
 
@@ -426,8 +438,16 @@ class TripTrackingService : LifecycleService() {
             }
         }
         clearCachedSessionState()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopUnlessStartedAgain()
+    }
+
+    /** A trip that was asked for while the last one was being saved must not be stopped along with it. */
+    private fun stopUnlessStartedAgain() = synchronized(startsLock) {
+        if (waitingStarts == 0) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            // Does nothing if Android has already queued a newer start.
+            stopSelf(lastStartId)
+        }
     }
 
     private fun clearCachedSessionState() {

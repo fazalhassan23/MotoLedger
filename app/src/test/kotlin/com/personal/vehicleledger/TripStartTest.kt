@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.location.LocationManager
+import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ApplicationProvider
@@ -23,6 +24,8 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -37,6 +40,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowTileService
 import org.robolectric.shadows.ShadowToast
+import java.util.concurrent.TimeUnit
 
 /** Android gives no location to a trip that starts while the app is out of sight, so each way in must open the app. */
 @RunWith(RobolectricTestRunner::class)
@@ -69,9 +73,65 @@ class TripStartTest {
     }
 
     @Test
+    fun `the tile's label follows the trip, and a tap does what the label says`() {
+        val tile = Robolectric.buildService(QuickTripTileService::class.java).create().get()
+        tile.onStartListening()
+        waitFor { tile.qsTile.label?.takeIf { it == "Start Trip" } }
+        val recording = startService()
+        waitFor { tile.qsTile.label?.takeIf { it == "Stop Trip" } }
+
+        // The tap that ended a trip by accident: the label had not caught up yet.
+        tile.qsTile.state = Tile.STATE_INACTIVE
+        tile.onClick()
+        assertEquals(StartTripActivity::class.java.name, waitFor { shadowOf(app).nextStartedActivity }.component?.className)
+        assertNull(shadowOf(app).nextStartedService)
+
+        waitFor { tile.qsTile.takeIf { it.state == Tile.STATE_ACTIVE } }
+        tile.onClick()
+        assertEquals(TripTrackingService.ACTION_STOP, waitFor { shadowOf(app).nextStartedService }.action)
+        recording.onStartCommand(Intent(TripTrackingService.ACTION_STOP), 0, 2)
+        waitFor { tile.qsTile.label?.takeIf { it == "Start Trip" } }
+    }
+
+    @Test
+    fun `a trip started while the last one is being saved is recorded`() {
+        val service = startService()
+        // Several rounds, because the order of the two commands was once a matter of luck.
+        repeat(ROUNDS) { round ->
+            service.onStartCommand(Intent(TripTrackingService.ACTION_STOP), 0, 2 * round + 2)
+            service.onStartCommand(TripTrackingService.startIntent(app, vehicleId), 0, 2 * round + 3)
+            service.finishWork()
+            // Android ignores a stop that names an older start.
+            assertNotEquals("round $round", 2 * round + 3, shadowOf(service).stopSelfId)
+            assertFalse("round $round", shadowOf(service).isForegroundStopped)
+        }
+        val trips = runBlocking { container.db.tripDao().getByVehicle(vehicleId) }
+        assertEquals(mapOf("SAVED" to ROUNDS, "REVIEW" to 1), trips.groupingBy { it.status }.eachCount())
+        service.onStartCommand(Intent(TripTrackingService.ACTION_STOP), 0, 2 * ROUNDS + 2)
+        service.finishWork()
+        assertEquals(2 * ROUNDS + 2, shadowOf(service).stopSelfId)
+    }
+
+    @Test
+    fun `the start screen says so when no trip starts`() {
+        val activity = Robolectric.buildActivity(StartTripActivity::class.java, StartTripActivity.startIntent(app, "QS_TILE")).setup().get()
+        waitFor { shadowOf(app).nextStartedService }
+        assertFalse(activity.isFinishing)
+        waitFor {
+            ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+            activity.isFinishing.takeIf { it }
+        }
+        assertEquals(app.getString(R.string.trip_start_failed), ShadowToast.getTextOfLatestToast())
+        assertEquals("pvl://trips", shadowOf(activity).nextStartedActivity.dataString)
+    }
+
+    @Test
     fun `the start screen records and shows the trip`() {
-        val opened = open(StartTripActivity.startIntent(app, trigger = "QS_TILE"))
-        val service = shadowOf(app).nextStartedService
+        val activity = Robolectric.buildActivity(StartTripActivity::class.java, StartTripActivity.startIntent(app, "QS_TILE")).setup().get()
+        val service = waitFor { shadowOf(app).nextStartedService }
+        startService()
+        waitFor { activity.isFinishing.takeIf { it } }
+        val opened = shadowOf(activity).nextStartedActivity
         assertEquals(TripTrackingService.ACTION_START, service.action)
         assertEquals(vehicleId, service.getStringExtra(TripTrackingService.EXTRA_VEHICLE_ID))
         assertEquals("QS_TILE", service.getStringExtra(TripTrackingService.EXTRA_TRIGGER))
@@ -97,8 +157,8 @@ class TripStartTest {
         assertNull("already recording", shadowOf(app).nextStartedService)
         service.onStartCommand(Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE), 0, 2)
         service.finishWork()
-        open(StartTripActivity.resumeIntent(app))
-        assertEquals(TripTrackingService.ACTION_RESUME, shadowOf(app).nextStartedService.action)
+        Robolectric.buildActivity(StartTripActivity::class.java, StartTripActivity.resumeIntent(app)).setup()
+        assertEquals(TripTrackingService.ACTION_RESUME, waitFor { shadowOf(app).nextStartedService }.action)
     }
 
     @Test
@@ -169,6 +229,7 @@ class TripStartTest {
     }
 
     private companion object {
+        const val ROUNDS = 30
         const val DEVICE = "00:11:22:33:44:55"
     }
 }

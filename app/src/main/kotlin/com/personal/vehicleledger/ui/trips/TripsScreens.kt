@@ -229,10 +229,10 @@ fun TripsScreen(
                     } else {
                         null
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         StatusPill(
                             text = "${humanizeStatus(sess.status)} • ${humanizeCode(sess.trigger)}",
@@ -243,6 +243,7 @@ fun TripsScreen(
                             text = listOfNotNull(elapsedText, liveDistText, speedText).joinToString(" • "),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
                     val subTelemetry = listOfNotNull(

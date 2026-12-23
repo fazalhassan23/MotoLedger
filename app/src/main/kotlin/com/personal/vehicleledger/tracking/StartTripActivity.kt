@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Starts or resumes a trip for the Quick Settings tile and the Bluetooth notification, then shows it in the app.
@@ -32,8 +33,14 @@ class StartTripActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch {
             val step = withContext(Dispatchers.IO) { nextStep() }
+            val refusal = when (step) {
+                is Step.Record -> record(step.service)
+                Step.ShowTrip -> null
+                is Step.Refuse -> step.reason
+            }
             lifecycle.withResumed {
-                take(step)
+                refusal?.let { Toast.makeText(this@StartTripActivity, it, Toast.LENGTH_LONG).show() }
+                openApp(if (refusal == null) "pvl://live-trip" else "pvl://trips")
                 finish()
             }
         }
@@ -69,20 +76,16 @@ class StartTripActivity : ComponentActivity() {
         return Step.Record(TripTrackingService.startIntent(this, vehicle.id, trigger))
     }
 
-    private fun take(step: Step) {
-        when (step) {
-            is Step.Record -> {
-                val started = runCatching { ContextCompat.startForegroundService(this, step.service) }.isSuccess
-                if (started) openApp("pvl://live-trip") else refuse(R.string.trip_start_failed)
-            }
-            Step.ShowTrip -> openApp("pvl://live-trip")
-            is Step.Refuse -> refuse(step.reason)
+    /** Returns why the trip did not start, or null once it is recording. */
+    private suspend fun record(service: Intent): Int? {
+        val isAccepted = lifecycle.withResumed {
+            runCatching { ContextCompat.startForegroundService(this, service) }.isSuccess
         }
-    }
-
-    private fun refuse(@StringRes reason: Int) {
-        Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
-        openApp("pvl://trips")
+        val tripDao = (application as VehicleLedgerApp).container.db.tripDao()
+        val isRecording = isAccepted && withTimeoutOrNull(START_TIMEOUT_MS) {
+            tripDao.observeActiveSession().first { it?.status == "RECORDING" }
+        } != null
+        return if (isRecording) null else R.string.trip_start_failed
     }
 
     private fun openApp(link: String) = startActivity(
@@ -93,6 +96,7 @@ class StartTripActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_RESUME = "resume"
+        private const val START_TIMEOUT_MS = 5_000L
         private val RESUMABLE = setOf("PAUSED", "RECOVERABLE")
 
         /** Without a [vehicleId] the trip is for the vehicle selected in the app. */

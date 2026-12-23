@@ -9,38 +9,41 @@ import android.service.quicksettings.TileService
 import com.personal.vehicleledger.VehicleLedgerApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Android Quick Settings tile for one-tap GPS trip start/stop from the notification shade.
  * Starting goes through [StartTripActivity], because Android gives no location to a trip started out of sight.
  */
 class QuickTripTileService : TileService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private var labelUpdates: Job? = null
+    private var shownLabel: Label? = null
 
     override fun onStartListening() {
         super.onStartListening()
-        refreshTileState()
+        keepLabelCurrent()
     }
 
     override fun onClick() {
         super.onClick()
+        // The tap means what the tile said, so a label that is behind never ends a trip by accident.
+        val saidStop = qsTile?.state == Tile.STATE_ACTIVE
+        keepLabelCurrent()
         scope.launch {
-            val app = applicationContext as VehicleLedgerApp
-            val db = app.container.db
-            val activeSession = db.tripDao().getActiveSession()
-            val isStopping = activeSession != null && runCatching {
-                startService(Intent(this@QuickTripTileService, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP))
-            }.isSuccess
-            if (isStopping) {
-                refreshTileState()
-            } else {
-                // Also shows the trip if it couldn't be stopped from here.
-                withContext(Dispatchers.Main) { openStartTrip() }
+            val hasSession = (applicationContext as VehicleLedgerApp).container.db.tripDao().getActiveSession() != null
+            if (!saidStop) {
+                openStartTrip()
+            } else if (hasSession) {
+                val stop = Intent(this@QuickTripTileService, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP)
+                // If it can't be stopped from here, show the trip.
+                if (runCatching { startService(stop) }.isFailure) openStartTrip()
             }
         }
     }
@@ -50,26 +53,39 @@ class QuickTripTileService : TileService() {
         super.onDestroy()
     }
 
-    private fun refreshTileState() {
-        scope.launch {
-            val app = applicationContext as VehicleLedgerApp
-            val db = app.container.db
-            val activeSession = db.tripDao().getActiveSession()
-            val prefs = app.container.prefs.preferences.first()
-            val vehicles = db.vehicleDao().getAll().filter { it.archived == 0 }
-            val activeVehicle = vehicles.firstOrNull { it.id == prefs.activeVehicleId } ?: vehicles.firstOrNull()
-
-            withContext(Dispatchers.Main) {
-                val tile = qsTile ?: return@withContext
-                tile.state = if (activeSession != null) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                tile.label = if (activeSession != null) "Stop Trip" else "Start Trip"
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = activeVehicle?.name ?: "Tap to open"
-                }
-                tile.updateTile()
+    /** Follows the trip for as long as the tile is connected, since a trip starts and ends a while after the tap. */
+    private fun keepLabelCurrent() {
+        if (labelUpdates?.isActive == true) {
+            shownLabel?.let(::show)
+            return
+        }
+        val container = (applicationContext as VehicleLedgerApp).container
+        labelUpdates = scope.launch {
+            combine(
+                container.db.tripDao().observeActiveSession(),
+                container.db.vehicleDao().observeAll(),
+                container.prefs.preferences,
+            ) { session, vehicles, prefs ->
+                val current = vehicles.filter { it.archived == 0 }
+                Label(isRecording = session != null, vehicle = (current.firstOrNull { it.id == prefs.activeVehicleId } ?: current.firstOrNull())?.name)
+            }.distinctUntilChanged().collect { label ->
+                shownLabel = label
+                show(label)
             }
         }
     }
+
+    private fun show(label: Label) {
+        val tile = qsTile ?: return
+        tile.state = if (label.isRecording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = if (label.isRecording) "Stop Trip" else "Start Trip"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = label.vehicle ?: "Tap to open"
+        }
+        tile.updateTile()
+    }
+
+    private data class Label(val isRecording: Boolean, val vehicle: String?)
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun openStartTrip() {
