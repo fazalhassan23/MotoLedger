@@ -44,6 +44,7 @@ import com.personal.vehicleledger.data.db.CostTemplateEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.CameraScannerDialog
 import com.personal.vehicleledger.ui.components.ChipPicker
 import com.personal.vehicleledger.ui.components.ConfirmDialog
@@ -321,19 +322,19 @@ private fun RecurringShortcuts(templates: List<CostTemplateEntity>, onPick: (Cos
 @Composable
 private fun NewCategoryDialog(onAdd: (String) -> Unit, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    InputDialog(
+        title = "New category",
         onDismissRequest = onDismiss,
-        title = { Text("New category") },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Category name") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                singleLine = true,
-            )
-        },
         confirmButton = { PrimaryButton(onClick = { onAdd(name) }, enabled = name.isNotBlank()) { Text("Add") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Category name") },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

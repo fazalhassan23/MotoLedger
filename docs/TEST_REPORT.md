@@ -1,5 +1,17 @@
 # Test & Verification Report
 
+## Dialogs above the keyboard (2026-12-23)
+
+The second emulator retest passed for the pickers, app lock and full-screen forms, and found buttons behind the keyboard in the tank, trip automation, documents and feedback dialogs. Every dialog with a text field now uses one shared `InputDialog`. In a Linux cloud container (JDK 17, SDK 36):
+
+- An emulator check of the first version found that Edit station kept Save and Cancel behind the keyboard until something was typed, in 7 of 10 tries. The dialog's window fitted its content and stayed centred, so making room for the keyboard moved the window itself. The window now always fills the screen, and only the card in it moves.
+- The next emulator check found Save and Cancel in reach in Edit station in 10 of 10 tries, but the bottom edge of Save was cut off by about 20 pixels. The content was sized by the screen, while Android 15 leaves the system bars out of a dialog's window. The content now uses the window's real size. Text fields that were narrower than their dialog now fill it, and two dialogs that had been missed, Add tank and Complete reminder, use `InputDialog` too.
+- In landscape the keyboard left about 70 pixels for the form, so typed text was cut off. On screens lower than 480 dp the title and buttons now scroll with the form. Unit choices in the tank and price dialogs wrap onto a second line instead of being squeezed.
+- `:core:domain:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin`: `BUILD SUCCESSFUL in 3m 30s`. Domain `82` and app `149` tests, `0` failures. `:app:lintDebug`: `BUILD SUCCESSFUL in 2m`, lint `0` errors, `48` warnings.
+- `InputDialogTest` opens a simulated keyboard over tall and short dialogs. It checks that the buttons stay above it, that the rest scrolls, that they stay above it in a window shorter than the screen, that the window keeps its size, that only a tap outside dismisses the dialog, and that a sideways phone shows a whole field and can scroll to every button. The two window checks and the sideways check fail on the version before.
+- The six flows of `EndToEndInstrumentationTest` passed in a temporary Robolectric copy.
+- The last version is not checked with a real keyboard yet.
+
 ## Fixes from the emulator retest of the debug build (2026-12-23)
 
 The retest passed for backup and restore with app lock, the camera, Add trip and the wrong first GPS point. It found an import preview and receipt values lost after two minutes in the picker, Save covered in the trip and reminder dialogs, an unlocked app after pressing Home in a picker, and app lock switched off by a restore. After the fixes, in a Linux cloud container (JDK 17, SDK 36):

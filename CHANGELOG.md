@@ -7,6 +7,7 @@
 - **Fixed (trips)**: A wrong first GPS point no longer stops distance from counting for two minutes. Saving an edited trip no longer rounds its recorded distance and duration.
 - **Changed (forms)**: Adding or editing a trip, reminder or recurring cost and logging a service are now full-screen forms. They keep Save above the keyboard, say which field to fix, and keep what was typed when the phone turns or the app locks.
 - **Fixed (imports)**: Turning the phone no longer loses the import preview.
+- **Fixed (dialogs)**: The tank, documents, trip automation, station, new category, complete reminder and feedback dialogs move above the keyboard, so their buttons can be reached while typing.
 - **New app logo**: Launcher icon is now a fuel pump with a fuel drop in its window and an M below, in the app's forest green and orange, with a single-colour layer for Android 13+ themed icons.
 - **Changed (release)**: 2.0.0 is a new install. The v1.1.0 signing key is lost, so the `applicationId` is now `io.github.fazalhassan23.motoledger` and 2.0 installs beside 1.x. Records move over with a backup file; tests restore backups written by v1.1.0 code.
 - **Changed (release)**: Targets Android 16 (API 36), which Google Play requires for new apps. Build tools moved to AGP 8.9.3 and Gradle 8.11.1.

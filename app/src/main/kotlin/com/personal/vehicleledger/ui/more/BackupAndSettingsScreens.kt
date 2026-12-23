@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.MoreDetailsToggle
 import com.personal.vehicleledger.ui.components.formatInstant
 import com.personal.vehicleledger.ui.components.currentLocale
@@ -697,77 +698,9 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             )
         } else null
 
-        AlertDialog(
+        InputDialog(
+            title = "Send Feedback",
             onDismissRequest = { showFeedbackDialog = false },
-            title = { Text("Send Feedback") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        FeedbackKind.entries.forEach { k ->
-                            FilterChip(
-                                selected = feedbackKind == k,
-                                onClick = { feedbackKind = k },
-                                label = { Text(k.label) },
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = feedbackTitle,
-                        onValueChange = { feedbackTitle = it },
-                        label = { Text("Summary") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = feedbackDetails,
-                        onValueChange = { feedbackDetails = it },
-                        label = { Text("Details") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clickable { includeDiagnostics = !includeDiagnostics },
-                    ) {
-                        Checkbox(checked = includeDiagnostics, onCheckedChange = { includeDiagnostics = it })
-                        Text("Include device info (no personal data)", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (lastCrash != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { attachCrashLog = !attachCrashLog },
-                        ) {
-                            Checkbox(checked = attachCrashLog, onCheckedChange = { attachCrashLog = it })
-                            Text("Attach last crash log", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        SecondaryButton(
-                            onClick = {
-                                val report = FeedbackDiagnostics.buildPlainReport(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("MotoLedger Feedback", report))
-                                vm.notify("Feedback copied to clipboard")
-                                showFeedbackDialog = false
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Copy") }
-                        SecondaryButton(
-                            onClick = {
-                                val report = FeedbackDiagnostics.buildPlainReport(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "[${feedbackKind.label}] ${feedbackTitle.ifBlank { "MotoLedger" }}")
-                                    putExtra(Intent.EXTRA_TEXT, report)
-                                }
-                                runCatching { context.startActivity(Intent.createChooser(sendIntent, "Send MotoLedger Feedback")) }
-                                showFeedbackDialog = false
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Share / Email") }
-                    }
-                }
-            },
             confirmButton = {
                 PrimaryButton(onClick = {
                     val url = FeedbackDiagnostics.buildGitHubIssueUrl(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
@@ -778,7 +711,72 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
             dismissButton = {
                 TextButton(onClick = { showFeedbackDialog = false }) { Text("Close") }
             },
-        )
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                FeedbackKind.entries.forEach { k ->
+                    FilterChip(
+                        selected = feedbackKind == k,
+                        onClick = { feedbackKind = k },
+                        label = { Text(k.label) },
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = feedbackTitle,
+                onValueChange = { feedbackTitle = it },
+                label = { Text("Summary") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = feedbackDetails,
+                onValueChange = { feedbackDetails = it },
+                label = { Text("Details") },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { includeDiagnostics = !includeDiagnostics },
+            ) {
+                Checkbox(checked = includeDiagnostics, onCheckedChange = { includeDiagnostics = it })
+                Text("Include device info (no personal data)", style = MaterialTheme.typography.bodySmall)
+            }
+            if (lastCrash != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { attachCrashLog = !attachCrashLog },
+                ) {
+                    Checkbox(checked = attachCrashLog, onCheckedChange = { attachCrashLog = it })
+                    Text("Attach last crash log", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                SecondaryButton(
+                    onClick = {
+                        val report = FeedbackDiagnostics.buildPlainReport(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("MotoLedger Feedback", report))
+                        vm.notify("Feedback copied to clipboard")
+                        showFeedbackDialog = false
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Copy") }
+                SecondaryButton(
+                    onClick = {
+                        val report = FeedbackDiagnostics.buildPlainReport(feedbackKind, feedbackTitle, feedbackDetails, buildDiagnosticsText())
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "[${feedbackKind.label}] ${feedbackTitle.ifBlank { "MotoLedger" }}")
+                            putExtra(Intent.EXTRA_TEXT, report)
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(sendIntent, "Send MotoLedger Feedback")) }
+                        showFeedbackDialog = false
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Share / Email") }
+            }
+        }
     }
 
     if (showWipeConfirm) {

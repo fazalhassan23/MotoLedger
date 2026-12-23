@@ -54,6 +54,7 @@ import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
 import com.personal.vehicleledger.tracking.TripTrackingService
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.LedgerTopBar
 import com.personal.vehicleledger.ui.components.ScreenHeader
 import com.personal.vehicleledger.ui.components.currentLocale
@@ -397,112 +398,110 @@ private fun TripAutomationDialog(
         )
     }
 
-    AlertDialog(
+    InputDialog(
+        title = "Auto-Trip Automation",
         onDismissRequest = onDismiss,
-        title = { Text("Auto-Trip Automation") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                TabRow(selectedTabIndex = tab) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Bluetooth (${state.bluetoothBindings.size})") })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Work Hours (${schedules.size})") })
+        spacing = 10.dp,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    ) {
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Bluetooth (${state.bluetoothBindings.size})") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Work Hours (${schedules.size})") })
+        }
+        if (tab == 0) {
+            Text("Bind a vehicle Bluetooth device to auto-start & stop GPS trip tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!btGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                SecondaryButton(onClick = { btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Grant Bluetooth Access to Pick Paired Device")
                 }
-                if (tab == 0) {
-                    Text("Bind a vehicle Bluetooth device to auto-start & stop GPS trip tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!btGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        SecondaryButton(onClick = { btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Grant Bluetooth Access to Pick Paired Device")
-                        }
-                    } else if (pairedDevices.isNotEmpty()) {
-                        Text("Paired Devices", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            pairedDevices.forEach { (name, addr) ->
-                                FilterChip(
-                                    selected = btAddress == addr,
-                                    onClick = { btAddress = addr; btLabel = name },
-                                    label = { Text(name) },
-                                )
-                            }
-                        }
-                    }
-                    OutlinedTextField(value = btAddress, onValueChange = { btAddress = it }, label = { Text("Device MAC Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = btLabel, onValueChange = { btLabel = it }, label = { Text("Label (e.g. Car Audio)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = disconnectPolicy == "STOP", onClick = { disconnectPolicy = "STOP" }, label = { Text("On Disconnect: Stop") })
-                        FilterChip(selected = disconnectPolicy == "PAUSE", onClick = { disconnectPolicy = "PAUSE" }, label = { Text("Pause") })
-                    }
-                    PrimaryButton(
-                        onClick = {
-                            vm.saveBluetoothBinding(vehicleId, btAddress, btLabel, disconnectPolicy)
-                            btAddress = ""; btLabel = ""
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Add Bluetooth Trigger") }
-                    state.bluetoothBindings.forEach { b ->
-                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(b.label ?: b.associationKey, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text("${b.associationKey} • ${b.disconnectPolicy}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(checked = b.enabled == 1, onCheckedChange = { vm.toggleBluetoothBinding(b, it) })
-                                IconButton(onClick = { vm.deleteBluetoothBinding(b.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
-                            }
-                        }
-                    }
-                } else {
-                    Text("Trips started within work windows automatically classify with the selected category.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DayOfWeek.entries.forEach { day ->
-                            FilterChip(
-                                selected = day in selectedDays,
-                                onClick = { selectedDays = if (day in selectedDays) selectedDays - day else selectedDays + day },
-                                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.US)) },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(value = startHourText, onValueChange = { startHourText = it }, label = { Text("Start Hr") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = startMinText, onValueChange = { startMinText = it }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = endHourText, onValueChange = { endHourText = it }, label = { Text("End Hr") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = endMinText, onValueChange = { endMinText = it }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    }
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.tripCategories.forEach { c ->
-                            FilterChip(selected = workCatId == c.id, onClick = { workCatId = c.id }, label = { Text(c.name) })
-                        }
-                    }
-                    PrimaryButton(
-                        onClick = {
-                            val sh = (startHourText.toIntOrNull() ?: 9).coerceIn(0, 23)
-                            val sm = (startMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
-                            val eh = (endHourText.toIntOrNull() ?: 18).coerceIn(0, 23)
-                            val em = (endMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
-                            if (workCatId.isNotBlank()) {
-                                vm.saveWorkSchedule(vehicleId, workCatId, WorkRule.maskOf(selectedDays), sh * 60 + sm, eh * 60 + em)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Add Work Schedule") }
-                    val catMap = state.tripCategories.associateBy { it.id }
-                    schedules.forEach { ws ->
-                        val days = WorkRule.daysOf(ws.dayMask).joinToString(",") { it.getDisplayName(TextStyle.SHORT, Locale.US) }
-                        val win = "%02d:%02d–%02d:%02d".format(ws.startMinute / 60, ws.startMinute % 60, ws.endMinute / 60, ws.endMinute % 60)
-                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(catMap[ws.categoryId]?.name ?: ws.categoryId, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text("$days • $win", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(checked = ws.active == 1, onCheckedChange = { vm.toggleWorkSchedule(ws, it) })
-                                IconButton(onClick = { vm.deleteWorkSchedule(ws.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
-                            }
-                        }
+            } else if (pairedDevices.isNotEmpty()) {
+                Text("Paired Devices", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    pairedDevices.forEach { (name, addr) ->
+                        FilterChip(
+                            selected = btAddress == addr,
+                            onClick = { btAddress = addr; btLabel = name },
+                            label = { Text(name) },
+                        )
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+            OutlinedTextField(value = btAddress, onValueChange = { btAddress = it }, label = { Text("Device MAC Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = btLabel, onValueChange = { btLabel = it }, label = { Text("Label (e.g. Car Audio)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = disconnectPolicy == "STOP", onClick = { disconnectPolicy = "STOP" }, label = { Text("On Disconnect: Stop") })
+                FilterChip(selected = disconnectPolicy == "PAUSE", onClick = { disconnectPolicy = "PAUSE" }, label = { Text("Pause") })
+            }
+            PrimaryButton(
+                onClick = {
+                    vm.saveBluetoothBinding(vehicleId, btAddress, btLabel, disconnectPolicy)
+                    btAddress = ""; btLabel = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Add Bluetooth Trigger") }
+            state.bluetoothBindings.forEach { b ->
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(b.label ?: b.associationKey, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("${b.associationKey} • ${b.disconnectPolicy}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = b.enabled == 1, onCheckedChange = { vm.toggleBluetoothBinding(b, it) })
+                        IconButton(onClick = { vm.deleteBluetoothBinding(b.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+                    }
+                }
+            }
+        } else {
+            Text("Trips started within work windows automatically classify with the selected category.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DayOfWeek.entries.forEach { day ->
+                    FilterChip(
+                        selected = day in selectedDays,
+                        onClick = { selectedDays = if (day in selectedDays) selectedDays - day else selectedDays + day },
+                        label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.US)) },
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(value = startHourText, onValueChange = { startHourText = it }, label = { Text("Start Hr") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                OutlinedTextField(value = startMinText, onValueChange = { startMinText = it }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                OutlinedTextField(value = endHourText, onValueChange = { endHourText = it }, label = { Text("End Hr") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                OutlinedTextField(value = endMinText, onValueChange = { endMinText = it }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.tripCategories.forEach { c ->
+                    FilterChip(selected = workCatId == c.id, onClick = { workCatId = c.id }, label = { Text(c.name) })
+                }
+            }
+            PrimaryButton(
+                onClick = {
+                    val sh = (startHourText.toIntOrNull() ?: 9).coerceIn(0, 23)
+                    val sm = (startMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
+                    val eh = (endHourText.toIntOrNull() ?: 18).coerceIn(0, 23)
+                    val em = (endMinText.toIntOrNull() ?: 0).coerceIn(0, 59)
+                    if (workCatId.isNotBlank()) {
+                        vm.saveWorkSchedule(vehicleId, workCatId, WorkRule.maskOf(selectedDays), sh * 60 + sm, eh * 60 + em)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Add Work Schedule") }
+            val catMap = state.tripCategories.associateBy { it.id }
+            schedules.forEach { ws ->
+                val days = WorkRule.daysOf(ws.dayMask).joinToString(",") { it.getDisplayName(TextStyle.SHORT, Locale.US) }
+                val win = "%02d:%02d–%02d:%02d".format(ws.startMinute / 60, ws.startMinute % 60, ws.endMinute / 60, ws.endMinute % 60)
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(catMap[ws.categoryId]?.name ?: ws.categoryId, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("$days • $win", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = ws.active == 1, onCheckedChange = { vm.toggleWorkSchedule(ws, it) })
+                        IconButton(onClick = { vm.deleteWorkSchedule(ws.id) }) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
