@@ -165,7 +165,7 @@ fun HomeScreen(
                     onAction = onAddVehicle,
                 )
             }
-            item { WelcomeAction("Import from Fuelio", Icons.Default.UploadFile, onOpenImport) }
+            item { WelcomeAction(stringResource(R.string.import_title), Icons.Default.UploadFile, onOpenImport) }
             item { WelcomeAction("Restore a MotoLedger backup", Icons.Default.Restore, onOpenBackup) }
             return@LazyColumn
         }

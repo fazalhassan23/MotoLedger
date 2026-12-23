@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -28,14 +29,9 @@ import com.personal.vehicleledger.ui.components.MoreDetailsToggle
 import com.personal.vehicleledger.ui.components.formatInstant
 import com.personal.vehicleledger.ui.components.currentLocale
 import com.personal.vehicleledger.BuildConfig
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.SecureCredentialStore
-import com.personal.vehicleledger.importexport.ApprovedImportPlan
-import com.personal.vehicleledger.importexport.ConflictChoice
-import com.personal.vehicleledger.importexport.ImportMode
-import com.personal.vehicleledger.importexport.ImportPreview
-import com.personal.vehicleledger.importexport.ReconciliationReport
-import com.personal.vehicleledger.importexport.SelectiveExporter
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RemoteBackupMeta
@@ -54,230 +50,29 @@ import com.personal.vehicleledger.ui.components.SettingsSection
 import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.SwitchRow
 import com.personal.vehicleledger.ui.components.humanizeCode
-import com.personal.vehicleledger.ui.components.humanizeStatus
 import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.pvl.domain.DomainResult
 import com.pvl.domain.describe
-import com.pvl.domain.fuelio.MappingOptions
-import com.pvl.domain.fuelio.RowStatus
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private const val PRIVACY_POLICY_URL = "https://github.com/fazalhassan23/MotoLedger/blob/main/PRIVACY.md"
 
 @Composable
 fun BackupImportScreen(vm: MainViewModel, state: MainUiState, startOnBackup: Boolean = false, onBack: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(if (startOnBackup) 1 else 0) } // 0=Fuelio Import, 1=Native Backup & Cloud
+    var tab by rememberSaveable { mutableIntStateOf(if (startOnBackup) 1 else 0) } // 0=Import, 1=Native Backup & Cloud
     Scaffold(
         topBar = {
-            LedgerTopBar(title = "Backup & Migration", onBack = onBack)
+            LedgerTopBar(title = stringResource(R.string.import_screen_title), onBack = onBack)
         }
     ) { pad ->
         Column(modifier = Modifier.padding(pad).fillMaxSize()) {
-            LedgerTabRow(listOf("Fuelio Import", "Native & Cloud"), selectedIndex = tab, onSelect = { tab = it })
-            if (tab == 0) FuelioImportTab(vm, state) else NativeBackupTab(vm, state)
+            LedgerTabRow(listOf(stringResource(R.string.import_tab), stringResource(R.string.import_tab_backup)), selectedIndex = tab, onSelect = { tab = it })
+            if (tab == 0) ImportTab(vm, state) else NativeBackupTab(vm, state)
         }
-    }
-}
-
-@Composable
-private fun FuelioImportTab(vm: MainViewModel, state: MainUiState) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var currency by remember { mutableStateOf(state.prefs.defaultCurrency) }
-    var timezone by remember { mutableStateOf(state.prefs.defaultTimezone) }
-    var decimalComma by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(ImportMode.MERGE) }
-    var preview by remember { mutableStateOf<ImportPreview?>(null) }
-    var report by remember { mutableStateOf<ReconciliationReport?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var busyMessage by remember { mutableStateOf<String?>(null) }
-    var conflictChoices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
-    var showReplaceConfirm by remember { mutableStateOf(false) }
-    val history by vm.container.db.importBackupDao().observeSessions().collectAsState(initial = emptyList())
-
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                errorMsg = null
-                report = null
-                busyMessage = "Scanning Fuelio archive & verifying integrity…"
-                try {
-                    when (val res = vm.inspectFuelioUri(uri, MappingOptions(currency = currency, zone = timezone, decimalComma = decimalComma))) {
-                        is DomainResult.Ok -> preview = res.value
-                        is DomainResult.Err -> errorMsg = res.error.describe()
-                    }
-                } finally {
-                    busyMessage = null
-                }
-            }
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Local-Only Fuelio Migration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text("Select a Fuelio full ZIP backup (.fuelio.zip / .fuelio) or CSV via Android file picker. All processing stays offline on this device.", style = MaterialTheme.typography.bodySmall)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = currency, onValueChange = { currency = it.uppercase().take(3) }, label = { Text("Currency") }, modifier = Modifier.weight(1f))
-            OutlinedTextField(value = timezone, onValueChange = { timezone = it }, label = { Text("Timezone") }, modifier = Modifier.weight(2f))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = decimalComma, onCheckedChange = { decimalComma = it })
-            Text("Semicolon / Decimal Comma CSV")
-        }
-
-        PrimaryButton(
-            onClick = { filePicker.launch(arrayOf("*/*")) },
-            enabled = busyMessage == null,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Default.UploadFile, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Choose Fuelio ZIP / CSV")
-        }
-
-        busyMessage?.let { msg ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-        }
-
-        errorMsg?.let {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Text(it, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
-            }
-        }
-
-        preview?.let { pv ->
-            val counts = pv.classifiedOutcomes.groupingBy { it.effectiveStatus }.eachCount()
-            PremiumCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val tripCount = pv.scanned.csvFiles.sumOf { it.trips.size }
-                    Text("Preview: ${pv.sourceName}", fontWeight = FontWeight.Bold)
-                    Text("SHA-256: ${pv.scanned.sourceHash.take(16)}…", style = MaterialTheme.typography.bodySmall)
-                    Text("Files: ${pv.scanned.csvFiles.size} CSV, ${pv.scanned.mediaAssets.size} media, ${pv.scanned.gpxCandidates.size} GPX, ${pv.scanned.routeTracks.size} routes, $tripCount trips, ${pv.scanned.unknownMembers.size} archived unknowns")
-                    Text("Rows: Ready=${counts[RowStatus.READY] ?: 0}, Dup=${counts[RowStatus.DUPLICATE] ?: 0}, Conflict=${counts[RowStatus.CONFLICT] ?: 0}, Invalid=${counts[RowStatus.INVALID] ?: 0}, Archived=${counts[RowStatus.ARCHIVED] ?: 0}")
-
-                    val conflicts = pv.classifiedOutcomes.filter { it.effectiveStatus == RowStatus.CONFLICT && it.outcome.sourceKey != null }
-                    if (conflicts.isNotEmpty()) {
-                        Text("Conflicts (${conflicts.size}):", fontWeight = FontWeight.SemiBold)
-                        conflicts.take(5).forEach { c ->
-                            val key = c.outcome.sourceKey!!
-                            val cur = conflictChoices[key] ?: ConflictChoice.KEEP_LOCAL
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${c.outcome.section} #${c.outcome.recordNo}: ${c.conflictReason}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                FilterChip(selected = cur == ConflictChoice.USE_SOURCE, onClick = { conflictChoices = conflictChoices + (key to ConflictChoice.USE_SOURCE) }, label = { Text("Source") })
-                                FilterChip(selected = cur == ConflictChoice.KEEP_LOCAL, onClick = { conflictChoices = conflictChoices + (key to ConflictChoice.KEEP_LOCAL) }, label = { Text("Local") })
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = mode == ImportMode.MERGE, onClick = { mode = ImportMode.MERGE }, label = { Text("Merge (Safe)") })
-                        FilterChip(selected = mode == ImportMode.REPLACE, onClick = { mode = ImportMode.REPLACE }, label = { Text("Replace Garage") })
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryButton(
-                            onClick = {
-                                if (mode == ImportMode.REPLACE) showReplaceConfirm = true
-                                else scope.launch {
-                                    busyMessage = "Importing vehicles, logs, trips & media…"
-                                    try {
-                                        when (val res = vm.commitFuelio(ApprovedImportPlan(pv, mode, conflictResolutions = conflictChoices, allowUnresolved = true))) {
-                                            is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Import committed") }
-                                            is DomainResult.Err -> errorMsg = res.error.describe()
-                                        }
-                                    } finally {
-                                        busyMessage = null
-                                    }
-                                }
-                            },
-                            enabled = busyMessage == null,
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Commit Import") }
-                        SecondaryButton(
-                            onClick = { preview = null; vm.notify("Import cancelled; ledger unchanged") },
-                            enabled = busyMessage == null,
-                        ) { Text("Cancel") }
-                    }
-                }
-            }
-        }
-
-        report?.let { r ->
-            val repText = vm.container.importEngine.formatReconciliationText(r)
-            PremiumCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(repText, style = MaterialTheme.typography.bodySmall)
-                    PrimaryButton(onClick = {
-                        val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "fuelio_reconciliation.txt", "text/plain") { out ->
-                            out.write(repText.toByteArray(Charsets.UTF_8))
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Share Reconciliation Report"))
-                    }) { Text("Export Reconciliation Report") }
-                }
-            }
-        }
-
-        if (history.isNotEmpty()) {
-            HorizontalDivider()
-            Text("Import History (${history.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            history.take(8).forEach { sess ->
-                val whenStr = runCatching {
-                    LocalDateTime.ofInstant(Instant.ofEpochMilli(sess.createdMs), ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-                }.getOrDefault("")
-                PremiumCard {
-                    Row(modifier = Modifier.padding(12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(sess.sourceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text("$whenStr • ${sess.adapterVersion}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        val (bg, fg) = if (sess.status == "COMMITTED") {
-                            LedgerTheme.colors.economy.container to LedgerTheme.colors.economy.content
-                        } else {
-                            LedgerTheme.colors.neutral.container to LedgerTheme.colors.neutral.content
-                        }
-                        StatusPill(humanizeStatus(sess.status), bg, fg)
-                    }
-                }
-            }
-        }
-    }
-
-    if (showReplaceConfirm && preview != null) {
-        ConfirmDialog(
-            title = "Replace Existing Garage?",
-            body = "A pre-import snapshot will be created, then existing records will be replaced by this import.",
-            confirmText = "Replace & Import",
-            destructive = true,
-            onConfirm = {
-                val pv = preview!!
-                showReplaceConfirm = false
-                scope.launch {
-                    busyMessage = "Backing up existing data & replacing garage…"
-                    try {
-                        when (val res = vm.commitFuelio(ApprovedImportPlan(pv, ImportMode.REPLACE, conflictResolutions = conflictChoices, allowUnresolved = true))) {
-                            is DomainResult.Ok -> { report = res.value; preview = null; vm.notify("Replace import committed") }
-                            is DomainResult.Err -> errorMsg = res.error.describe()
-                        }
-                    } finally {
-                        busyMessage = null
-                    }
-                }
-            },
-            onDismiss = { showReplaceConfirm = false },
-        )
     }
 }
 

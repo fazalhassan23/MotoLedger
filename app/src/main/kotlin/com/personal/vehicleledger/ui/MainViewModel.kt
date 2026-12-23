@@ -1032,7 +1032,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun inspectFuelioUri(uri: Uri, options: MappingOptions): DomainResult<ImportPreview> = withContext(Dispatchers.IO) {
+    suspend fun inspectImportUri(uri: Uri, options: MappingOptions): DomainResult<ImportPreview> = withContext(Dispatchers.IO) {
         val resolver = getApplication<Application>().contentResolver
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
             ?: return@withContext DomainResult.Err(DomainError.PermissionDenied)
@@ -1045,7 +1045,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         container.importEngine.inspectBytes(name, bytes, "fuelio-default", options)
     }
 
-    suspend fun commitFuelio(plan: ApprovedImportPlan): DomainResult<ReconciliationReport> = withContext(Dispatchers.IO) {
+    /** Reads the same file again after the owner answers a question or picks a vehicle. */
+    suspend fun reinspectImport(preview: ImportPreview, options: MappingOptions, vehicleTargets: Map<String, String?>): DomainResult<ImportPreview> =
+        withContext(Dispatchers.IO) {
+            container.importEngine.inspectBytes(preview.sourceName, preview.sourceBytes, "fuelio-default", options, vehicleTargets)
+        }
+
+    suspend fun commitImport(plan: ApprovedImportPlan): DomainResult<ReconciliationReport> = withContext(Dispatchers.IO) {
         container.importEngine.commit(plan, container.backupEngine).also {
             if (it is DomainResult.Ok) refreshWidgets()
         }

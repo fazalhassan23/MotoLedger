@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Added (imports)**: Import from Drivvo, Fuelly, aCar, Simply Auto, Spritmonitor, Road Trip and any CSV with date, odometer and quantity columns. The app is recognised from the file's contents. Units, date order, the meaning of "Price" and the target vehicle are asked when the file does not say.
+- **Changed (imports)**: New Import tab in English and Bengali, with per-vehicle counts, plain reasons for skipped rows, and a readable result.
+- **Fixed (imports)**: "Replace my garage" no longer skips rows that were imported before. Importing again after deleting a vehicle restores its records. Cost odometers use the file's distance unit.
 - **Added (usability)**: Adding a vehicle is one full-screen form, opened straight from the welcome screen. It asks for the essentials and keeps the rest under "More details". Currency, distance, fuel units, time zone and language start from the phone's region.
 - **Added (usability)**: Home suggests a backup once there are 10 entries and no backup in the last 30 days. "Not now" hides it for 14 days. The welcome screen can restore a backup, and Settings links to the privacy policy.
 - **Changed (usability)**: Fuel and cost forms keep Save and any error in view, mark the exact field to fix, show calculated amounts, and ignore a second tap while saving. A cost title is optional. The calculator uses the vehicle's units and past figures.

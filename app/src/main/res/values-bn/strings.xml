@@ -51,7 +51,7 @@
     <string name="more_analytics">অ্যানালিটিক্স ও চার্ট</string>
     <string name="more_reports">রিপোর্ট (PDF / CSV / টেক্সট)</string>
     <string name="more_calculator">জ্বালানি ও রেঞ্জ ক্যালকুলেটর</string>
-    <string name="more_backup">ব্যাকআপ, রিস্টোর ও Fuelio ইমপোর্ট</string>
+    <string name="more_backup">ব্যাকআপ, রিস্টোর ও ইমপোর্ট</string>
     <string name="more_settings">সেটিংস ও সহায়তা</string>
 
     <string name="action_more_options">আরও অপশন</string>
