@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Changed (release)**: 2.0.0 is a new install. The v1.1.0 signing key is lost, so the `applicationId` is now `io.github.fazalhassan23.motoledger` and 2.0 installs beside 1.x. Records move over with a backup file; tests restore backups written by v1.1.0 code.
+- **Changed (release)**: Targets Android 16 (API 36), which Google Play requires for new apps. Build tools moved to AGP 8.9.3 and Gradle 8.11.1.
+- **Fixed (release)**: Launcher shortcuts now point at the installed package, so they also work in debug builds.
+- **Added (release)**: Privacy policy and release guide.
 - **Added (imports)**: Import from Drivvo, Fuelly, aCar, Simply Auto, Spritmonitor, Road Trip and any CSV with date, odometer and quantity columns. The app is recognised from the file's contents. Units, date order, the meaning of "Price" and the target vehicle are asked when the file does not say.
 - **Changed (imports)**: New Import tab in English and Bengali, with per-vehicle counts, plain reasons for skipped rows, and a readable result.
 - **Fixed (imports)**: "Replace my garage" no longer skips rows that were imported before. Importing again after deleting a vehicle restores its records. Cost odometers use the file's distance unit.
