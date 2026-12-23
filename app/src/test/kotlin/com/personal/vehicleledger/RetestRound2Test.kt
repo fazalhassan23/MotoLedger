@@ -1,6 +1,5 @@
 package com.personal.vehicleledger
 
-import android.content.Context
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
@@ -8,7 +7,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.data.*
 import com.personal.vehicleledger.data.db.*
-import com.personal.vehicleledger.importexport.NativeBackupEngine
 import com.personal.vehicleledger.tracking.*
 import com.personal.vehicleledger.ui.MainViewModel
 import com.pvl.domain.*
@@ -76,6 +74,15 @@ class RetestRound2Test {
         val r = c.backupEngine.restoreFromStream(out.toByteArray().inputStream(), null)
         assertTrue("restore went ahead; fills left=${c.db.fuelDao().getByVehicle(v).size}", r is DomainResult.Err)
     }
+    @Test fun restoreKeepsThisPhonesAppLock() = runBlocking {
+        veh(); val out = java.io.ByteArrayOutputStream(); c.backupEngine.exportToStream(out, null)
+        for (locked in listOf(true, false)) {
+            c.prefs.update { it.copy(biometricLock = locked) }
+            assertTrue(c.backupEngine.restoreFromStream(out.toByteArray().inputStream(), null) is DomainResult.Ok)
+            assertEquals(locked, c.prefs.current().biometricLock)
+            c.backupEngine.exportToStream(out.also { it.reset() }, null) // the next round restores the opposite setting
+        }
+    }
     @Test fun wipeRemovesRecoveryCopy() = runBlocking {
         veh(); c.backupEngine.savePreRestoreRecoveryCopy(); assertTrue(c.backupEngine.hasRecoveryCopy())
         MainViewModel(app).wipeAllData(); pump(2500)
@@ -97,6 +104,16 @@ class RetestRound2Test {
         val pts = c.db.tripDao().getPoints(sess.tripId!!).filter { it.accepted == 1 }.map { GpsSample(epochMs = it.capturedMs, elapsedMs = it.elapsedNanos!! / 1_000_000, lat = it.latitude, lon = it.longitude, accuracyM = it.accuracyM, speedMps = it.speedMps, altitudeM = it.altitudeM, segment = it.segmentNo) }
         assertEquals(1, TripMath.stats(pts).stops.size)
         assertEquals(1, LiveTripNotification.parseRuntimeState(sess.stateJson)!!.stopsCount)
+    }
+    @Test fun wrongFirstFixDoesNotHoldBackTheTrip() = runBlocking {
+        val s = svc(veh())
+        s.processLocationSample(loc(37.4, 0)) // a cached fix from far away
+        repeat(6) { s.processLocationSample(loc(23.8 + it * 0.0005, 2_000L + it * 5_000)) } // about 55 m apart
+        val sess = c.db.tripDao().getActiveSession()!!
+        assertEquals(278.0, LiveTripNotification.parseRuntimeState(sess.stateJson)!!.distanceM.toDouble(), 2.0)
+        val points = c.db.tripDao().getPoints(sess.tripId!!)
+        assertEquals("WRONG_START", points.first().rejectionReason)
+        assertEquals(listOf(0, 1, 1, 1, 1, 1, 1), points.map { it.accepted })
     }
     @Test fun stopDuringPointStaysStopped() = runBlocking {
         var ghosts = 0

@@ -172,9 +172,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun exportJson(): String = json.encodeToString(current())
 
+    /** App lock stays as it is set on this phone: a backup must neither switch it off nor lock someone out. */
     suspend fun restoreFromJson(raw: String) {
         val decoded = runCatching { json.decodeFromString<AppPreferences>(raw) }.getOrNull() ?: return
-        writeAll(decoded)
+        writeAll(decoded.copy(biometricLock = current().biometricLock))
     }
 
     private suspend fun writeAll(s: AppPreferences) {

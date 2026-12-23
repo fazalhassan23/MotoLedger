@@ -22,7 +22,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-class AppContainer(context: Context, inMemoryDb: Boolean = false) {
+class AppContainer(
+    context: Context,
+    inMemoryDb: Boolean = false,
+    val ocrEngine: ReceiptOcrEngine = ReceiptOcrEngine(context),
+) {
     val db: VehicleLedgerDatabase = VehicleLedgerDatabase.create(context, inMemory = inMemoryDb)
     val prefs: PreferencesRepository = PreferencesRepository(context)
     val creds: SecureCredentialStore = SecureCredentialStore(context)
@@ -34,7 +38,6 @@ class AppContainer(context: Context, inMemoryDb: Boolean = false) {
     val stationProviders: StationProviderManager = StationProviderManager(context, creds)
     val routingProvider: OpenRouteServiceProvider = OpenRouteServiceProvider(context, creds)
     val cloudBackup: CloudBackupManager = CloudBackupManager(context, creds)
-    val ocrEngine: ReceiptOcrEngine = ReceiptOcrEngine(context)
     val crashReports: CrashReportStore = CrashReportStore(context)
 }
 

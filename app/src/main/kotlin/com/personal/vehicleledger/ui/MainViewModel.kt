@@ -77,6 +77,7 @@ data class MainUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val container = (app as VehicleLedgerApp).container
+    val appLock = AppLock()
     private val repo = container.repo
     private val db = container.db
 

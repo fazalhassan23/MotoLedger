@@ -28,7 +28,7 @@ On Google Play, use Play App Signing. Google then holds the key that signs insta
 
 2.0 installs beside 1.x, so nothing is lost while moving.
 
-1. In the old app, open the backup screen and export a full backup (`.pvl.zip`).
+1. In the old app, turn app lock off in Settings if it is on. With it on, v1.1.0 can save an empty backup without saying so. Then open the backup screen and export a full backup (`.pvl.zip`), and check that the file is not 0 bytes.
 2. Install 2.0, open its backup screen and restore that file.
 3. Check the vehicles, fill-ups and photos in 2.0, then uninstall the old app.
 

@@ -1,6 +1,9 @@
 package com.personal.vehicleledger
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
@@ -24,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -39,9 +43,7 @@ import java.util.Locale
 class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
     private var deepLinkUri by mutableStateOf<String?>(null)
-    private var unlocked by mutableStateOf(false)
     private var lockError by mutableStateOf<String?>(null)
-    private var initialLockEvaluated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // The app draws behind the system bars, as Android 15 and later require.
@@ -49,10 +51,13 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         deepLinkUri = intent?.data?.toString()
         registerDynamicShortcuts()
+        registerLeaveReceiver()
 
         setContent {
             val prefs by vm.prefsFlow.collectAsState()
-            val loadedPrefs by vm.container.prefs.preferences.collectAsState(initial = null)
+            // Null until read from disk. Nothing is drawn before that, so a locked app never shows records first.
+            val loadedPrefs by vm.container.prefs.preferences.collectAsState(initial = vm.container.prefs.cachedOrNull())
+            val screens = rememberSaveableStateHolder()
 
             LaunchedEffect(loadedPrefs?.biometricLock) {
                 val p = loadedPrefs ?: return@LaunchedEffect
@@ -61,12 +66,8 @@ class MainActivity : FragmentActivity() {
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
-                if (!initialLockEvaluated) {
-                    initialLockEvaluated = true
-                    unlocked = !p.biometricLock
-                } else if (!p.biometricLock) {
-                    unlocked = true
-                }
+                // Turning app lock on in Settings must not lock the person out of the screen they are on.
+                if (!p.biometricLock) vm.appLock.unlock()
             }
 
             // Apply chosen locale (en / bn) and update LocalConfiguration so Compose stringResource recomposes live
@@ -80,7 +81,8 @@ class MainActivity : FragmentActivity() {
             CompositionLocalProvider(LocalConfiguration provides cfg) {
                 VehicleLedgerTheme(themeMode = prefs.themeMode, dynamicColor = prefs.dynamicColors) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        if (loadedPrefs?.biometricLock == true && !unlocked) {
+                        val showLock = loadedPrefs?.biometricLock
+                        if (showLock == true && !vm.appLock.unlocked) {
                             Column(
                                 modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp),
                                 verticalArrangement = Arrangement.Center,
@@ -127,7 +129,7 @@ class MainActivity : FragmentActivity() {
                                         promptBiometric(
                                             onSuccess = {
                                                 lockError = null
-                                                unlocked = true
+                                                vm.appLock.unlock()
                                             },
                                             onUnavailable = { reason ->
                                                 lockError = reason
@@ -156,15 +158,18 @@ class MainActivity : FragmentActivity() {
                                         onClick = {
                                             vm.updatePrefs { it.copy(biometricLock = false) }
                                             lockError = null
-                                            unlocked = true
+                                            vm.appLock.unlock()
                                         },
                                     ) {
                                         Text("Turn off app lock")
                                     }
                                 }
                             }
-                        } else {
-                            AppNavHost(vm, deepLinkUri) { deepLinkUri = null }
+                        } else if (showLock != null) {
+                            // Locking takes the screens away, so what was typed in them is kept here meanwhile.
+                            screens.SaveableStateProvider("app") {
+                                AppNavHost(vm, deepLinkUri) { deepLinkUri = null }
+                            }
                         }
                     }
                 }
@@ -172,11 +177,48 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private val lockEnabled get() = vm.prefsFlow.value.biometricLock
+
+    /** A stopped activity isn't told that Home was pressed in the picker above it, but the system announces it. */
+    private val leaveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val left = intent.action == Intent.ACTION_SCREEN_OFF || intent.getStringExtra("reason") in LEAVE_REASONS
+            if (left && lockEnabled) vm.appLock.onLeftWhilePicking()
+        }
+    }
+
+    private fun registerLeaveReceiver() {
+        @Suppress("DEPRECATION") // Apps may no longer send it, but still receive it.
+        val leaving = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+        ContextCompat.registerReceiver(this, leaveReceiver, leaving, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(leaveReceiver)
+        super.onDestroy()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (lockEnabled) vm.appLock.onReturn()
+    }
+
     override fun onStop() {
         super.onStop()
-        if (vm.prefsFlow.value.biometricLock) {
-            unlocked = false
-        }
+        if (lockEnabled) vm.appLock.onStop(turningPhone = isChangingConfigurations)
+    }
+
+    /** Pickers opened with an activity result launcher come through here with a request code of 0 or more. */
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        super.startActivityForResult(intent, requestCode, options)
+        if (requestCode >= 0 && lockEnabled) vm.appLock.onPickerOpened()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (lockEnabled) vm.appLock.onReturn()
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -227,5 +269,10 @@ class MainActivity : FragmentActivity() {
             )
             ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
         }
+    }
+
+    private companion object {
+        /** Values of the "reason" the system gives when Home or Recents is used. */
+        val LEAVE_REASONS = setOf("homekey", "recentapps")
     }
 }

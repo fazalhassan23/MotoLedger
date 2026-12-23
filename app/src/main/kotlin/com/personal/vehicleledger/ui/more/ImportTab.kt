@@ -1,7 +1,6 @@
 package com.personal.vehicleledger.ui.more
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -14,6 +13,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,9 +21,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.VehicleEntity
-import com.personal.vehicleledger.importexport.ApprovedImportPlan
 import com.personal.vehicleledger.importexport.ClassifiedOutcome
 import com.personal.vehicleledger.importexport.ConflictChoice
 import com.personal.vehicleledger.importexport.ImportMode
@@ -41,10 +41,7 @@ import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.humanizeStatus
 import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.pvl.domain.DistanceUnit
-import com.pvl.domain.DomainError
-import com.pvl.domain.DomainResult
 import com.pvl.domain.QuantityUnit
-import com.pvl.domain.describe
 import com.pvl.domain.fuelio.DateOrder
 import com.pvl.domain.fuelio.MappingOptions
 import com.pvl.domain.fuelio.PriceMeaning
@@ -52,7 +49,6 @@ import com.pvl.domain.fuelio.RowStatus
 import com.pvl.domain.importer.ImportNotice
 import com.pvl.domain.importer.ImportQuestion
 import com.pvl.domain.importer.ImportSource
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -78,70 +74,21 @@ private val exportGuides = listOf(
 @Composable
 internal fun ImportTab(vm: MainViewModel, state: MainUiState) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    var options by remember { mutableStateOf(MappingOptions(currency = state.prefs.defaultCurrency, zone = state.prefs.defaultTimezone)) }
-    var mode by remember { mutableStateOf(ImportMode.MERGE) }
-    var preview by remember { mutableStateOf<ImportPreview?>(null) }
-    var report by remember { mutableStateOf<ReconciliationReport?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var busyMessage by remember { mutableStateOf<String?>(null) }
-    var vehicleTargets by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
-    var newVehicleNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var conflictChoices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
-    var showReplaceConfirm by remember { mutableStateOf(false) }
+    val import = viewModel { ImportViewModel(vm, MappingOptions(currency = state.prefs.defaultCurrency, zone = state.prefs.defaultTimezone)) }
+    val busyMessage = when (import.busy) {
+        ImportStep.READING -> stringResource(R.string.import_reading)
+        ImportStep.SAVING -> stringResource(R.string.import_saving)
+        null -> null
+    }
+    var showReplaceConfirm by rememberSaveable { mutableStateOf(false) }
     val history by vm.container.db.importBackupDao().observeSessions().collectAsState(initial = emptyList())
 
-    val readingMessage = stringResource(R.string.import_reading)
-    val savingMessage = stringResource(R.string.import_saving)
     val doneMessage = stringResource(R.string.import_done)
     val cancelledMessage = stringResource(R.string.import_cancelled)
     val shareTitle = stringResource(R.string.import_share_report)
 
-    fun run(message: String, block: suspend () -> Unit) {
-        scope.launch {
-            errorMsg = null
-            busyMessage = message
-            try { block() } finally { busyMessage = null }
-        }
-    }
-
-    fun show(result: DomainResult<ImportPreview>) {
-        when (result) {
-            is DomainResult.Ok -> preview = result.value
-            is DomainResult.Err -> errorMsg = readable(result.error)
-        }
-    }
-
-    fun open(uri: Uri) = run(readingMessage) {
-        report = null
-        preview = null
-        mode = ImportMode.MERGE
-        vehicleTargets = emptyMap()
-        newVehicleNames = emptyMap()
-        conflictChoices = emptyMap()
-        // Answers belong to one file: the next one may use other units.
-        options = options.copy(distanceUnitOverride = null, quantityUnitOverride = null, dateOrder = null, priceMeaning = null)
-        show(vm.inspectImportUri(uri, options))
-    }
-
-    fun update(pv: ImportPreview, newOptions: MappingOptions = options, targets: Map<String, String?> = vehicleTargets) {
-        options = newOptions
-        vehicleTargets = targets
-        run(readingMessage) { show(vm.reinspectImport(pv, newOptions, targets)) }
-    }
-
-    fun commit(pv: ImportPreview) = run(savingMessage) {
-        val plan = ApprovedImportPlan(
-            pv, mode, conflictResolutions = conflictChoices, allowUnresolved = true, newVehicleNames = newVehicleNames,
-        )
-        when (val res = vm.commitImport(plan)) {
-            is DomainResult.Ok -> { report = res.value; preview = null; vm.notify(doneMessage) }
-            is DomainResult.Err -> errorMsg = readable(res.error)
-        }
-    }
-
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) open(uri) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) import.open(uri) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.import_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -150,53 +97,53 @@ internal fun ImportTab(vm: MainViewModel, state: MainUiState) {
         ExportGuide()
 
         OutlinedTextField(
-            value = options.currency,
-            onValueChange = { options = options.copy(currency = it.uppercase().take(3)) },
+            value = import.options.currency,
+            onValueChange = { import.options = import.options.copy(currency = it.uppercase().take(3)) },
             label = { Text(stringResource(R.string.import_currency)) },
             supportingText = { Text(stringResource(R.string.import_currency_hint)) },
             singleLine = true,
-            enabled = preview == null,
+            enabled = import.preview == null,
             modifier = Modifier.fillMaxWidth(),
         )
-        MoreFileOptions(options, enabled = preview == null) { options = it }
+        MoreFileOptions(import.options, enabled = import.preview == null) { import.options = it }
 
         PrimaryButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = busyMessage == null, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.UploadFile, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(if (preview == null) R.string.import_choose_file else R.string.import_choose_other_file))
+            Text(stringResource(if (import.preview == null) R.string.import_choose_file else R.string.import_choose_other_file))
         }
 
         busyMessage?.let { msg ->
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Text(msg, style = MaterialTheme.typography.bodySmall)
         }
-        errorMsg?.let {
+        import.error?.let {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                 Text(it, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
             }
         }
 
-        preview?.let { pv ->
+        import.preview?.let { pv ->
             val vehicles = state.vehicles
             ImportPreviewCard(
                 preview = pv,
                 vehicles = vehicles,
-                mode = mode,
-                vehicleTargets = vehicleTargets,
-                newVehicleNames = newVehicleNames,
-                conflictChoices = conflictChoices,
+                mode = import.mode,
+                vehicleTargets = import.vehicleTargets,
+                newVehicleNames = import.newVehicleNames,
+                conflictChoices = import.conflictChoices,
                 enabled = busyMessage == null,
-                onOptions = { update(pv, newOptions = it) },
-                onTarget = { member, id -> update(pv, targets = vehicleTargets + (member to id)) },
-                onName = { member, name -> newVehicleNames = newVehicleNames + (member to name) },
-                onConflict = { key, choice -> conflictChoices = conflictChoices + (key to choice) },
-                onMode = { mode = it },
-                onImport = { if (mode == ImportMode.REPLACE) showReplaceConfirm = true else commit(pv) },
-                onCancel = { preview = null; vm.notify(cancelledMessage) },
+                onOptions = { import.update(pv, newOptions = it) },
+                onTarget = { member, id -> import.update(pv, targets = import.vehicleTargets + (member to id)) },
+                onName = { member, name -> import.newVehicleNames += member to name },
+                onConflict = { key, choice -> import.conflictChoices += key to choice },
+                onMode = { import.mode = it },
+                onImport = { if (import.mode == ImportMode.REPLACE) showReplaceConfirm = true else import.commit(pv, doneMessage) },
+                onCancel = { import.preview = null; vm.notify(cancelledMessage) },
             )
         }
 
-        report?.let { r ->
+        import.report?.let { r ->
             val text = vm.container.importEngine.formatReconciliationText(r)
             ImportReportCard(r, text) {
                 val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "import_report.txt", "text/plain") { out ->
@@ -219,13 +166,11 @@ internal fun ImportTab(vm: MainViewModel, state: MainUiState) {
             body = stringResource(R.string.import_replace_body),
             confirmText = stringResource(R.string.import_replace_confirm),
             destructive = true,
-            onConfirm = { showReplaceConfirm = false; preview?.let(::commit) },
+            onConfirm = { showReplaceConfirm = false; import.preview?.let { import.commit(it, doneMessage) } },
             onDismiss = { showReplaceConfirm = false },
         )
     }
 }
-
-private fun readable(error: DomainError): String = (error as? DomainError.Validation)?.detail ?: error.describe()
 
 @Composable
 private fun Expandable(title: String, content: @Composable ColumnScope.() -> Unit) {
