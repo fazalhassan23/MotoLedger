@@ -89,4 +89,13 @@
     <string name="trip_prompt_start">ট্রিপ রেকর্ড শুরু করতে ট্যাপ করুন</string>
     <string name="trip_prompt_resume">ট্রিপ আবার চালু করতে ট্যাপ করুন</string>
     <string name="trip_prompt_connected">%s সংযুক্ত হয়েছে</string>
+    <string name="trip_map_toggle">ম্যাপ</string>
+    <string name="trip_map_description">ট্রিপের রুটের ম্যাপ</string>
+    <string name="trip_map_loading">ম্যাপ লোড হচ্ছে…</string>
+    <string name="trip_map_unavailable">ম্যাপ পাওয়া যাচ্ছে না। অফলাইন রুট দেখানো হচ্ছে।</string>
+    <string name="trip_map_attribution">OpenFreeMap © OpenMapTiles, ডেটা: OpenStreetMap</string>
+    <string name="trip_map_consent_title">ট্রিপের পেছনে রাস্তার ম্যাপ দেখাবেন?</string>
+    <string name="trip_map_consent_body">ম্যাপটি OpenFreeMap থেকে আসে। আপনি যে এলাকা দেখছেন, ফোন সেই এলাকার ম্যাপ চায়। তাই তারা মোটামুটি বুঝতে পারে ট্রিপটি কোথায় ছিল, এবং আপনার আইপি ঠিকানা দেখতে পায়। রেকর্ড করা রুট পাঠানো হয় না। ম্যাপ বন্ধ থাকলে ইন্টারনেট ছাড়াই রুট আঁকা হয়।</string>
+    <string name="trip_map_consent_confirm">ম্যাপ চালু করুন</string>
+    <string name="trip_map_consent_dismiss">বন্ধ থাকুক</string>
 </resources>

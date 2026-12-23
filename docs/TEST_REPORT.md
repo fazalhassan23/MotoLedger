@@ -1,5 +1,19 @@
 # Test & Verification Report
 
+## Trip map from OpenFreeMap (2026-12-23)
+
+The ride line is now part of the map instead of a drawing on top of it. MapLibre `13.0.2` (OpenGL) replaces osmdroid. In a Linux cloud container (JDK 17, SDK 36):
+
+- `:core:domain:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug :app:assembleDebug :app:assembleRelease`: `BUILD SUCCESSFUL in 7m 38s`, together with all changes below. Domain `88` and app `184` tests, `0` failures; lint `0` errors, `47` warnings. The unsigned release APK is 50 MB with ARM code only. With x86 as well it was 101 MB.
+- New tests: `TripMapGeometryTest` (the route fits the map, following, scale, pauses) and `OnlineMapConsentTest` (nothing turns the map on without a yes, and a yes to the earlier provider does not count).
+- On an Android 10 emulator with real OpenFreeMap data and points taken from Dhaka's main roads, the line lay on those roads when zoomed and dragged, in the light and dark maps, on a saved trip and in the live tracker. Without internet the offline trail was shown, and the map replaced it by itself once online. Returning from the home screen and a shrunk release build (then still with x86 code) also worked. The points were loaded by a temporary test screen that is not in the app.
+- A test on another emulator then found that the line under the trail stayed at "Loading map…" in airplane mode. MapLibre holds its requests back while Android has no connection and reports no failure. The app now stops waiting after 3 seconds without a connection, or 20 seconds with one. Repeated in airplane mode after a fresh install, and again with a stored map: the line said "Map not available. Showing the offline trail.", and the map appeared by itself once online.
+- A test on a computer's emulator (`ca2bb536`) then passed on a saved trip and in the live tracker: offline message within 5 to 9 seconds, map back within 6 seconds, and on a saved trip the message after 19 to 22 seconds on a network without internet. It found that in landscape Stop & Save could hardly be reached, and that turning the phone reset the zoom.
+- Both are fixed. On the cloud emulator at 700 x 360 dp, Stop & Save, Pause or Resume, and Discard were in view and Stop & Save worked. Zoom and position survived turning the phone both ways in the live tracker, and the zoom survived on a saved trip. That emulator has no Google location service, so its route points were put into the database. New tests: `LiveTrackerLandscapeTest`, which fails with the old layout, and `OnlineTripMapStateTest`.
+- The computer's emulator then passed both on build `f1917a33`: turned sideways during a recording, the map kept following, the trip kept counting and Stop & Save saved it. The offline trail kept its zoom both ways.
+- Place names do not show with this version on emulators ([MapLibre issue 3648](https://github.com/maplibre/maplibre-native/issues/3648)). They were checked with MapLibre `11.7.1` instead, in Latin letters.
+- Not checked: place names with `13.0.2`, a real ride, and any physical phone.
+
 ## Starting a trip while the app is out of sight (2026-12-23)
 
 On an Android 15 emulator the Quick Settings tile started no trip in 3 of 3 tries unless the app was in front, and gave no message. Android [refuses a location service that starts from the background](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start) without the background location permission, which the app does not ask for. From Android 11 to 13 the service starts but gets no location.

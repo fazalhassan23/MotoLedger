@@ -47,6 +47,7 @@ object PvlBrandColors {
     val TelemetryRouteStroke = Color(0xFFF37A48)
     val TelemetryStartPin = Color(0xFF4ADE80)
     val TelemetryEndPin = Color(0xFFFAF9F5)
+    val TelemetryStopPin = Color(0xFFF59E0B)
 }
 
 /** A tinted surface and the text/icon colour that stays readable on it. */

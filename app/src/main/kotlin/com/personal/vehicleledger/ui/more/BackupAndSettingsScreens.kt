@@ -53,6 +53,7 @@ import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.SwitchRow
 import com.personal.vehicleledger.ui.components.humanizeCode
 import com.personal.vehicleledger.ui.theme.LedgerTheme
+import com.personal.vehicleledger.ui.trips.OnlineMapConsentDialog
 import com.pvl.domain.DomainResult
 import com.pvl.domain.describe
 import kotlinx.coroutines.launch
@@ -421,6 +422,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
     val dynamicColorsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val matrix = remember(prefs, matrixVersion) { vm.capabilityMatrix() }
+    var showMapConsent by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -535,6 +537,23 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                     checked = prefs.stationOverpassOptIn,
                     onCheckedChange = { v -> scope.launch { vm.container.prefs.update { it.copy(stationOverpassOptIn = v) } } },
                 )
+                SwitchRow(
+                    title = "Map behind trips",
+                    supportingText = "From OpenFreeMap.",
+                    checked = prefs.openFreeMapOptIn,
+                    onCheckedChange = { v ->
+                        if (v) showMapConsent = true else scope.launch { vm.container.prefs.update { it.copy(openFreeMapOptIn = false) } }
+                    },
+                )
+                if (showMapConsent) {
+                    OnlineMapConsentDialog(
+                        onAgree = {
+                            showMapConsent = false
+                            scope.launch { vm.container.prefs.update { it.copy(openFreeMapOptIn = true) } }
+                        },
+                        onDismiss = { showMapConsent = false },
+                    )
+                }
             }
             MoreDetailsToggle(showAdvanced, "Advanced: route planning key, price feed and service status") { showAdvanced = !showAdvanced }
             if (showAdvanced) {

@@ -95,8 +95,8 @@ Result: **BUILD SUCCESSFUL**
    - Revoke Location permission, tap Start GPS Trip, choose **Approximate** only -> verify MotoLedger explains Precise Location is required and does not record a 0 km trip.
    - Turn off device Location Services with Precise granted -> tap Start GPS Trip -> verify warning is shown.
 5. **C8 — Online Map Tiles Consent**:
-   - Open a recorded trip or Live Trip Tracker -> verify the offline telemetry trail loads by default with no OpenStreetMap network requests.
-   - Tap **Offline Trail** -> verify the consent dialog appears before enabling OpenStreetMap tiles.
+   - Open a recorded trip or Live Trip Tracker -> verify the offline telemetry trail loads by default with no map network requests.
+   - Tap **Map** -> verify the consent dialog appears before the OpenFreeMap map loads.
 6. **D5 — Form Rotation Persistence**:
    - Open Add Fuel and Add Cost, type values, rotate the phone to landscape and back -> verify typed values remain intact. Tap Back on Add Cost -> verify discard confirmation appears.
 7. **D6 — Android 13+ Notification Permission on Reminder Creation**:
@@ -111,7 +111,7 @@ Result: **BUILD SUCCESSFUL**
 - **Restore confirmation & recovery copy (B2)**: Local and cloud restores now preview the backup date and record counts and require explicit confirmation before replacing data. A private `pre_restore_recovery.pvl.zip` snapshot is saved automatically before each restore, with a **Revert** button on the Backup screen.
 - **Auto-backup retention & error visibility (B3)**: Both local SAF and cloud auto-backups now record last success time and last error on the Backup screen, prune old app-created auto-backups beyond the retention limit only after a new backup succeeds, and require network connectivity for cloud backup.
 - **Android 14+ Bluetooth auto-start (C1)**: Due to Android 14+ background location FGS restrictions, connecting to a paired Bluetooth device now posts a tap-to-start/resume notification instead of attempting an illegal background FGS start.
-- **OpenStreetMap tiles opt-in (C8)**: Map tiles are OFF by default (100% offline telemetry trail) until explicitly enabled via consent dialog.
+- **Online map opt-in (C8)**: The map (OpenFreeMap since 2026-12-23) is OFF by default (100% offline telemetry trail) until explicitly enabled via consent dialog.
 - **No Dhaka fallback (D8)**: When GPS and saved station coordinates are unavailable, location is reported as unavailable instead of assuming Dhaka; historical fills without saved coordinates will not fetch weather using today's location.
 - **App Lock hardening (E1/E2)**: Enabling App Lock sets `FLAG_SECURE` (blocking recents thumbnails and screenshots) and refuses to silently unlock if the device has no screen lock set.
 

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Fixed (trip map)**: The ride line now sits on the roads it followed. It was drawn separately from the map before, with its own centre and zoom. Dragging and zooming move both together, on saved trips and in the live tracker.
+- **Changed (trip map)**: Streets come from OpenFreeMap, drawn by MapLibre, with a light and a dark map and place names in Latin letters. This replaces OpenStreetMap's own tile servers and osmdroid. The map stays off until you agree, and an earlier yes to the old provider does not count.
+- **Fixed (live tracker held sideways)**: Stop & Save, Pause and Discard stay in view beside the map. Before, they were below a map that filled the screen, and dragging on it moved the map instead of the page. The map of a saved trip is lower on a phone held sideways, for the same reason.
+- **Fixed (trip map)**: Turning the phone keeps the zoom you picked, and the part of the online map you moved to.
+- **Changed (release)**: Release builds contain code for ARM phones only, so the map does not double the download.
+- **Added (trip map)**: A Map button in the live tracker, and a switch in Settings under online services. While the map loads or can't load, the offline trail is shown and a line below says why.
 - **Faster (long histories)**: Changing a setting no longer reads every record again. Home, Logs, Analytics and Reminders work out totals only when records change, and Home reads a vehicle photo at the size it is shown. Saving a fill rewrites only the fuel economy intervals it affects.
 - **Faster (GPS trips)**: Moving the route slider no longer reads the whole trip again at every step. Stops on the live map are worked out in the background. Speed and altitude charts draw only as many points as fit on the screen, and leave out the point markers where they would overlap.
 - **Changed (charts and reports)**: Data tables show 100 rows and the report preview 200 lines at a time, with "Load more". Opening the table of a long trip froze the app before. PDF, CSV and GPX files are written in the background and are always complete.
