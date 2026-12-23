@@ -2,7 +2,9 @@ package com.personal.vehicleledger.ui
 
 import com.personal.vehicleledger.ui.components.chartAxis
 import com.personal.vehicleledger.ui.components.chartLabels
+import com.personal.vehicleledger.ui.components.chartLineIndices
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChartAxisTest {
@@ -29,5 +31,27 @@ class ChartAxisTest {
         assertEquals(listOf("a", "c", "e"), chartLabels(listOf("a", "b", "c", "d", "e"), isBar = false))
         assertEquals(listOf("a", "d"), chartLabels(listOf("a", "b", "c", "d"), isBar = false))
         assertEquals(listOf("a", "b", "c", "d"), chartLabels(listOf("a", "b", "c", "d"), isBar = true))
+    }
+
+    @Test
+    fun `a short line keeps every point`() {
+        assertEquals(listOf(0, 1, 2, 3), chartLineIndices(listOf(5.0, 1.0, 9.0, 2.0), columns = 100))
+    }
+
+    @Test
+    fun `a long line keeps its ends and every column's lowest and highest value`() {
+        val random = java.util.Random(7)
+        val values = List(5_400) { random.nextGaussian() }
+        val kept = chartLineIndices(values, columns = 400)
+        assertTrue("kept ${kept.size}", kept.size <= 802)
+        assertEquals(kept.sorted(), kept)
+        assertEquals(0, kept.first())
+        assertEquals(values.lastIndex, kept.last())
+        for (column in 0 until 400) {
+            val inColumn = (column * 5_400 / 400) until ((column + 1) * 5_400 / 400)
+            val keptValues = kept.filter { it in inColumn }.map { values[it] }
+            assertEquals(inColumn.minOf { values[it] }, keptValues.min(), 0.0)
+            assertEquals(inColumn.maxOf { values[it] }, keptValues.max(), 0.0)
+        }
     }
 }

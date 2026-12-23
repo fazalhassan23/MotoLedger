@@ -560,28 +560,31 @@ class LedgerRepository(
         }
         val computed = ConsumptionEngine.calculate(inputs)
         val now = clockMillis()
-        fuelDao.deleteSegmentsForTank(vehicleId, tank.id)
-        fuelDao.insertSegments(
-            computed.map { seg ->
-                ConsumptionSegmentEntity(
-                    id = UUID.randomUUID().toString(),
-                    vehicleId = vehicleId,
-                    tankId = tank.id,
-                    startFuelId = seg.startId,
-                    endFuelId = seg.endId,
-                    distanceM = seg.distanceM,
-                    consumedDecimal = seg.consumed?.plain(),
-                    canonicalUnit = tank.canonicalUnit,
-                    costEstimateDecimal = seg.costEstimate?.plain(),
-                    currency = seg.currency,
-                    quality = seg.quality.name,
-                    reason = seg.reason,
-                    priceModel = seg.priceModel,
-                    algorithmVersion = ConsumptionEngine.ALGORITHM_VERSION,
-                    generatedMs = now,
-                )
-            }
-        )
+        val rebuilt = computed.map { seg ->
+            ConsumptionSegmentEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                tankId = tank.id,
+                startFuelId = seg.startId,
+                endFuelId = seg.endId,
+                distanceM = seg.distanceM,
+                consumedDecimal = seg.consumed?.plain(),
+                canonicalUnit = tank.canonicalUnit,
+                costEstimateDecimal = seg.costEstimate?.plain(),
+                currency = seg.currency,
+                quality = seg.quality.name,
+                reason = seg.reason,
+                priceModel = seg.priceModel,
+                algorithmVersion = ConsumptionEngine.ALGORITHM_VERSION,
+                generatedMs = now,
+            )
+        }
+        // A new fill usually only adds one interval at the end. Everything after the first difference is
+        // rewritten, so the rows stay in date order, which the latest economy figure relies on.
+        val stored = fuelDao.getSegmentsForTank(vehicleId, tank.id)
+        val unchanged = stored.zip(rebuilt).takeWhile { (old, new) -> old.copy(id = new.id, generatedMs = new.generatedMs) == new }.size
+        fuelDao.deleteSegments(stored.drop(unchanged))
+        fuelDao.insertSegments(rebuilt.drop(unchanged))
     }
 
     suspend fun saveCostEntry(cmd: SaveCostCommand): DomainResult<String> {

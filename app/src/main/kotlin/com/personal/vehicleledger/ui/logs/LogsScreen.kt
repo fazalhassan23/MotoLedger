@@ -240,10 +240,11 @@ fun LogsScreen(
                                 (it.notes ?: "").contains(query, ignoreCase = true)
                         }
                     }
-                    val timeline = remember(filteredFuels, filteredCosts, filteredTrips, state.prefs.privacyMode, distUnit) {
-                        (filteredFuels.map { TimelineItem("f_${it.id}", it.localDatetime, "${formatQuantity(it.originalQuantity, it.originalUnit)} ${humanizeFuel(it.fuelType)}", formatMoney(it.paidDecimal, it.currency, state.prefs.privacyMode), TIMELINE_FUEL) } +
-                            filteredCosts.map { TimelineItem("c_${it.id}", it.localDatetime, it.title, (if (it.direction == Direction.INCOME.name) "+" else "") + formatMoney(it.amountDecimal, it.currency, state.prefs.privacyMode), if (it.direction == Direction.INCOME.name) TIMELINE_INCOME else TIMELINE_COST) } +
-                            filteredTrips.map { TimelineItem("t_${it.id}", it.startLocal, listOfNotNull(it.startLabel, it.endLabel).joinToString(" → ").ifBlank { "Recorded trip" }, it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-", TIMELINE_TRIP) })
+                    val privacyMode = state.prefs.privacyMode
+                    val timeline = remember(filteredFuels, filteredCosts, filteredTrips, privacyMode, distUnit) {
+                        (filteredFuels.map { TimelineItem("f_${it.id}", it.localDatetime, TIMELINE_FUEL) { "${formatQuantity(it.originalQuantity, it.originalUnit)} ${humanizeFuel(it.fuelType)}" to formatMoney(it.paidDecimal, it.currency, privacyMode) } } +
+                            filteredCosts.map { TimelineItem("c_${it.id}", it.localDatetime, if (it.direction == Direction.INCOME.name) TIMELINE_INCOME else TIMELINE_COST) { it.title to (if (it.direction == Direction.INCOME.name) "+" else "") + formatMoney(it.amountDecimal, it.currency, privacyMode) } } +
+                            filteredTrips.map { TimelineItem("t_${it.id}", it.startLocal, TIMELINE_TRIP) { listOfNotNull(it.startLabel, it.endLabel).joinToString(" → ").ifBlank { "Recorded trip" } to (it.distanceM?.let { m -> formatDistance(m, distUnit) } ?: "-") } })
                             .sortedByDescending { it.dt }
                     }
                     LazyColumn(
@@ -251,6 +252,7 @@ fun LogsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(timeline.take(visibleLimit), key = { it.key }) { item ->
+                            val (title, right) = remember(item) { item.describe() }
                             val (icon, bg, fg) = when (item.kind) {
                                 TIMELINE_FUEL -> Triple(Icons.Default.LocalGasStation, LedgerTheme.colors.fuel.container, LedgerTheme.colors.fuel.content)
                                 TIMELINE_COST -> Triple(Icons.Default.Receipt, LedgerTheme.colors.odometer.container, LedgerTheme.colors.odometer.content)
@@ -272,10 +274,10 @@ fun LogsScreen(
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(formatDayTime(item.dt, locale), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     Spacer(Modifier.width(8.dp))
-                                    Text(item.right, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(right, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -480,4 +482,5 @@ internal fun AttachedReceiptsStrip(
     }
 }
 
-private data class TimelineItem(val key: String, val dt: String, val title: String, val right: String, val kind: Int)
+/** [describe] gives the title and the amount or distance. It is only called for rows that are shown. */
+private class TimelineItem(val key: String, val dt: String, val kind: Int, val describe: () -> Pair<String, String>)

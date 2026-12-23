@@ -1,6 +1,5 @@
 package com.personal.vehicleledger.ui.home
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -31,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -135,6 +135,15 @@ fun HomeScreen(
         return
     }
 
+    val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
+    val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+    val economy = remember(state.segments, tank?.id, econUnit) { economySummary(state.segments, tank?.id, econUnit) }
+    val lastFuel = remember(state.fuels, tank?.id) { state.fuels.firstOrNull { tank == null || it.tankId == tank.id } }
+    val fillCount = remember(state.fuels, tank?.id) { state.fuels.count { tank == null || it.tankId == tank.id } }
+    val currency = active?.currency.orEmpty()
+    val curB = remember(state.fuels, state.costs, currency, curMonth) { monthSpending(state.fuels, state.costs, currency, curMonth) }
+    val prevB = remember(state.fuels, state.costs, currency, prevMonth) { monthSpending(state.fuels, state.costs, currency, prevMonth) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -171,13 +180,12 @@ fun HomeScreen(
         }
 
         val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-        val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
         item {
             ActiveVehicleHeroCard(
                 vehicle = active,
                 tank = tank,
                 odometer = state.latestOdoM?.let { formatDistance(it, distUnit) },
-                fillCount = state.fuels.count { tank == null || it.tankId == tank.id },
+                fillCount = fillCount,
                 onClick = onOpenGarage,
             )
         }
@@ -212,18 +220,6 @@ fun HomeScreen(
 
         backupReminderItem(state, onOpenBackup, onSnoozeBackupReminder)
 
-        // Economy & Odometer Calculations
-        val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
-        val validSegs = state.segments.filter { (tank == null || it.tankId == tank.id) && it.quality == SegmentQuality.MEASURED.name }
-        val domainSegs = validSegs.map {
-            ConsumptionSegment(it.startFuelId, it.endFuelId, 0, it.distanceM, it.distanceM, it.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED)
-        }
-        val latestEcon = domainSegs.lastOrNull()?.economy(econUnit)
-        val prevEcon = if (domainSegs.size >= 2) domainSegs[domainSegs.size - 2].economy(econUnit) else null
-        val weightedEcon = ConsumptionEngine.weightedEconomy(domainSegs, econUnit, includeEstimated = false)
-        val improved = if (latestEcon != null && prevEcon != null) Economy.improved(prevEcon, latestEcon, econUnit) else null
-        val lastFuel = state.fuels.firstOrNull { tank == null || it.tankId == tank.id }
-
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
@@ -233,24 +229,24 @@ fun HomeScreen(
                     label = stringResource(R.string.home_latest),
                     icon = Icons.Default.Speed,
                     tone = LedgerTheme.colors.odometer,
-                    economy = latestEcon,
+                    economy = economy.latest,
                     unit = econUnit,
                     privacyMode = state.prefs.privacyMode,
                     supportingText = lastFuel?.let { formatDay(it.localDatetime, currentLocale()) } ?: stringResource(R.string.home_no_fills),
-                    improved = improved,
+                    improved = economy.improved,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 EconomyCard(
                     label = stringResource(R.string.home_weighted_avg),
                     icon = Icons.AutoMirrored.Filled.ShowChart,
                     tone = LedgerTheme.colors.economy,
-                    economy = weightedEcon,
+                    economy = economy.weighted,
                     unit = econUnit,
                     privacyMode = state.prefs.privacyMode,
-                    supportingText = if (validSegs.isEmpty()) {
+                    supportingText = if (economy.segments.isEmpty()) {
                         stringResource(R.string.home_needs_full_fills)
                     } else {
-                        pluralStringResource(R.plurals.home_measured_fills, validSegs.size, validSegs.size)
+                        pluralStringResource(R.plurals.home_measured_fills, economy.segments.size, economy.segments.size)
                     },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
@@ -258,19 +254,6 @@ fun HomeScreen(
         }
 
         item {
-            val fuelRecs = state.fuels.mapNotNull { f ->
-                val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-                val q = f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO
-                FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), q, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
-            }
-            val costRecs = state.costs.filter { it.status == "ACTUAL" }.mapNotNull { c ->
-                val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-                CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), c.categoryId)
-            }
-            val byMonth = Analytics.byCurrencyMonth(fuelRecs, costRecs)[active.currency].orEmpty()
-            val curB = byMonth[curMonth] ?: MoneyBucket.ZERO
-            val prevB = byMonth[prevMonth] ?: MoneyBucket.ZERO
-
             Row(
                 modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -281,8 +264,8 @@ fun HomeScreen(
             }
         }
 
-        item { EfficiencyDropCard(domainSegs, econUnit) }
-        item { EconomyTrendCard(domainSegs, state.fuels, econUnit) }
+        item { EfficiencyDropCard(economy.segments, econUnit) }
+        item { EconomyTrendCard(economy.segments, state.fuels, econUnit) }
 
         if (state.tanks.size > 1) {
             item { BiFuelCostCard(state, active.currency, distUnit) }
@@ -401,7 +384,8 @@ private fun SpendingCard(
 
 @Composable
 private fun UpcomingServiceCard(state: MainUiState, distanceUnit: DistanceUnit, onOpenReminders: () -> Unit) {
-    val open = openReminders(state.reminders, LocalDate.now(), state.latestOdoM)
+    val today = LocalDate.now()
+    val open = remember(state.reminders, today, state.latestOdoM) { openReminders(state.reminders, today, state.latestOdoM) }
     val dueCount = open.count { (_, status) -> status.severity >= ReminderSeverity.URGENT }
     PremiumCard(onClick = onOpenReminders) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -458,34 +442,21 @@ private fun GarageHomeContent(
     val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
     val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
     val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
-    val validSegs = state.segments.filter { (tank == null || it.tankId == tank.id) && it.quality == SegmentQuality.MEASURED.name }
-    val domainSegs = validSegs.map {
-        ConsumptionSegment(it.startFuelId, it.endFuelId, 0, it.distanceM, it.distanceM, it.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED)
-    }
-    val latestEcon = domainSegs.lastOrNull()?.economy(econUnit)
-    val prevEcon = if (domainSegs.size >= 2) domainSegs[domainSegs.size - 2].economy(econUnit) else null
-    val weightedEcon = ConsumptionEngine.weightedEconomy(domainSegs, econUnit, includeEstimated = false)
-    val improved = if (latestEcon != null && prevEcon != null) Economy.improved(prevEcon, latestEcon, econUnit) else null
-    val lastFuel = state.fuels.firstOrNull { tank == null || it.tankId == tank.id }
+    val economy = remember(state.segments, tank?.id, econUnit) { economySummary(state.segments, tank?.id, econUnit) }
+    val latestEcon = economy.latest
+    val weightedEcon = economy.weighted
+    val lastFuel = remember(state.fuels, tank?.id) { state.fuels.firstOrNull { tank == null || it.tankId == tank.id } }
     val lastOdo = state.latestOdoM?.let { formatDistance(it, distUnit) } ?: "Unknown"
 
-    val fuelRecs = state.fuels.mapNotNull { f ->
-        val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-        val q = f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO
-        FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), q, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
-    }
-    val costRecs = state.costs.filter { it.status == "ACTUAL" }.mapNotNull { c ->
-        val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-        CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), c.categoryId)
-    }
-    val byMonth = Analytics.byCurrencyMonth(fuelRecs, costRecs)[active.currency].orEmpty()
-    val curB = byMonth[curMonth] ?: MoneyBucket.ZERO
-    val prevB = byMonth[prevMonth] ?: MoneyBucket.ZERO
+    val curB = remember(state.fuels, state.costs, active.currency, curMonth) { monthSpending(state.fuels, state.costs, active.currency, curMonth) }
+    val prevB = remember(state.fuels, state.costs, active.currency, prevMonth) { monthSpending(state.fuels, state.costs, active.currency, prevMonth) }
 
+    // The card is never larger than the screen is wide, so a camera photo needn't be decoded in full.
+    val photoCoverPx = LocalContext.current.resources.displayMetrics.widthPixels
     val heroBitmap by produceState<ImageBitmap?>(initialValue = null, active.id, state.activeHeroPhotoPath) {
         val path = state.activeHeroPhotoPath
         value = if (path == null) null else withContext(Dispatchers.IO) {
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+            runCatching { decodePhotoCovering(path, photoCoverPx)?.asImageBitmap() }.getOrNull()
         }
     }
 
@@ -684,7 +655,8 @@ private fun GarageHomeContent(
 
         // Next Service Reminder directly below the hero
         item {
-            val open = openReminders(state.reminders, LocalDate.now(), state.latestOdoM)
+            val today = LocalDate.now()
+            val open = remember(state.reminders, today, state.latestOdoM) { openReminders(state.reminders, today, state.latestOdoM) }
             val nextRem = open.firstOrNull()
             PremiumCard(onClick = onOpenReminders) {
                 Row(
@@ -758,8 +730,8 @@ private fun GarageHomeContent(
             }
         }
 
-        item { EfficiencyDropCard(domainSegs, econUnit) }
-        item { EconomyTrendCard(domainSegs, state.fuels, econUnit) }
+        item { EfficiencyDropCard(economy.segments, econUnit) }
+        item { EconomyTrendCard(economy.segments, state.fuels, econUnit) }
 
         if (state.tanks.size > 1) {
             item { BiFuelCostCard(state, active.currency, distUnit) }

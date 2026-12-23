@@ -1,6 +1,7 @@
 package com.personal.vehicleledger.data.db
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -136,8 +137,12 @@ interface FuelDao {
     @Query("SELECT * FROM consumption_segment")
     suspend fun getAllSegments(): List<ConsumptionSegmentEntity>
 
-    @Query("DELETE FROM consumption_segment WHERE vehicle_id = :vehicleId AND tank_id = :tankId")
-    suspend fun deleteSegmentsForTank(vehicleId: String, tankId: String)
+    /** In the order they were written, which is also the order the screens read them in. */
+    @Query("SELECT * FROM consumption_segment WHERE vehicle_id = :vehicleId AND tank_id = :tankId ORDER BY rowid ASC")
+    suspend fun getSegmentsForTank(vehicleId: String, tankId: String): List<ConsumptionSegmentEntity>
+
+    @Delete
+    suspend fun deleteSegments(segments: List<ConsumptionSegmentEntity>)
 
     @Upsert
     suspend fun insertSegments(segments: List<ConsumptionSegmentEntity>)

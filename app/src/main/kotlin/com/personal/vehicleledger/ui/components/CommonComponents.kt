@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.ui.theme.LedgerTone
@@ -559,6 +561,9 @@ fun EmptyStateCard(
     }
 }
 
+private const val TABLE_PAGE_SIZE = 100
+private const val CHART_COLUMN_PX = 2f
+
 data class ChartPoint(val label: String, val value: Double)
 
 /** The value range a chart draws. [fraction] maps a value to its height, from 0 (bottom) to 1 (top). */
@@ -588,6 +593,26 @@ internal fun chartLabels(labels: List<String>, isBar: Boolean): List<String> = w
     else -> listOf(labels.first(), labels[labels.size / 2], labels.last())
 }
 
+/**
+ * The values a line needs when drawn over [columns] columns: the first, the last, and the lowest and highest in
+ * each column. A GPS trip has far more points than a phone has pixels, and drawing them all makes scrolling stutter.
+ */
+internal fun chartLineIndices(values: List<Double>, columns: Int): List<Int> {
+    if (columns < 1 || values.size <= columns * 2) return values.indices.toList()
+    return buildSet {
+        add(0)
+        for (column in 0 until columns) {
+            val from = (column.toLong() * values.size / columns).toInt()
+            val until = ((column + 1L) * values.size / columns).toInt()
+            val low = (from until until).minBy { values[it] }
+            val high = (from until until).maxBy { values[it] }
+            add(minOf(low, high))
+            add(maxOf(low, high))
+        }
+        add(values.lastIndex)
+    }.toList()
+}
+
 private fun formatAxisValue(value: Double, axis: ChartAxis): String =
     formatNumber(BigDecimal(value), maxDecimals = if (axis.top >= 1000) 0 else 1)
 
@@ -608,6 +633,7 @@ fun ChartWithTableToggle(
     isBar: Boolean = false,
 ) {
     var showTable by remember { mutableStateOf(false) }
+    var visibleRows by remember { mutableIntStateOf(TABLE_PAGE_SIZE) }
     val lineColor = MaterialTheme.colorScheme.secondary
     val barStart = MaterialTheme.colorScheme.secondary
     val barEnd = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
@@ -646,7 +672,7 @@ fun ChartWithTableToggle(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        points.forEachIndexed { i, pt ->
+                        points.take(visibleRows).forEachIndexed { i, pt ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -655,6 +681,12 @@ fun ChartWithTableToggle(
                                 Text("${formatNumber(BigDecimal(pt.value))} $unitLabel", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                             }
                             if (i < points.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        }
+                        // A GPS trip has thousands of points. Showing them all at once would freeze the app.
+                        if (points.size > visibleRows) {
+                            TextButton(onClick = { visibleRows += TABLE_PAGE_SIZE }, modifier = Modifier.fillMaxWidth()) {
+                                Text("${stringResource(R.string.logs_load_more)} (${points.size - visibleRows})")
+                            }
                         }
                     }
                 }
@@ -707,7 +739,8 @@ fun ChartWithTableToggle(
                         } else {
                             val linePath = Path()
                             val areaPath = Path()
-                            val coords = points.mapIndexed { idx, pt ->
+                            val coords = chartLineIndices(points.map { it.value }, columns = (w / CHART_COLUMN_PX).toInt()).map { idx ->
+                                val pt = points[idx]
                                 val x = idx.toFloat() / (points.size - 1) * (w - 20f) + 10f
                                 val y = h - 10f - axis.fraction(pt.value) * (h - 20f)
                                 Offset(x, y)
@@ -736,9 +769,12 @@ fun ChartWithTableToggle(
                             )
                             val radius = if (coords.size > 20) 4.5f else 6.5f
                             val ringStroke = if (coords.size > 20) 2.5f else 3.5f
-                            coords.forEach { pt ->
-                                drawCircle(color = surfaceColor, radius = radius, center = pt)
-                                drawCircle(color = lineColor, radius = radius, center = pt, style = Stroke(width = ringStroke))
+                            // Rings that would overlap only hide the line.
+                            if ((w - 20f) / (points.size - 1) >= radius * 2) {
+                                coords.forEach { pt ->
+                                    drawCircle(color = surfaceColor, radius = radius, center = pt)
+                                    drawCircle(color = lineColor, radius = radius, center = pt, style = Stroke(width = ringStroke))
+                                }
                             }
                         }
                     }

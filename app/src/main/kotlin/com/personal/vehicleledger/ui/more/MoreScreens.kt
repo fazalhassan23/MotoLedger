@@ -37,6 +37,8 @@ import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.DeletePreview
 import com.personal.vehicleledger.data.db.AttachmentEntity
 import com.personal.vehicleledger.data.db.MediaEntity
+import com.personal.vehicleledger.data.db.OdoObservationEntity
+import com.personal.vehicleledger.data.db.ReminderEntity
 import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.importexport.PdfReportRenderer
@@ -569,6 +571,9 @@ fun RemindersScreen(
                     else -> VehiclePresetType.CAR
                 }
                 var presetType by remember(active.id, active.kind) { mutableStateOf(defaultPresetType) }
+                val predictions = remember(state.reminders, state.odoObservations, today) {
+                    servicePredictions(state.reminders, datedOdometer(state.odoObservations), today)
+                }
                 val existingTitles = remember(state.reminders) { state.reminders.map { it.title.trim().lowercase() }.toSet() }
                 val missingPresets = remember(presetType, existingTitles) {
                     MaintenancePresets.forType(presetType).filter { it.title.lowercase() !in existingTitles }
@@ -671,12 +676,7 @@ fun RemindersScreen(
                                         if (rem < 0) "${formatDistance(-rem, distUnit)} overdue" else "${formatDistance(rem, distUnit)} left"
                                     } ?: "Odometer unknown"
                                     Text("Due at: ${formatDistance(dueM, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    val odoPts = remember(state.odoObservations) {
-                                        state.odoObservations.filter { it.valid == 1 }.mapNotNull { o ->
-                                            runCatching { LocalDate.parse(o.localDatetime.take(10)) to o.logicalM }.getOrNull()
-                                        }
-                                    }
-                                    val pred = Analytics.predictServiceEta(odoPts, dueM, today)
+                                    val pred = predictions[r.id]
                                     if (pred != null) {
                                         val daily = formatDistance(pred.avgDailyMetres.toLong(), distUnit)
                                         Text(
@@ -883,6 +883,24 @@ fun RemindersScreen(
     }
 }
 
+/** Valid readings by day, for working out how far the vehicle usually goes. */
+internal fun datedOdometer(observations: List<OdoObservationEntity>): List<Pair<LocalDate, Long>> =
+    observations.filter { it.valid == 1 }.mapNotNull { o ->
+        runCatching { LocalDate.parse(o.localDatetime.take(10)) to o.logicalM }.getOrNull()
+    }
+
+/** When each reminder with an odometer target is likely to fall due, by reminder id. */
+internal fun servicePredictions(
+    reminders: List<ReminderEntity>,
+    odometer: List<Pair<LocalDate, Long>>,
+    today: LocalDate,
+): Map<String, ServicePrediction> = buildMap {
+    for (r in reminders) {
+        val dueOdoM = r.dueOdoM ?: continue
+        Analytics.predictServiceEta(odometer, dueOdoM, today)?.let { put(r.id, it) }
+    }
+}
+
 private enum class AnalyticsRange(val label: String) {
     D30("30D"),
     D90("90D"),
@@ -950,39 +968,42 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
         val tripCatNameById = remember(state.tripCategories) { state.tripCategories.associate { it.id to it.name } }
         val stationByFuelId = remember(state.fuels) { state.fuels.associate { it.id to it.stationLabel } }
 
-        val fuelRecs = filteredFuels.mapNotNull { f ->
-            val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-            FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
+        val fuelRecs = remember(filteredFuels) {
+            filteredFuels.mapNotNull { f ->
+                val ym = runCatching { YearMonth.parse(f.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
+                FuelRecord(ym, f.currency, f.paidDecimal?.toDecimalOrNull(), f.quantityDecimal.toDecimalOrNull() ?: BigDecimal.ZERO, QuantityUnit.L, f.unitPriceDecimal?.toDecimalOrNull())
+            }
         }
-        val costRecs = filteredCosts.mapNotNull { c ->
-            val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
-            val catLabel = catNameById[c.categoryId] ?: c.categoryId
-            CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), catLabel)
+        val costRecs = remember(filteredCosts, catNameById) {
+            filteredCosts.mapNotNull { c ->
+                val ym = runCatching { YearMonth.parse(c.localDatetime.take(7)) }.getOrNull() ?: return@mapNotNull null
+                val catLabel = catNameById[c.categoryId] ?: c.categoryId
+                CostRecord(ym, c.currency, c.amountDecimal?.toDecimalOrNull(), Direction.valueOf(c.direction), catLabel)
+            }
         }
-        val byMonth = Analytics.byCurrencyMonth(fuelRecs, costRecs)[active.currency].orEmpty()
-        val totals = Analytics.totals(byMonth)
-        val filteredSegEntities = state.segments.filter {
-            (tank == null || it.tankId == tank.id) &&
-                (cutoffDate == null || it.endFuelId in filteredFuelIds)
-        }
-        val measuredSegs = filteredSegEntities.filter { it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.map { s ->
-            ConsumptionSegment(s.startFuelId, s.endFuelId, 0L, 0L, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED, s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
+        val byMonth = remember(fuelRecs, costRecs, active.currency) { Analytics.byCurrencyMonth(fuelRecs, costRecs)[active.currency].orEmpty() }
+        val totals = remember(byMonth) { Analytics.totals(byMonth) }
+        val measuredSegs = remember(state.segments, tank?.id, cutoffDate, filteredFuelIds) {
+            state.segments.filter {
+                (tank == null || it.tankId == tank.id) &&
+                    (cutoffDate == null || it.endFuelId in filteredFuelIds)
+            }.filter { it.quality == SegmentQuality.MEASURED.name && it.consumedDecimal != null }.map { s ->
+                ConsumptionSegment(s.startFuelId, s.endFuelId, 0L, 0L, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED, s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
+            }
         }
         val totalSpanM = measuredSegs.sumOf { it.distanceM }
         val runningCostPerKm = if (totalSpanM > 0 && totals.net.signum() > 0) Analytics.perKm(totals.net, totalSpanM) else null
-        val leaderboard = Analytics.stationLeaderboard(measuredSegs, stationByFuelId, econUnit)
-        val categorySpend = Analytics.byCategory(costRecs, active.currency)
-        val tripTaxSummary = Analytics.summarizeTripsByClass(
-            filteredTrips.map { t ->
-                TripAnalyticsItem(t.categoryId?.let { tripCatNameById[it] }, t.distanceM, t.estimateDecimal?.toDecimalOrNull(), t.currency)
-            },
-            active.currency,
-        )
-        val odoPts = remember(state.odoObservations) {
-            state.odoObservations.filter { it.valid == 1 }.mapNotNull { o ->
-                runCatching { LocalDate.parse(o.localDatetime.take(10)) to o.logicalM }.getOrNull()
-            }
+        val leaderboard = remember(measuredSegs, stationByFuelId, econUnit) { Analytics.stationLeaderboard(measuredSegs, stationByFuelId, econUnit) }
+        val categorySpend = remember(costRecs, active.currency) { Analytics.byCategory(costRecs, active.currency) }
+        val tripTaxSummary = remember(filteredTrips, tripCatNameById, active.currency) {
+            Analytics.summarizeTripsByClass(
+                filteredTrips.map { t ->
+                    TripAnalyticsItem(t.categoryId?.let { tripCatNameById[it] }, t.distanceM, t.estimateDecimal?.toDecimalOrNull(), t.currency)
+                },
+                active.currency,
+            )
         }
+        val odoPts = remember(state.odoObservations) { datedOdometer(state.odoObservations) }
         val nextPredictedService = remember(state.reminders, odoPts, today) {
             state.reminders.filter { (it.status == "ACTIVE" || it.status == "UNRESOLVED") && it.dueOdoM != null }
                 .mapNotNull { r -> Analytics.predictServiceEta(odoPts, r.dueOdoM!!, today)?.let { r to it } }
@@ -990,10 +1011,12 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
         }
 
         val locale = currentLocale()
-        val econPts = economyChartPoints(measuredSegs, state.fuels, econUnit, locale)
-        val spendPts = byMonth.entries.map { (m, b) -> ChartPoint(formatMonth(m, locale), b.gross.toDouble()) }
-        val pricePts = filteredFuels.filter { tank == null || it.tankId == tank.id }.reversed().mapNotNull { f ->
-            f.unitPriceDecimal?.toDecimalOrNull()?.let { ChartPoint(formatDay(f.localDatetime, locale), it.toDouble()) }
+        val econPts = remember(measuredSegs, state.fuels, econUnit, locale) { economyChartPoints(measuredSegs, state.fuels, econUnit, locale) }
+        val spendPts = remember(byMonth, locale) { byMonth.entries.map { (m, b) -> ChartPoint(formatMonth(m, locale), b.gross.toDouble()) } }
+        val pricePts = remember(filteredFuels, tank?.id, locale) {
+            filteredFuels.filter { tank == null || it.tankId == tank.id }.reversed().mapNotNull { f ->
+                f.unitPriceDecimal?.toDecimalOrNull()?.let { ChartPoint(formatDay(f.localDatetime, locale), it.toDouble()) }
+            }
         }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1134,6 +1157,8 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
         }
     }
 }
+
+private const val REPORT_PREVIEW_PAGE_LINES = 200
 
 internal enum class ReportRangePreset(val label: String) {
     LAST_30D("30D"),
@@ -1281,6 +1306,8 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
     var selectedRange by remember { mutableStateOf(ReportRangePreset.ALL) }
     var sellerIncludeVin by remember { mutableStateOf(false) }
     var sellerIncludePrices by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var isSharing by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -1298,14 +1325,30 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
             return@Scaffold
         }
         val today = LocalDate.now()
-        val dataset = remember(state, active, selectedRange, today) {
-            buildReportDataset(state, active, selectedRange, today)
+        // A trip being recorded changes the state every second, but nothing in a report.
+        val records = state.copy(activeSession = null, stations = emptyList(), stationPrices = emptyList())
+        val dataset = remember(records, active, selectedRange, today) {
+            buildReportDataset(records, active, selectedRange, today)
         }
 
         val doc = remember(selectedType, dataset, sellerIncludeVin, sellerIncludePrices) {
             ReportBuilder.build(selectedType, dataset, CustomReportOptions(includeVinPlate = sellerIncludeVin, includePricesOnSeller = sellerIncludePrices))
         }
-        val previewText = remember(doc) { ReportBuilder.toPlainText(doc) }
+        val previewLines = remember(doc) { ReportBuilder.toPlainText(doc).split('\n') }
+        var visiblePreviewLines by remember(selectedType, selectedRange) { mutableIntStateOf(REPORT_PREVIEW_PAGE_LINES) }
+
+        // A long history makes a PDF of many pages, so files are written off the main thread.
+        fun share(extension: String, mimeType: String, chooserTitle: String, write: (java.io.OutputStream) -> Unit) {
+            isSharing = true
+            scope.launch {
+                try {
+                    val intent = SelectiveExporter.prepareShareIntent(context, "${selectedType.name.lowercase()}.$extension", mimeType, write)
+                    context.startActivity(Intent.createChooser(intent, chooserTitle))
+                } finally {
+                    isSharing = false
+                }
+            }
+        }
 
         Column(modifier = Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -1355,29 +1398,31 @@ fun ReportsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, on
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 PrimaryButton(
-                    onClick = {
-                        val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.pdf", "application/pdf") { out ->
-                            PdfReportRenderer.render(doc, out)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Share PDF Report"))
-                    },
+                    onClick = { share("pdf", "application/pdf", "Share PDF Report") { out -> PdfReportRenderer.render(doc, out) } },
+                    enabled = !isSharing,
                     modifier = Modifier.weight(1f),
                 ) { Text("Share PDF") }
 
                 SecondaryButton(
                     onClick = {
-                        val csv = ReportBuilder.toCsv(doc, spreadsheetSafe = true)
-                        val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "${selectedType.name.lowercase()}.csv", "text/csv") { out ->
-                            out.write(csv.toByteArray(Charsets.UTF_8))
+                        share("csv", "text/csv", "Share CSV") { out ->
+                            out.write(ReportBuilder.toCsv(doc, spreadsheetSafe = true).toByteArray(Charsets.UTF_8))
                         }
-                        context.startActivity(Intent.createChooser(intent, "Share CSV"))
                     },
+                    enabled = !isSharing,
                     modifier = Modifier.weight(1f),
                 ) { Text("Share CSV") }
             }
 
             PremiumCard {
+                val previewText = remember(previewLines, visiblePreviewLines) { previewLines.take(visiblePreviewLines).joinToString("\n") }
                 Text(previewText, modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                // The shared file always has every line. Drawing thousands of them here at once would freeze the app.
+                if (previewLines.size > visiblePreviewLines) {
+                    TextButton(onClick = { visiblePreviewLines += REPORT_PREVIEW_PAGE_LINES }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${stringResource(R.string.logs_load_more)} (${previewLines.size - visiblePreviewLines})")
+                    }
+                }
             }
         }
     }

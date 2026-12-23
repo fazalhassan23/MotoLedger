@@ -1,5 +1,42 @@
 # Test & Verification Report
 
+## Speed with long histories (2026-12-23)
+
+Measured with made-up data: 2,501 fills, 4,000 costs, 3,500 trips and one trip of 5,400 GPS points. A temporary Robolectric test opened the real screens in the cloud container (JDK 17, SDK 36), before and after, and read the CPU time of the main thread. Phones are slower, so only the difference matters. Medians of 3 to 9 runs, unless noted:
+
+| Action | Before | After |
+|---|---|---|
+| Open the data table of the long GPS trip (one run) | 2,142 ms | 78 ms |
+| Move that trip's slider 20 steps | 208 ms | 139 ms |
+| Change a setting while on Home | 102 ms | 64 ms |
+| Open the Timeline in Logs and go back | 262 ms | 201 ms |
+| Scroll Home | 64 ms | 42 ms |
+| Open Reports | 213 ms | 156 ms |
+| Save a fill, database on disk (elapsed time) | 110 ms | 79 ms |
+
+Returning to Home and opening Logs or Reminders changed little. Opening Analytics did not get faster (192 and 216 ms, within the spread between runs).
+
+- `:core:domain:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin`: `BUILD SUCCESSFUL`. Domain `82` and app `152` tests, `0` failures. `:app:lintDebug :app:assembleDebug :app:assembleRelease`: `BUILD SUCCESSFUL in 6m 13s`, lint `0` errors, `48` warnings.
+- Together with the dialog fix below, `:core:domain:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug`: `BUILD SUCCESSFUL in 3m 17s`. Domain `82` and app `153` tests, `0` failures.
+- New tests compare the shortcuts with the full calculation on random data: `HomeSummaryTest`, and `PerformanceBehaviorTest`, which adds, edits and deletes fills in 60 steps and compares every interval with a full rebuild. It also checks that a changed setting keeps the records and that switching vehicles never mixes them.
+- `107` screens were rendered before and after in light, dark and 1.5x text. `91` are identical. The other `16` differ only in one digit of the clock on the fuel and cost forms.
+- The six flows of `EndToEndInstrumentationTest` passed in a temporary Robolectric copy.
+
+An emulator then compared release builds from before and after, with the same made-up data:
+
+| Action | Before | After |
+|---|---|---|
+| Open the data table of the long GPS trip | froze about 1.9 s | no frame over 60 ms |
+| Move that trip's slider | 9.6 to 11.6% late frames | 1.1% |
+| Save a fill, until the form closes | 478 to 633 ms | 327 to 356 ms |
+| Open the long GPS trip | 9.1 to 14.3% late frames | 6.8 to 9.3%, one long frame remains |
+| Scroll the long GPS trip | about 19% late frames | about 19% |
+
+Scrolling Home was slightly smoother. Timeline and Analytics did not change, and a difference in start time could not be shown. The CSV files of three reports were byte-identical between the builds.
+
+- Scrolling the trip stayed slow because each chart painted all 5,400 points with two circles each. Charts now draw at most two points per two pixels, and no overlapping markers. Drawing one such chart in the cloud container went from 170 to 25 ms. Charts of 12 and 40 points look the same as before. This chart change is not in the table above. A second emulator comparison, with and without it, measured scrolling the trip: 19.5 to 29.0% late frames became 3.8 to 13.6%, and the 95th percentile went from 57 to 69 ms to 18 to 44 ms. The longest frame while opening the trip fell from 250 ms, in 5 of 6 runs, to 77 to 89 ms. The slider varied from 1.1% to 26% late frames in both builds on that run, so its gain in the table is uncertain.
+- Not checked: a physical phone, and reminder and backup jobs firing on their own.
+
 ## Dialogs above the keyboard (2026-12-23)
 
 The second emulator retest passed for the pickers, app lock and full-screen forms, and found buttons behind the keyboard in the tank, trip automation, documents and feedback dialogs. Every dialog with a text field now uses one shared `InputDialog`. In a Linux cloud container (JDK 17, SDK 36):

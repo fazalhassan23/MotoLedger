@@ -96,86 +96,105 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val activeVehicleFlow: StateFlow<VehicleEntity?> = combine(vehiclesFlow, prefsFlow, ::resolveActiveVehicle)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val uiState: StateFlow<MainUiState> = combine(
+    /** What doesn't depend on which vehicle is selected. */
+    private data class Header(
+        val prefs: AppPreferences,
+        val vehicles: List<VehicleEntity>,
+        val active: VehicleEntity?,
+        val costCategories: List<CostCategoryEntity>,
+        val tripCategories: List<TripCategoryEntity>,
+    )
+
+    /** The records of one vehicle, or none when [vehicleId] is null. */
+    private data class VehicleRecords(val vehicleId: String?, val state: MainUiState)
+
+    private val header: SharedFlow<Header> = combine(
         container.prefs.preferences,
         repo.observeVehicles(),
         repo.observeCostCategories(),
         repo.observeTripCategories(),
     ) { prefs, vehicles, costCats, tripCats ->
-        Tuple5(prefs, vehicles, resolveActiveVehicle(vehicles, prefs), costCats, tripCats)
-    }.flatMapLatest { (prefs, vehicles, active, costCats, tripCats) ->
-        if (active == null) {
-            combine(
-                repo.observeStations(),
-                repo.observeStationPrices(),
-                repo.observeActiveSession(),
-            ) { stations, prices, session ->
-                MainUiState(
-                    prefs = prefs,
-                    vehicles = vehicles,
-                    costCategories = costCats,
-                    tripCategories = tripCats,
-                    stations = stations,
-                    stationPrices = prices,
-                    activeSession = session,
-                )
-            }
-        } else {
-            val vFlows = combine(
-                repo.observeTanks(active.id),
-                repo.observeFuels(active.id),
-                repo.observeConsumption(active.id),
-                repo.observeCosts(active.id),
-                repo.observeTemplates(active.id),
-            ) { tanks, fuels, segs, costs, tmpls -> Tuple5(tanks, fuels, segs, costs, tmpls) }
+        Header(prefs, vehicles, resolveActiveVehicle(vehicles, prefs), costCats, tripCats)
+    }.distinctUntilChanged().shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
 
-            val extraFlows = combine(
-                repo.observeReminders(active.id),
-                repo.observeTrips(active.id),
-                repo.observeActiveSession(),
-                repo.observeFavorites(active.id),
-                db.odometerDao().observeObservations(active.id),
-            ) { rems, trips, session, favs, odoObs -> Tuple5(rems, trips, session, favs, odoObs) }
+    // Only a different vehicle reloads the records. A changed setting reuses the ones already read.
+    // Built away from the main thread, so a long history doesn't hold up scrolling or typing.
+    val uiState: StateFlow<MainUiState> = combine(
+        header,
+        header.map { it.active?.id }.distinctUntilChanged().flatMapLatest(::observeRecords),
+    ) { h, records ->
+        // While switching vehicles, the records still belong to the previous one for a moment.
+        if (records.vehicleId != h.active?.id) return@combine null
+        records.state.copy(
+            prefs = h.prefs,
+            vehicles = h.vehicles,
+            activeVehicle = h.active,
+            costCategories = h.costCategories,
+            tripCategories = h.tripCategories,
+        )
+    }.filterNotNull()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState(isLoading = true))
 
-            val heroPhotoFlow: Flow<String?> = db.mediaDao().observeForVehicle(active.id).map { atts ->
-                val heroAtt = atts.lastOrNull { it.role == LedgerRepository.ROLE_HERO_PHOTO } ?: return@map null
-                val media = db.mediaDao().getMediaByIds(listOf(heroAtt.mediaId)).firstOrNull() ?: return@map null
-                container.mediaStore.resolveFile(media.relativePath).takeIf { it.exists() }?.absolutePath
-            }
+    /**
+     * Room reads a whole table again after any write to it. [distinctUntilChanged] keeps the previous list
+     * when nothing in it changed, so screens don't work out their totals again.
+     */
+    private fun observeRecords(vehicleId: String?): Flow<VehicleRecords> {
+        val shared = combine(
+            repo.observeStations().distinctUntilChanged(),
+            repo.observeStationPrices().distinctUntilChanged(),
+            repo.observeActiveSession(),
+        ) { stations, prices, session -> MainUiState(stations = stations, stationPrices = prices, activeSession = session) }
+        if (vehicleId == null) return shared.map { VehicleRecords(null, it) }
 
-            combine(
-                vFlows,
-                extraFlows,
-                repo.observeStations(),
-                repo.observeStationPrices(),
-                combine(repo.observeBluetoothBindings(active.id), heroPhotoFlow) { bt, heroPath -> bt to heroPath },
-            ) { vf, ef, stations, prices, (bt, heroPath) ->
-                val validOdo = ef.fifth.filter { it.valid == 1 }.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) }
-                MainUiState(
-                    prefs = prefs,
-                    vehicles = vehicles,
-                    activeVehicle = active,
-                    tanks = vf.first,
-                    fuels = vf.second,
-                    segments = vf.third,
-                    costs = vf.fourth,
-                    costCategories = costCats,
-                    templates = vf.fifth,
-                    reminders = ef.first,
-                    trips = ef.second,
-                    tripCategories = tripCats,
-                    activeSession = ef.third,
-                    stations = stations,
-                    favorites = ef.fourth,
-                    stationPrices = prices,
-                    bluetoothBindings = bt,
-                    odoObservations = ef.fifth,
-                    latestOdoM = Odometer.latest(validOdo)?.logicalM,
-                    activeHeroPhotoPath = heroPath,
-                )
-            }
+        val entries = combine(
+            repo.observeTanks(vehicleId).distinctUntilChanged(),
+            repo.observeFuels(vehicleId).distinctUntilChanged(),
+            repo.observeConsumption(vehicleId).distinctUntilChanged(),
+            repo.observeCosts(vehicleId).distinctUntilChanged(),
+            repo.observeTemplates(vehicleId).distinctUntilChanged(),
+        ) { tanks, fuels, segs, costs, tmpls -> Tuple5(tanks, fuels, segs, costs, tmpls) }
+
+        val odometer = db.odometerDao().observeObservations(vehicleId).distinctUntilChanged().map { observations ->
+            val valid = observations.filter { it.valid == 1 }.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) }
+            observations to Odometer.latest(valid)?.logicalM
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState(isLoading = true))
+
+        val heroPhoto: Flow<String?> = db.mediaDao().observeForVehicle(vehicleId).map { atts ->
+            val heroAtt = atts.lastOrNull { it.role == LedgerRepository.ROLE_HERO_PHOTO } ?: return@map null
+            val media = db.mediaDao().getMediaByIds(listOf(heroAtt.mediaId)).firstOrNull() ?: return@map null
+            container.mediaStore.resolveFile(media.relativePath).takeIf { it.exists() }?.absolutePath
+        }
+
+        val extras = combine(
+            repo.observeReminders(vehicleId).distinctUntilChanged(),
+            repo.observeTrips(vehicleId).distinctUntilChanged(),
+            repo.observeFavorites(vehicleId).distinctUntilChanged(),
+            repo.observeBluetoothBindings(vehicleId).distinctUntilChanged(),
+            heroPhoto,
+        ) { rems, trips, favs, bt, heroPath -> Tuple5(rems, trips, favs, bt, heroPath) }
+
+        return combine(shared, entries, extras, odometer) { base, en, ex, (observations, latestOdoM) ->
+            VehicleRecords(
+                vehicleId,
+                base.copy(
+                    tanks = en.first,
+                    fuels = en.second,
+                    segments = en.third,
+                    costs = en.fourth,
+                    templates = en.fifth,
+                    reminders = ex.first,
+                    trips = ex.second,
+                    favorites = ex.third,
+                    bluetoothBindings = ex.fourth,
+                    activeHeroPhotoPath = ex.fifth,
+                    odoObservations = observations,
+                    latestOdoM = latestOdoM,
+                ),
+            )
+        }
+    }
 
     private fun resolveActiveVehicle(vehicles: List<VehicleEntity>, prefs: AppPreferences): VehicleEntity? {
         val current = vehicles.filter { it.archived == 0 }

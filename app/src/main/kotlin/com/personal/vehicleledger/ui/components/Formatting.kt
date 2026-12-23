@@ -17,6 +17,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** The language chosen in Settings, which can differ from the device locale. */
 @Composable
@@ -49,13 +50,13 @@ fun formatDistancePlain(metres: Long, unit: DistanceUnit): String =
 /** "22 Dec", or "22 Dec 2025" outside the current year. Unparseable input is returned as is. */
 fun formatDay(iso: String, locale: Locale, today: LocalDate = LocalDate.now()): String {
     val date = runCatching { LocalDate.parse(iso.take(ISO_DATE_LENGTH)) }.getOrNull() ?: return iso
-    return date.format(DateTimeFormatter.ofPattern(dayPattern(date.year, today), locale))
+    return date.format(dateFormatter(dayPattern(date.year, today), locale))
 }
 
 /** "22 Dec, 09:12", with the year added outside the current year. */
 fun formatDayTime(iso: String, locale: Locale, today: LocalDate = LocalDate.now()): String {
     val dateTime = runCatching { LocalDateTime.parse(iso) }.getOrNull() ?: return formatDay(iso, locale, today)
-    return dateTime.format(DateTimeFormatter.ofPattern("${dayPattern(dateTime.year, today)}, HH:mm", locale))
+    return dateTime.format(dateFormatter("${dayPattern(dateTime.year, today)}, HH:mm", locale))
 }
 
 /** A stored UTC instant as local "22 Dec, 09:12". */
@@ -63,7 +64,7 @@ fun formatInstant(iso: String, locale: Locale, zone: ZoneId = ZoneId.systemDefau
     runCatching { formatDayTime(LocalDateTime.ofInstant(Instant.parse(iso), zone).toString(), locale) }.getOrDefault(iso)
 
 fun formatMonth(month: YearMonth, locale: Locale): String =
-    month.format(DateTimeFormatter.ofPattern("MMM yyyy", locale))
+    month.format(dateFormatter("MMM yyyy", locale))
 
 /** Turns a stored code such as "PETROL" or "NOT_SET" into "Petrol" or "Not set". */
 fun humanizeCode(raw: String): String =
@@ -81,5 +82,18 @@ private const val MAX_ACRONYM_LENGTH = 3
 
 private fun dayPattern(year: Int, today: LocalDate) = if (year == today.year) "d MMM" else "d MMM yyyy"
 
-private fun groupedFormat(pattern: String) =
-    DecimalFormat(pattern, DecimalFormatSymbols(Locale.ROOT)).apply { roundingMode = RoundingMode.HALF_EVEN }
+// Formatters are slow to create, and lists format several values per row. There are only a handful of patterns.
+private val dateFormatters = ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+
+private fun dateFormatter(pattern: String, locale: Locale): DateTimeFormatter =
+    dateFormatters.getOrPut(pattern to locale) { DateTimeFormatter.ofPattern(pattern, locale) }
+
+// DecimalFormat is not thread-safe, so each thread keeps its own.
+private val groupedFormats = object : ThreadLocal<HashMap<String, DecimalFormat>>() {
+    override fun initialValue() = HashMap<String, DecimalFormat>()
+}
+
+private fun groupedFormat(pattern: String): DecimalFormat =
+    groupedFormats.get()!!.getOrPut(pattern) {
+        DecimalFormat(pattern, DecimalFormatSymbols(Locale.ROOT)).apply { roundingMode = RoundingMode.HALF_EVEN }
+    }

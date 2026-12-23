@@ -20,6 +20,8 @@ import com.pvl.domain.report.ReportDocument
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -416,6 +418,14 @@ object SelectiveExporter {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
+
+    /** Same as [writeCacheFileAndShareIntent], for files that take long enough to write to freeze the screen. */
+    suspend fun prepareShareIntent(
+        context: Context,
+        filename: String,
+        mimeType: String,
+        writeContent: (OutputStream) -> Unit,
+    ): Intent = withContext(Dispatchers.IO) { writeCacheFileAndShareIntent(context, filename, mimeType, writeContent) }
 
     fun exportGpx(name: String, points: List<GpxPoint>, output: OutputStream) {
         output.bufferedWriter(Charsets.UTF_8).use { w ->

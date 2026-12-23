@@ -56,11 +56,14 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
         super.onCreate()
         container = AppContainer(this)
         container.crashReports.install()
-        runCatching {
-            if (!WorkManager.isInitialized()) {
-                WorkManager.initialize(this, workManagerConfiguration)
+        // The first screen doesn't depend on scheduled work, and setting it up opens WorkManager's own database.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                if (!WorkManager.isInitialized()) {
+                    WorkManager.initialize(this@VehicleLedgerApp, workManagerConfiguration)
+                }
+                WorkScheduler.scheduleAll(this@VehicleLedgerApp)
             }
-            WorkScheduler.scheduleAll(this)
         }
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {

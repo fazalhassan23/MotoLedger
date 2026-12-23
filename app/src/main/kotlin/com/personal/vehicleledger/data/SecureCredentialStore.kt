@@ -28,6 +28,9 @@ class SecureCredentialStore(context: Context) {
     private val alias = "pvl_credential_master_key_v1"
     private val fallbackMemory = LinkedHashMap<String, String>()
 
+    /** What the file holds, once read. Screens ask often, and each read needs the Android Keystore. */
+    private var decrypted: Map<String, String>? = null
+
     fun put(key: String, value: String?) = putAll(key to value)
 
     @Synchronized
@@ -45,24 +48,27 @@ class SecureCredentialStore(context: Context) {
     @Synchronized
     fun clearAll() {
         fallbackMemory.clear()
+        decrypted = null
         if (file.exists()) file.delete()
     }
 
     private fun loadMap(): Map<String, String> {
         if (!file.exists()) return fallbackMemory.toMap()
+        decrypted?.let { return it }
         return runCatching {
             val env = json.decodeFromString<Envelope>(file.readText(Charsets.UTF_8))
             val secret = getOrCreateKey() ?: return fallbackMemory.toMap()
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, Base64.decode(env.ivB64, Base64.NO_WRAP)))
             val plain = cipher.doFinal(Base64.decode(env.ctB64, Base64.NO_WRAP)).toString(Charsets.UTF_8)
-            json.decodeFromString<Map<String, String>>(plain)
+            json.decodeFromString<Map<String, String>>(plain).also { decrypted = it }
         }.getOrElse { fallbackMemory.toMap() }
     }
 
     private fun saveMap(map: Map<String, String>) {
         fallbackMemory.clear()
         fallbackMemory.putAll(map)
+        decrypted = null
         runCatching {
             val secret = getOrCreateKey() ?: return
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

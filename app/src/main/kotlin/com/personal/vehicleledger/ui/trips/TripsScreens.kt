@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -517,8 +518,10 @@ fun TripDetailScreen(
     val active = state.activeVehicle
     val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    val points by vm.container.db.tripDao().observePoints(tripId).collectAsState(initial = emptyList())
-    val stops by vm.container.db.tripDao().observeStops(tripId).collectAsState(initial = emptyList())
+    val points by remember(tripId) { vm.container.db.tripDao().observePoints(tripId) }.collectAsState(initial = emptyList())
+    val stops by remember(tripId) { vm.container.db.tripDao().observeStops(tripId) }.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    var isExporting by remember { mutableStateOf(false) }
     var scrubberPos by remember { mutableFloatStateOf(0f) }
 
     if (trip == null || active == null) {
@@ -539,14 +542,21 @@ fun TripDetailScreen(
                 onBack = onBack,
                 actions = {
                     IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit trip") }
-                    IconButton(onClick = {
+                    IconButton(enabled = !isExporting, onClick = {
                         val gpxPts = acceptedPts.map {
                             GpxPoint(it.segmentNo, it.latitude, it.longitude, it.altitudeM, Instant.ofEpochMilli(it.capturedMs))
                         }
-                        val intent = SelectiveExporter.writeCacheFileAndShareIntent(context, "trip_${trip.id.take(8)}.gpx", "application/gpx+xml") { out ->
-                            SelectiveExporter.exportGpx(trip.startLabel ?: trip.startLocal, gpxPts, out)
+                        isExporting = true
+                        scope.launch {
+                            try {
+                                val intent = SelectiveExporter.prepareShareIntent(context, "trip_${trip.id.take(8)}.gpx", "application/gpx+xml") { out ->
+                                    SelectiveExporter.exportGpx(trip.startLabel ?: trip.startLocal, gpxPts, out)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share GPX"))
+                            } finally {
+                                isExporting = false
+                            }
                         }
-                        context.startActivity(Intent.createChooser(intent, "Share GPX"))
                     }) { Icon(Icons.Default.Share, contentDescription = "Export GPX") }
                 },
             )
@@ -628,10 +638,14 @@ fun TripDetailScreen(
                     }
                 }
 
-                val speedPts = acceptedPts.mapIndexedNotNull { i, p -> p.speedMps?.let { ChartPoint("#$i", it * speedFactor) } }
+                val speedPts = remember(acceptedPts, speedFactor) {
+                    acceptedPts.mapIndexedNotNull { i, p -> p.speedMps?.let { ChartPoint("#$i", it * speedFactor) } }
+                }
                 ChartWithTableToggle("Speed Profile", speedUnitLabel, speedPts)
 
-                val altPts = acceptedPts.mapIndexedNotNull { i, p -> p.altitudeM?.let { ChartPoint("#$i", it) } }
+                val altPts = remember(acceptedPts) {
+                    acceptedPts.mapIndexedNotNull { i, p -> p.altitudeM?.let { ChartPoint("#$i", it) } }
+                }
                 ChartWithTableToggle("Altitude Profile", "m", altPts)
             }
 
@@ -716,24 +730,14 @@ private fun RouteCanvas(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+        // The route is only laid out again when it, the zoom or the pan changes, not on every step of the slider.
+        val currentHighlight by rememberUpdatedState(points.getOrNull(highlightIndex))
+        Spacer(modifier = Modifier.fillMaxSize().padding(18.dp).drawWithCache {
             val w = size.width
             val h = size.height
             val cx = w / 2f + panOffsetPx.x
             val cy = h / 2f + panOffsetPx.y
             val pxPerMetre = (1.0 / metresPerPx).toFloat()
-
-            val gridStep = 28.dp.toPx()
-            var gx = 0f
-            while (gx < w) {
-                drawLine(PvlBrandColors.TelemetryGrid, Offset(gx, 0f), Offset(gx, h), strokeWidth = 1f)
-                gx += gridStep
-            }
-            var gy = 0f
-            while (gy < h) {
-                drawLine(PvlBrandColors.TelemetryGrid, Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
-                gy += gridStep
-            }
 
             fun toOffset(lat: Double, lon: Double): Offset {
                 val e = (LiveTrackerMapMath.eastM(lon, refLat, refLon) - midE).toFloat()
@@ -741,14 +745,29 @@ private fun RouteCanvas(
                 return Offset(cx + e * pxPerMetre, cy - n * pxPerMetre)
             }
 
-            val grouped = points.groupBy { it.segmentNo }
-            grouped.values.forEach { segPts ->
-                if (segPts.size >= 2) {
-                    val path = Path()
+            val paths = points.groupBy { it.segmentNo }.values.filter { it.size >= 2 }.map { segPts ->
+                Path().apply {
                     segPts.forEachIndexed { i, p ->
                         val o = toOffset(p.latitude, p.longitude)
-                        if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                        if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y)
                     }
+                }
+            }
+
+            onDrawBehind {
+                val gridStep = 28.dp.toPx()
+                var gx = 0f
+                while (gx < w) {
+                    drawLine(PvlBrandColors.TelemetryGrid, Offset(gx, 0f), Offset(gx, h), strokeWidth = 1f)
+                    gx += gridStep
+                }
+                var gy = 0f
+                while (gy < h) {
+                    drawLine(PvlBrandColors.TelemetryGrid, Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
+                    gy += gridStep
+                }
+
+                paths.forEach { path ->
                     drawPath(
                         path,
                         color = PvlBrandColors.TelemetryRouteGlow.copy(alpha = 0.28f),
@@ -760,24 +779,24 @@ private fun RouteCanvas(
                         style = Stroke(width = 5.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
                 }
-            }
-            points.firstOrNull()?.let { startPt ->
-                drawCircle(color = PvlBrandColors.TelemetryStartPin, radius = 8f, center = toOffset(startPt.latitude, startPt.longitude))
-            }
-            points.lastOrNull()?.let { endPt ->
-                drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 8f, center = toOffset(endPt.latitude, endPt.longitude))
-            }
-            stops.forEach { stop ->
-                if (stop.latitude != null && stop.longitude != null) {
-                    drawCircle(color = Color(0xFFF59E0B), radius = 9f, center = toOffset(stop.latitude, stop.longitude))
+                points.firstOrNull()?.let { startPt ->
+                    drawCircle(color = PvlBrandColors.TelemetryStartPin, radius = 8f, center = toOffset(startPt.latitude, startPt.longitude))
+                }
+                points.lastOrNull()?.let { endPt ->
+                    drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 8f, center = toOffset(endPt.latitude, endPt.longitude))
+                }
+                stops.forEach { stop ->
+                    if (stop.latitude != null && stop.longitude != null) {
+                        drawCircle(color = Color(0xFFF59E0B), radius = 9f, center = toOffset(stop.latitude, stop.longitude))
+                    }
+                }
+                currentHighlight?.let { hp ->
+                    val center = toOffset(hp.latitude, hp.longitude)
+                    drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 12f, center = center)
+                    drawCircle(color = PvlBrandColors.TelemetryRouteStroke, radius = 7f, center = center)
                 }
             }
-            points.getOrNull(highlightIndex)?.let { hp ->
-                val center = toOffset(hp.latitude, hp.longitude)
-                drawCircle(color = PvlBrandColors.TelemetryEndPin, radius = 12f, center = center)
-                drawCircle(color = PvlBrandColors.TelemetryRouteStroke, radius = 7f, center = center)
-            }
-        }
+        })
 
         if (scaleWidthPx > 0f) {
             val barDp = with(density) { scaleWidthPx.toDp() }
