@@ -48,4 +48,19 @@ class AppLockTest {
         lock.onStop(turningPhone = false)
         assertFalse(lock.unlocked)
     }
+
+    @Test
+    fun leavingFromInsideAPickerLocks() {
+        lock.onPickerOpened()
+        lock.onStop(turningPhone = false)
+        lock.onLeftWhilePicking()
+        lock.onReturn()
+        assertFalse(lock.unlocked)
+    }
+
+    @Test
+    fun screenOffWithoutAPickerIsLeftToOnStop() {
+        lock.onLeftWhilePicking()
+        assertTrue(lock.unlocked)
+    }
 }

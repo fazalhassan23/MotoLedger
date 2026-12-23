@@ -1,6 +1,7 @@
 package com.personal.vehicleledger.ui.more
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
@@ -63,6 +64,17 @@ class BackupViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+        }
+    }
+
+    /** Turns on the daily backup into the folder at [uri]. */
+    fun saveDailyTo(uri: Uri) {
+        runCatching {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        viewModelScope.launch {
+            container.prefs.update { it.copy(localAutoBackupTreeUri = uri.toString(), localAutoBackupEnabled = true) }
+            status = "Daily backup is on."
         }
     }
 

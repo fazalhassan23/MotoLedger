@@ -138,18 +138,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
         }
 
         val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri != null) {
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                    )
-                }
-                scope.launch {
-                    vm.container.prefs.update { it.copy(localAutoBackupTreeUri = uri.toString(), localAutoBackupEnabled = true) }
-                    backup.status = "Daily backup is on."
-                }
-            }
+            if (uri != null) backup.saveDailyTo(uri)
         }
         PremiumCard {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

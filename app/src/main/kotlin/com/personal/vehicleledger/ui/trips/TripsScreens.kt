@@ -67,7 +67,6 @@ import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChartPoint
 import com.personal.vehicleledger.ui.components.ChartWithTableToggle
 import com.personal.vehicleledger.ui.components.ConfirmDialog
-import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.NoVehicleState
 import com.personal.vehicleledger.ui.components.IconSquircle
@@ -86,8 +85,6 @@ import kotlinx.coroutines.launch
 import java.math.RoundingMode
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -514,6 +511,7 @@ fun TripDetailScreen(
     vm: MainViewModel,
     state: MainUiState,
     tripId: String,
+    onEdit: () -> Unit,
     onBack: () -> Unit,
 ) {
     val trip = state.trips.firstOrNull { it.id == tripId }
@@ -523,7 +521,6 @@ fun TripDetailScreen(
     val points by vm.container.db.tripDao().observePoints(tripId).collectAsState(initial = emptyList())
     val stops by vm.container.db.tripDao().observeStops(tripId).collectAsState(initial = emptyList())
     var scrubberPos by remember { mutableFloatStateOf(0f) }
-    var showEditTrip by remember { mutableStateOf(false) }
 
     if (trip == null || active == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Trip not found") }
@@ -542,7 +539,7 @@ fun TripDetailScreen(
                 title = listOfNotNull(trip.startLabel, trip.endLabel).joinToString(" → ").ifBlank { "Trip Detail" },
                 onBack = onBack,
                 actions = {
-                    IconButton(onClick = { showEditTrip = true }) { Icon(Icons.Default.Edit, contentDescription = "Edit trip") }
+                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit trip") }
                     IconButton(onClick = {
                         val gpxPts = acceptedPts.map {
                             GpxPoint(it.segmentNo, it.latitude, it.longitude, it.altitudeM, Instant.ofEpochMilli(it.capturedMs))
@@ -670,49 +667,6 @@ fun TripDetailScreen(
         )
     }
 
-    if (showEditTrip) {
-        var editDateTime by remember(trip) {
-            mutableStateOf(runCatching { LocalDateTime.parse(trip.startLocal) }.getOrDefault(LocalDateTime.now()))
-        }
-        var distText by remember(trip) {
-            mutableStateOf(trip.distanceM?.let { distUnit.fromMetres(it).setScale(2, RoundingMode.HALF_EVEN).plain() } ?: "")
-        }
-        var minsText by remember(trip) { mutableStateOf(trip.activeDurationMs?.let { (it / 60_000L).toString() } ?: "") }
-        var startLabel by remember(trip) { mutableStateOf(trip.startLabel ?: "") }
-        var endLabel by remember(trip) { mutableStateOf(trip.endLabel ?: "") }
-        var catId by remember(trip) { mutableStateOf(trip.categoryId) }
-        var rateText by remember(trip) { mutableStateOf(trip.rateDecimal ?: "") }
-        var notes by remember(trip) { mutableStateOf(trip.notes ?: "") }
-        AlertDialog(
-            onDismissRequest = { showEditTrip = false },
-            title = { Text("Edit Trip") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    DateTimeSelectorRow(dateTime = editDateTime, onDateTimeChange = { editDateTime = it })
-                    OutlinedTextField(value = distText, onValueChange = { distText = it }, label = { Text("Distance (${distUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(value = minsText, onValueChange = { minsText = it }, label = { Text("Duration (minutes)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(value = startLabel, onValueChange = { startLabel = it }, label = { Text("Origin label") })
-                    OutlinedTextField(value = endLabel, onValueChange = { endLabel = it }, label = { Text("Destination label") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.tripCategories.forEach { c ->
-                            FilterChip(selected = catId == c.id, onClick = { catId = c.id }, label = { Text(c.name) })
-                        }
-                    }
-                    OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("Cost rate (${active.currency}/${distUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") })
-                }
-            },
-            confirmButton = {
-                PrimaryButton(onClick = {
-                    val m = distText.toDecimalOrNull()?.takeIf { it.signum() >= 0 }?.let { distUnit.toMetres(it) } ?: trip.distanceM
-                    val dur = minsText.toLongOrNull()?.let { it * 60_000L }
-                    vm.updateTrip(trip, editDateTime, m, dur, startLabel, endLabel, catId, rateText.toDecimalOrNull(), notes)
-                    showEditTrip = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showEditTrip = false }) { Text("Cancel") } },
-        )
-    }
 }
 
 @Composable

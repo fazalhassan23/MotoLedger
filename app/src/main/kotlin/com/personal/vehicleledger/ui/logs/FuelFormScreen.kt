@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.personal.vehicleledger.data.db.FuelEntryEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.data.db.WeatherObservationEntity
@@ -124,7 +126,7 @@ private fun FuelForm(
     var saving by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<OdometerQuestion?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
-    var scanned by remember { mutableStateOf<OcrScanResult?>(null) }
+    val scan = viewModel { ScanViewModel(vm) }
     var scanMode by rememberSaveable { mutableStateOf<ScanMode?>(null) }
 
     val tank = state.tanks.firstOrNull { it.id == input.tankId } ?: state.tanks.firstOrNull()
@@ -171,7 +173,7 @@ private fun FuelForm(
 
     fun readReceipt(uri: Uri) {
         attachUri = uri
-        scope.launch { scanned = vm.scanReceipt(uri) }
+        scan.readReceipt(uri)
     }
 
     val receiptPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -284,7 +286,14 @@ private fun FuelForm(
         )
     }
 
-    scanned?.let { result ->
+    LaunchedEffect(scan.odometer) {
+        val reading = (scan.odometer ?: return@LaunchedEffect).value
+        scan.odometer = null
+        if (reading != null) edit(input.copy(odometer = reading.plain()))
+        vm.notify(if (reading != null) "Read ${reading.plain()}. Check it before saving." else "Couldn't read the odometer. Type it in instead.")
+    }
+
+    scan.receipt?.let { result ->
         ScannedReceiptDialog(
             result = result,
             onUse = {
@@ -299,9 +308,9 @@ private fun FuelForm(
                         odometer = input.odometer.ifBlank { found.odometer?.plain().orEmpty() },
                     )
                 )
-                scanned = null
+                scan.receipt = null
             },
-            onDismiss = { scanned = null },
+            onDismiss = { scan.receipt = null },
         )
     }
 
@@ -324,11 +333,7 @@ private fun FuelForm(
             onCaptured = { uri ->
                 scanMode = null
                 if (mode == ScanMode.ODOMETER) {
-                    scope.launch {
-                        val (_, reading) = vm.scanOdometer(uri)
-                        if (reading != null) edit(input.copy(odometer = reading.plain()))
-                        vm.notify(if (reading != null) "Read ${reading.plain()}. Check it before saving." else "Couldn't read the odometer. Type it in instead.")
-                    }
+                    scan.readOdometer(uri)
                 } else {
                     readReceipt(uri)
                 }

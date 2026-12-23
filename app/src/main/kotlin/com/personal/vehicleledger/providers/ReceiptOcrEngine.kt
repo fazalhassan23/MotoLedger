@@ -27,7 +27,10 @@ data class OcrScanResult(
  * FR-07 offline receipt OCR engine using bundled ML Kit Latin text recognizer.
  * Normalizes EXIF rotation and scales bitmaps cleanly; never uploads receipts.
  */
-class ReceiptOcrEngine(private val context: Context) {
+class ReceiptOcrEngine(
+    private val context: Context,
+    private val recognizeText: suspend (Bitmap) -> String = ::recognizeWithMlKit,
+) {
     suspend fun scanUri(uri: Uri): OcrScanResult? = withContext(Dispatchers.IO) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
         val bmp = decodeRotatedBounded(bytes) ?: return@withContext null
@@ -74,18 +77,18 @@ class ReceiptOcrEngine(private val context: Context) {
             if (it != rawBmp) rawBmp.recycle()
         }
     }
+}
 
-    private suspend fun recognizeText(bitmap: Bitmap): String = suspendCancellableCoroutine { cont ->
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val image = InputImage.fromBitmap(bitmap, 0)
-        recognizer.process(image)
-            .addOnSuccessListener { visionText ->
-                recognizer.close()
-                if (cont.isActive) cont.resume(visionText.text)
-            }
-            .addOnFailureListener {
-                recognizer.close()
-                if (cont.isActive) cont.resume("")
-            }
-    }
+private suspend fun recognizeWithMlKit(bitmap: Bitmap): String = suspendCancellableCoroutine { cont ->
+    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    val image = InputImage.fromBitmap(bitmap, 0)
+    recognizer.process(image)
+        .addOnSuccessListener { visionText ->
+            recognizer.close()
+            if (cont.isActive) cont.resume(visionText.text)
+        }
+        .addOnFailureListener {
+            recognizer.close()
+            if (cont.isActive) cont.resume("")
+        }
 }

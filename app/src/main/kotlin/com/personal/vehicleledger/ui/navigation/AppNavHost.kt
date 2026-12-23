@@ -36,14 +36,15 @@ import com.personal.vehicleledger.ui.logs.FuelFormScreen
 import com.personal.vehicleledger.ui.logs.LogsScreen
 import com.personal.vehicleledger.ui.more.*
 import com.personal.vehicleledger.ui.trips.LiveTripTrackerScreen
-import com.personal.vehicleledger.ui.trips.ManualTripScreen
 import com.personal.vehicleledger.ui.trips.TripDetailScreen
+import com.personal.vehicleledger.ui.trips.TripFormScreen
 import com.personal.vehicleledger.ui.trips.TripsScreen
 import com.personal.vehicleledger.ui.vehicle.VehicleFormScreen
 
 private const val BACKUP_SNOOZE_DAYS = 14L
+private val optionalId = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })
 private val SAVE_BAR_HEIGHT = 72.dp
-private val FORM_ROUTES = setOf(Routes.FUEL_FORM, Routes.COST_FORM, Routes.VEHICLE_FORM, Routes.MANUAL_TRIP)
+private val FORM_ROUTES = setOf(Routes.FUEL_FORM, Routes.COST_FORM, Routes.VEHICLE_FORM, Routes.TRIP_FORM, Routes.REMINDER_FORM, Routes.RECURRING_FORM, Routes.SERVICE_FORM)
 
 object Routes {
     const val HOME = "home"
@@ -55,10 +56,13 @@ object Routes {
     const val FUEL_FORM = "fuel_form?id={id}"
     const val COST_FORM = "cost_form?id={id}"
     const val TRIP_DETAIL = "trip_detail/{id}"
-    const val MANUAL_TRIP = "manual_trip"
+    const val TRIP_FORM = "trip_form?id={id}"
     const val GARAGE = "garage"
     const val VEHICLE_FORM = "vehicle_form?id={id}"
     const val REMINDERS = "reminders"
+    const val REMINDER_FORM = "reminder_form?id={id}"
+    const val RECURRING_FORM = "recurring_form?id={id}"
+    const val SERVICE_FORM = "service_form/{id}"
     const val ANALYTICS = "analytics"
     const val REPORTS = "reports"
     const val CALCULATOR = "calculator"
@@ -89,9 +93,11 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
         }
     }
 
-    fun openVehicleForm(id: String? = null) {
-        navController.navigate(if (id == null) "vehicle_form" else "vehicle_form?id=$id")
+    fun openForm(route: String, id: String? = null) {
+        navController.navigate(if (id == null) route else "$route?id=$id")
     }
+
+    fun openVehicleForm(id: String? = null) = openForm("vehicle_form", id)
 
     LaunchedEffect(Unit) {
         // The newest message replaces the one on screen instead of waiting behind it.
@@ -222,13 +228,13 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                             vm = vm,
                             state = state,
                             onOpenTrip = { id -> navController.navigate("trip_detail/$id") },
-                            onAddManualTrip = { navController.navigate(Routes.MANUAL_TRIP) },
+                            onAddManualTrip = { openForm("trip_form") },
                             onOpenLiveTracker = { navController.navigate(Routes.LIVE_TRIP) { launchSingleTop = true } },
                             onAddVehicle = { openVehicleForm() },
                         )
                     }
-                    composable(Routes.MANUAL_TRIP) {
-                        ManualTripScreen(vm, state, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
+                    composable(Routes.TRIP_FORM, arguments = optionalId) { entry ->
+                        TripFormScreen(vm, state, entry.arguments?.getString("id"), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
                     }
                     composable(Routes.LIVE_TRIP) {
                         LiveTripTrackerScreen(
@@ -256,13 +262,13 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                     }
                     composable(
                         route = Routes.FUEL_FORM,
-                        arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        arguments = optionalId,
                     ) { entry ->
                         FuelFormScreen(vm, state, entry.arguments?.getString("id"), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
                     }
                     composable(
                         route = Routes.COST_FORM,
-                        arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        arguments = optionalId,
                     ) { entry ->
                         CostFormScreen(vm, state, entry.arguments?.getString("id"), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
                     }
@@ -270,18 +276,38 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
                         route = Routes.TRIP_DETAIL,
                         arguments = listOf(navArgument("id") { type = NavType.StringType }),
                     ) { entry ->
-                        TripDetailScreen(vm, state, entry.arguments?.getString("id").orEmpty()) { navController.popBackStack() }
+                        val tripId = entry.arguments?.getString("id").orEmpty()
+                        TripDetailScreen(vm, state, tripId, onEdit = { openForm("trip_form", tripId) }) { navController.popBackStack() }
                     }
                     composable(Routes.GARAGE) {
                         GarageScreen(vm, state, onAddVehicle = { openVehicleForm() }, onEditVehicle = ::openVehicleForm) { navController.popBackStack() }
                     }
                     composable(
                         route = Routes.VEHICLE_FORM,
-                        arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        arguments = optionalId,
                     ) { entry ->
                         VehicleFormScreen(vm, state, entry.arguments?.getString("id")) { navController.popBackStack() }
                     }
-                    composable(Routes.REMINDERS) { RemindersScreen(vm, state, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() } }
+                    composable(Routes.REMINDERS) {
+                        RemindersScreen(
+                            vm = vm,
+                            state = state,
+                            onAddVehicle = { openVehicleForm() },
+                            onEditReminder = { id -> openForm("reminder_form", id) },
+                            onEditRecurring = { id -> openForm("recurring_form", id) },
+                            onLogService = { id -> navController.navigate("service_form/$id") },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(Routes.REMINDER_FORM, arguments = optionalId) { entry ->
+                        ReminderFormScreen(vm, state, entry.arguments?.getString("id"), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
+                    }
+                    composable(Routes.RECURRING_FORM, arguments = optionalId) { entry ->
+                        RecurringCostFormScreen(vm, state, entry.arguments?.getString("id"), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
+                    }
+                    composable(Routes.SERVICE_FORM, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                        ServiceFormScreen(vm, state, entry.arguments?.getString("id").orEmpty(), onAddVehicle = { openVehicleForm() }) { navController.popBackStack() }
+                    }
                     composable(Routes.ANALYTICS) { AnalyticsScreen(state, onSelectVehicle = vm::selectVehicle, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() } }
                     composable(Routes.REPORTS) { ReportsScreen(state, onSelectVehicle = vm::selectVehicle, onAddVehicle = { openVehicleForm() }) { navController.popBackStack() } }
                     composable(Routes.CALCULATOR) { CalculatorScreen(state, onSelectVehicle = vm::selectVehicle) { navController.popBackStack() } }

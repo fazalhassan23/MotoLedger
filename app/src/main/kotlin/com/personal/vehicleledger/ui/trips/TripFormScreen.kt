@@ -2,9 +2,7 @@ package com.personal.vehicleledger.ui.trips
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.data.db.TripEntity
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChipPicker
@@ -29,21 +28,25 @@ import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.FormSaveBar
 import com.personal.vehicleledger.ui.components.LedgerTopBar
-import com.personal.vehicleledger.ui.components.NoVehicleState
 import com.personal.vehicleledger.ui.components.NumberField
+import com.personal.vehicleledger.ui.logs.FormUnavailable
 import com.personal.vehicleledger.ui.logs.distanceUnitOrKm
 import com.pvl.domain.DistanceUnit
+import com.pvl.domain.plain
 import com.pvl.domain.toDecimalOrNull
 import java.io.Serializable
+import java.math.RoundingMode
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 enum class TripField { DISTANCE, MINUTES, RATE }
 
-/** What is typed in the manual trip form right now. [Serializable] so it survives rotation and process death. */
-data class ManualTripInput(
+/** What is typed in the trip form right now. [Serializable] so it survives rotation and process death. */
+data class TripInput(
     val dateTime: LocalDateTime,
     val categoryId: String?,
+    /** A trip recorded without a distance may keep it unknown. */
+    val distanceOptional: Boolean = false,
     val distance: String = "",
     val minutes: String = "",
     val from: String = "",
@@ -56,8 +59,9 @@ data class ManualTripInput(
     fun errors(): Map<TripField, String> = buildMap {
         val typedDistance = distance.toDecimalOrNull()
         when {
-            distance.isBlank() -> put(TripField.DISTANCE, "Enter the distance")
-            typedDistance == null || typedDistance.signum() <= 0 -> put(TripField.DISTANCE, "Enter a number above 0")
+            distance.isBlank() -> if (!distanceOptional) put(TripField.DISTANCE, "Enter the distance")
+            typedDistance == null || typedDistance.signum() < 0 -> put(TripField.DISTANCE, "Enter a number")
+            typedDistance.signum() == 0 && !distanceOptional -> put(TripField.DISTANCE, "Enter a number above 0")
         }
         if (minutes.isNotBlank() && minutes.trim().toLongOrNull().let { it == null || it < 0 }) {
             put(TripField.MINUTES, "Enter whole minutes")
@@ -72,20 +76,37 @@ data class ManualTripInput(
 
     /** Null when left blank: the duration is then unknown, not zero. */
     fun durationMs(): Long? = minutes.trim().toLongOrNull()?.let { it * 60_000L }
+
+    companion object {
+        fun forExisting(trip: TripEntity, unit: DistanceUnit) = TripInput(
+            dateTime = runCatching { LocalDateTime.parse(trip.startLocal) }.getOrDefault(LocalDateTime.now()),
+            categoryId = trip.categoryId,
+            distanceOptional = (trip.distanceM ?: 0L) == 0L,
+            distance = trip.distanceM?.let { unit.fromMetres(it).setScale(2, RoundingMode.HALF_EVEN).plain() }.orEmpty(),
+            minutes = trip.activeDurationMs?.let { (it / 60_000L).toString() }.orEmpty(),
+            from = trip.startLabel.orEmpty(),
+            to = trip.endLabel.orEmpty(),
+            rate = trip.rateDecimal.orEmpty(),
+            notes = trip.notes.orEmpty(),
+        )
+    }
 }
 
+/** Adds a trip by hand, or edits the one with [tripId]. */
 @Composable
-fun ManualTripScreen(vm: MainViewModel, state: MainUiState, onAddVehicle: () -> Unit, onDone: () -> Unit) {
-    if (state.isLoading) return
+fun TripFormScreen(vm: MainViewModel, state: MainUiState, tripId: String?, onAddVehicle: () -> Unit, onDone: () -> Unit) {
+    val title = if (tripId == null) "Add trip" else "Edit trip"
     val vehicle = state.activeVehicle
-    if (vehicle == null) {
-        Scaffold(topBar = { LedgerTopBar(title = "Add trip", onBack = onDone) }) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize().padding(16.dp)) { NoVehicleState(onAddVehicle) }
-        }
+    val existing = remember(tripId, state.isLoading) { state.trips.firstOrNull { it.id == tripId } }
+    if (vehicle == null || (tripId != null && existing == null)) {
+        FormUnavailable(state, title, onAddVehicle, onDone)
         return
     }
     val initial by rememberSaveable {
-        mutableStateOf(ManualTripInput(LocalDateTime.now(ZoneId.of(vehicle.timezone)), state.tripCategories.firstOrNull()?.id))
+        mutableStateOf(
+            existing?.let { TripInput.forExisting(it, vehicle.distanceUnitOrKm()) }
+                ?: TripInput(LocalDateTime.now(ZoneId.of(vehicle.timezone)), state.tripCategories.firstOrNull()?.id)
+        )
     }
     var input by rememberSaveable { mutableStateOf(initial) }
     var showErrors by rememberSaveable { mutableStateOf(false) }
@@ -99,18 +120,23 @@ fun ManualTripScreen(vm: MainViewModel, state: MainUiState, onAddVehicle: () -> 
 
     fun save() {
         showErrors = true
+        if (saved || input.errors().isNotEmpty()) return
         val distanceM = input.distanceMetres(unit)
-        if (saved || input.errors().isNotEmpty() || distanceM == null) return
+        val rate = input.rate.toDecimalOrNull()
+        if (existing != null) {
+            // The form shows rounded values, so an untouched one must not overwrite the exact recording.
+            val exactDistanceM = if (input.distance == initial.distance) existing.distanceM else distanceM
+            val exactDurationMs = if (input.minutes == initial.minutes) existing.activeDurationMs else input.durationMs()
+            vm.updateTrip(existing, input.dateTime, exactDistanceM, exactDurationMs, input.from, input.to, input.categoryId, rate, input.notes)
+        } else if (distanceM != null) {
+            vm.saveManualTrip(vehicle.id, input.dateTime, distanceM, input.durationMs(), input.from, input.to, input.categoryId, rate, input.notes)
+        }
         saved = true
-        vm.saveManualTrip(
-            vehicle.id, input.dateTime, distanceM, input.durationMs(), input.from, input.to,
-            input.categoryId, input.rate.toDecimalOrNull(), input.notes,
-        )
         onDone()
     }
 
     Scaffold(
-        topBar = { LedgerTopBar(title = "Add trip", onBack = leave) },
+        topBar = { LedgerTopBar(title = title, onBack = leave) },
         bottomBar = { FormSaveBar("Save trip", saved, errors.values.firstOrNull(), ::save) },
     ) { pad ->
         Column(

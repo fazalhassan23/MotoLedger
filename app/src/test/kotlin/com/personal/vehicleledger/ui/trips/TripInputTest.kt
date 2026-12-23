@@ -6,8 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDateTime
 
-class ManualTripInputTest {
-    private val blank = ManualTripInput(LocalDateTime.of(2026, 12, 23, 9, 0), categoryId = null)
+class TripInputTest {
+    private val blank = TripInput(LocalDateTime.of(2026, 12, 23, 9, 0), categoryId = null)
 
     @Test
     fun onlyTheDistanceIsRequired() {
@@ -31,5 +31,13 @@ class ManualTripInputTest {
     fun blankDurationIsUnknownNotZero() {
         assertNull(blank.durationMs())
         assertEquals(90 * 60_000L, blank.copy(minutes = "90").durationMs())
+    }
+
+    @Test
+    fun aTripRecordedWithoutDistanceCanStillBeEdited() {
+        val recorded = blank.copy(distanceOptional = true)
+        assertEquals(emptyMap<TripField, String>(), recorded.errors())
+        assertEquals(emptyMap<TripField, String>(), recorded.copy(distance = "0").errors())
+        assertEquals(setOf(TripField.DISTANCE), recorded.copy(distance = "-1").errors().keys)
     }
 }

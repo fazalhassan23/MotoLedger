@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.personal.vehicleledger.data.db.CostEntryEntity
 import com.personal.vehicleledger.data.db.CostTemplateEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
@@ -100,6 +102,7 @@ private fun CostForm(
     var saving by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<OdometerQuestion?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val scan = viewModel { ScanViewModel(vm) }
     var showCamera by rememberSaveable { mutableStateOf(false) }
     var showNewCategory by rememberSaveable { mutableStateOf(false) }
 
@@ -144,15 +147,18 @@ private fun CostForm(
 
     fun readReceipt(uri: Uri) {
         attachUri = uri
-        scope.launch {
-            val found = vm.scanReceipt(uri)?.candidates ?: return@launch
-            edit(
-                input.copy(
-                    amount = input.amount.ifBlank { found.total?.plain().orEmpty() },
-                    vendor = input.vendor.ifBlank { found.stationLine.orEmpty() },
-                )
+        scan.readReceipt(uri)
+    }
+
+    LaunchedEffect(scan.receipt) {
+        val found = (scan.receipt ?: return@LaunchedEffect).candidates
+        scan.receipt = null
+        edit(
+            input.copy(
+                amount = input.amount.ifBlank { found.total?.plain().orEmpty() },
+                vendor = input.vendor.ifBlank { found.stationLine.orEmpty() },
             )
-        }
+        )
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->

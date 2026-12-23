@@ -1,6 +1,5 @@
 package com.personal.vehicleledger
 
-import android.content.Context
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
@@ -8,7 +7,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.data.*
 import com.personal.vehicleledger.data.db.*
-import com.personal.vehicleledger.importexport.NativeBackupEngine
 import com.personal.vehicleledger.tracking.*
 import com.personal.vehicleledger.ui.MainViewModel
 import com.pvl.domain.*
@@ -75,6 +73,15 @@ class RetestRound2Test {
         assertTrue(c.backupEngine.savePreRestoreRecoveryCopy() is DomainResult.Err)
         val r = c.backupEngine.restoreFromStream(out.toByteArray().inputStream(), null)
         assertTrue("restore went ahead; fills left=${c.db.fuelDao().getByVehicle(v).size}", r is DomainResult.Err)
+    }
+    @Test fun restoreKeepsThisPhonesAppLock() = runBlocking {
+        veh(); val out = java.io.ByteArrayOutputStream(); c.backupEngine.exportToStream(out, null)
+        for (locked in listOf(true, false)) {
+            c.prefs.update { it.copy(biometricLock = locked) }
+            assertTrue(c.backupEngine.restoreFromStream(out.toByteArray().inputStream(), null) is DomainResult.Ok)
+            assertEquals(locked, c.prefs.current().biometricLock)
+            c.backupEngine.exportToStream(out.also { it.reset() }, null) // the next round restores the opposite setting
+        }
     }
     @Test fun wipeRemovesRecoveryCopy() = runBlocking {
         veh(); c.backupEngine.savePreRestoreRecoveryCopy(); assertTrue(c.backupEngine.hasRecoveryCopy())

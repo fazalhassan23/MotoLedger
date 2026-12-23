@@ -1,5 +1,15 @@
 # Test & Verification Report
 
+## Fixes from the emulator retest of the debug build (2026-12-23)
+
+The retest passed for backup and restore with app lock, the camera, Add trip and the wrong first GPS point. It found an import preview and receipt values lost after two minutes in the picker, Save covered in the trip and reminder dialogs, an unlocked app after pressing Home in a picker, and app lock switched off by a restore. After the fixes, in a Linux cloud container (JDK 17, SDK 36):
+
+- `:core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin`: `BUILD SUCCESSFUL in 3m 57s`. Domain `82` and app `145` tests, `0` failures; lint `0` errors, `49` warnings. One needless version check was then removed; lint (`48` warnings), assembly and `AppLockPickerTest` passed again.
+- `AppLockPickerTest` now also covers, on the real screens: import, receipt picture and backup folder after a long wait, Home, Recents and screen off in a picker, Android closing the app with a picker open, and the edit trip and reminder forms. The system's announcements and the closing are simulated, and the receipt text is given instead of read from a picture.
+- `RetestRound2Test.restoreKeepsThisPhonesAppLock` restores with app lock on and off. New unit tests: `ReminderInputsTest`, more cases in `AppLockTest` and `TripInputTest` (was `ManualTripInputTest`).
+- The six flows of `EndToEndInstrumentationTest` passed again in a temporary Robolectric copy. The new forms were viewed as renders in light and dark, and two of them in 1.5x text.
+- Not checked on a phone or emulator: the keyboard in the new forms, and whether Android announces Home and Recents in time while a picker is open.
+
 ## Fixes from the 2.0.0 emulator test (2026-12-23)
 
 Testing the signed 2.0.0 build on an emulator found empty backups with app lock on, a camera crash, a covered Save button and lost distance after a wrong first GPS point. After the fixes, in a Linux cloud container (JDK 17, SDK 36):

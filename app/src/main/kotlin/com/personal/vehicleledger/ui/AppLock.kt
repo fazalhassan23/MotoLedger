@@ -7,11 +7,13 @@ import androidx.compose.runtime.setValue
 
 /**
  * Decides when app lock asks again. Leaving the app locks it, with two exceptions: turning the phone,
- * and a file, photo or folder picker the app itself opened, which gets [PICKER_LIMIT_MS] to come back.
+ * and a file, photo or folder picker the app itself opened. The app stays unlocked for [PICKER_LIMIT_MS]
+ * while it shows, unless the person leaves it with Home or Recents or the screen goes off.
  *
  * Kept in the view model, so it outlives the activity but not the process: a restarted app is locked.
  */
 class AppLock(private val elapsedMs: () -> Long = SystemClock::elapsedRealtime) {
+    /** Only means something while app lock is on in Settings. */
     var unlocked by mutableStateOf(false)
         private set
 
@@ -27,6 +29,11 @@ class AppLock(private val elapsedMs: () -> Long = SystemClock::elapsedRealtime) 
 
     fun onStop(turningPhone: Boolean) {
         if (!turningPhone && pickerOpenedAt == null) unlocked = false
+    }
+
+    /** Home, Recents or screen off while a picker was showing: the person left, so the picker no longer counts. */
+    fun onLeftWhilePicking() {
+        if (pickerOpenedAt != null) unlocked = false
     }
 
     /** Back in the app, or a picker that never covered it has closed. */

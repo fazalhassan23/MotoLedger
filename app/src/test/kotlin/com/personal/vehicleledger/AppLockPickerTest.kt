@@ -1,9 +1,11 @@
 package com.personal.vehicleledger
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.util.Base64
 import androidx.activity.viewModels
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import com.personal.vehicleledger.data.db.TripEntity
+import com.personal.vehicleledger.providers.ReceiptOcrEngine
 import com.personal.vehicleledger.ui.AppLock
 import com.personal.vehicleledger.ui.MainViewModel
 import com.pvl.domain.DomainResult
@@ -33,6 +37,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.io.File
 import java.time.Duration
 
@@ -53,10 +59,18 @@ class AppLockPickerTest {
     @Before
     fun openUnlocked() {
         app = ApplicationProvider.getApplicationContext()
-        container = AppContainer(app, inMemoryDb = true)
+        container = AppContainer(app, inMemoryDb = true, ocrEngine = ReceiptOcrEngine(app) { RECEIPT_TEXT })
         app.replaceContainerForTest(container)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         runBlocking {
             val vehicleId = (container.repo.createVehicleWithDefaultTank("NTorq 125") as DomainResult.Ok).value
+            container.db.tripDao().upsert(
+                TripEntity(
+                    id = TRIP, vehicleId = vehicleId, source = "GPS", status = "SAVED", startLocal = "2026-03-05T09:00:00",
+                    zone = "Asia/Dhaka", distanceM = 12_345, activeDurationMs = 1_234_567, startLabel = "Office",
+                    createdMs = 1, updatedMs = 1,
+                )
+            )
             container.prefs.update { it.copy(biometricLock = true, localeTag = "en", activeVehicleId = vehicleId) }
         }
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -75,11 +89,19 @@ class AppLockPickerTest {
     @Test
     fun nothingIsLostOnTheWayToAPickerAndBack() {
         typedEntrySurvivesLeavingTheAppAndTurningThePhone()
+        receiptIsReadEvenAfterALongWait()
+        editedTripKeepsItsExactRecording()
+        reminderFormSurvivesTheLock()
         openBackupTab()
         backupIsWrittenWithoutUnlockingAgain()
         backupKeepsItsPasswordWhenThePickerStayedOpenSoLongThatTheAppLocked()
         emptyBackupIsExplained()
+        leavingFromThePickerLocks()
         restoreAsksBeforeReplacingRecords()
+        dailyBackupFolderIsKeptAfterALongWait()
+        importPreviewIsKept()
+        backupIsStillWrittenWhenAndroidClosedTheApp()
+        backupWithAPasswordIsRefusedWhenAndroidClosedTheApp()
     }
 
     private fun typedEntrySurvivesLeavingTheAppAndTurningThePhone() {
@@ -98,6 +120,56 @@ class AppLockPickerTest {
         waitFor("Discard")
         compose.onNodeWithText("Discard").performClick()
         waitFor("NTorq 125")
+    }
+
+    private fun receiptIsReadEvenAfterALongWait() {
+        val picture = folder.newFile("receipt.png").apply { writeBytes(Base64.decode(BLANK_PNG, Base64.DEFAULT)) }
+        compose.onNodeWithText("+ Fuel").performClick()
+        waitFor("Save fuel")
+        launchPicker { compose.onNodeWithContentDescription("Read a receipt picture").performClick() }
+            .comeBackWith(picture, away = LONG)
+        waitFor("MotoLedger is locked")
+        unlock()
+        waitFor("Found on the receipt")
+        compose.onNodeWithText("Use these").performClick()
+        waitFor("MEGHNA FILLING STATION")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Discard")
+        compose.onNodeWithText("Discard").performClick()
+        waitFor("+ Fuel")
+    }
+
+    private fun editedTripKeepsItsExactRecording() {
+        compose.onNodeWithText("Trips").performClick()
+        waitFor("Office")
+        compose.onNodeWithText("Office").performClick()
+        compose.onNodeWithContentDescription("Edit trip").performClick()
+        waitFor("Save trip")
+        compose.onNodeWithText("Notes (optional)").performScrollTo().performTextInput("Rain")
+        compose.onNodeWithText("Save trip").performClick()
+        val trip = waitForRecord { container.db.tripDao().getById(TRIP)?.takeIf { it.notes == "Rain" } }
+        assertEquals(12_345L, trip.distanceM)
+        assertEquals(1_234_567L, trip.activeDurationMs)
+        compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    private fun reminderFormSurvivesTheLock() {
+        compose.onNodeWithText("More").performClick()
+        waitFor(app.getString(R.string.more_reminders))
+        compose.onNodeWithText(app.getString(R.string.more_reminders)).performClick()
+        waitFor("Common services")
+        compose.onNodeWithContentDescription("Add").performClick()
+        waitFor("Save reminder")
+        compose.onNodeWithText("Title").performTextInput("Chain lube")
+        scenario.moveToState(Lifecycle.State.CREATED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        waitFor("MotoLedger is locked")
+        unlock()
+        waitFor("Chain lube")
+        compose.onNodeWithText("Save reminder").performClick()
+        waitForRecord { container.db.reminderDao().getAll().firstOrNull { it.title == "Chain lube" } }
+        waitFor("Common services")
+        compose.onNodeWithContentDescription("Back").performClick()
     }
 
     private fun backupIsWrittenWithoutUnlockingAgain() {
@@ -130,6 +202,74 @@ class AppLockPickerTest {
         waitFor("Replace everything with this backup?")
     }
 
+    @Suppress("DEPRECATION") // Apps may no longer send it, but the test plays the system here.
+    private fun leavingFromThePickerLocks() {
+        val left = listOf(
+            Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).putExtra("reason", "homekey"),
+            Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).putExtra("reason", "recentapps"),
+            Intent(Intent.ACTION_SCREEN_OFF),
+        )
+        left.forEach { leaving ->
+            pickFileFor("Back up now", away = Duration.ofSeconds(5), whileAway = { app.sendBroadcast(leaving) })
+            waitFor("MotoLedger is locked")
+            unlock()
+            waitFor("Backup saved. You'll need the password to restore it.")
+        }
+    }
+
+    private fun dailyBackupFolderIsKeptAfterALongWait() {
+        compose.onNodeWithText("Cancel").performClick()
+        val chosen = pickFileFor("Choose folder", away = LONG)
+        waitFor("MotoLedger is locked")
+        unlock()
+        waitFor("Daily backup is on.")
+        assertEquals(Uri.fromFile(chosen).toString(), runBlocking { container.prefs.current() }.localAutoBackupTreeUri)
+    }
+
+    private fun importPreviewIsKept() {
+        val export = folder.newFile("log.csv").apply { writeText("Date,Odometer (km),Litres,Total\n2026-01-05,1000,5,625\n") }
+        compose.onNodeWithText(app.getString(R.string.import_tab)).performClick()
+        waitFor(app.getString(R.string.import_choose_file))
+        pickFileFor(app.getString(R.string.import_choose_file), away = LONG, file = export)
+        waitFor("MotoLedger is locked")
+        unlock()
+        waitFor("log.csv")
+        scenario.recreate()
+        waitFor("log.csv")
+        compose.onNodeWithText(app.getString(R.string.import_tab_backup)).performClick()
+        waitFor("Back up now")
+    }
+
+    private fun backupIsStillWrittenWhenAndroidClosedTheApp() {
+        closedByAndroid()
+        waitFor("MotoLedger is locked")
+        unlock()
+        waitFor("Back up now")
+        val file = pickFileFor("Back up now", away = Duration.ofSeconds(5), whileAway = ::closedByAndroid)
+        waitFor("MotoLedger is locked")
+        unlock()
+        waitFor("Backup saved.")
+        assertRestorable(file, password = null)
+    }
+
+    private fun backupWithAPasswordIsRefusedWhenAndroidClosedTheApp() {
+        compose.onNodeWithText("Password (optional)").performTextInput("correct horse")
+        val file = pickFileFor("Back up now", away = Duration.ofSeconds(5), whileAway = ::closedByAndroid)
+        waitFor("MotoLedger is locked")
+        unlock()
+        waitFor("No backup was saved, because the app was closed meanwhile", substring = true)
+        assertEquals(0L, file.length())
+    }
+
+    /**
+     * What is left after Android ended the process: saved state, but no view models. The app then asks to unlock.
+     * Android doesn't call onCleared() then, so the store is emptied without its own clear().
+     */
+    private fun closedByAndroid() {
+        scenario.onActivity { ReflectionHelpers.getField<MutableMap<*, *>>(it.viewModelStore, "map").clear() }
+        scenario.recreate()
+    }
+
     private fun openBackupTab() {
         compose.onNodeWithText("More").performClick()
         waitFor("Backup, Restore", substring = true)
@@ -140,18 +280,45 @@ class AppLockPickerTest {
     }
 
     /** Presses [button], stays in the system's file picker for [away], then comes back with [file]. */
-    private fun pickFileFor(button: String, away: Duration, file: File = folder.newFile()): File {
-        compose.onNodeWithText(button).performClick()
-        var request: Intent? = null
-        scenario.onActivity { request = shadowOf(it).peekNextStartedActivityForResult()?.intent }
+    private fun pickFileFor(button: String, away: Duration, file: File = folder.newFile(), whileAway: () -> Unit = {}): File {
+        launchPicker { compose.onNodeWithText(button).performClick() }.comeBackWith(file, away, whileAway)
+        return file
+    }
+
+    private class OpenPicker(val requestCode: Int)
+
+    private fun launchPicker(press: () -> Unit): OpenPicker {
+        press()
+        var requestCode = -1
+        scenario.onActivity { requestCode = checkNotNull(shadowOf(it).nextStartedActivityForResult) { "no picker was opened" }.requestCode }
+        return OpenPicker(requestCode)
+    }
+
+    private fun OpenPicker.comeBackWith(file: File, away: Duration, whileAway: () -> Unit = {}) {
         scenario.moveToState(Lifecycle.State.CREATED)
         ShadowSystemClock.advanceBy(away)
+        whileAway()
+        shadowOf(Looper.getMainLooper()).idle()
         scenario.moveToState(Lifecycle.State.STARTED)
         scenario.onActivity {
-            shadowOf(it).receiveResult(checkNotNull(request) { "no picker was opened" }, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
+            ReflectionHelpers.callInstanceMethod<Any?>(
+                it,
+                "onActivityResult",
+                ClassParameter.from(Int::class.javaPrimitiveType, requestCode),
+                ClassParameter.from(Int::class.javaPrimitiveType, Activity.RESULT_OK),
+                ClassParameter.from(Intent::class.java, Intent().setData(Uri.fromFile(file))),
+            )
         }
         scenario.moveToState(Lifecycle.State.RESUMED)
-        return file
+    }
+
+    private fun <T : Any> waitForRecord(find: suspend () -> T?): T {
+        repeat(300) {
+            shadowOf(Looper.getMainLooper()).idle()
+            runBlocking { find() }?.let { return it }
+            Thread.sleep(20)
+        }
+        throw AssertionError("the record was not saved")
     }
 
     private fun unlock() = scenario.onActivity { it.viewModels<MainViewModel>().value.appLock.unlock() }
@@ -173,6 +340,9 @@ class AppLockPickerTest {
     }
 
     private companion object {
+        const val TRIP = "trip_office"
+        const val RECEIPT_TEXT = "MEGHNA FILLING STATION\nQty 12.500 L\nRate 125.00\nTotal 1562.50"
+        const val BLANK_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         val LONG: Duration = Duration.ofMillis(AppLock.PICKER_LIMIT_MS + 1_000)
     }
 }
