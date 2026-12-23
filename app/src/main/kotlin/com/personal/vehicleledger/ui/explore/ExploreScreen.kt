@@ -1,6 +1,5 @@
 package com.personal.vehicleledger.ui.explore
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,24 +14,29 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
-import com.personal.vehicleledger.data.db.RoutePlanEntity
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
+import com.personal.vehicleledger.ui.components.LedgerTabRow
+import com.personal.vehicleledger.ui.components.OverflowAction
+import com.personal.vehicleledger.ui.components.OverflowMenu
+import com.personal.vehicleledger.ui.components.ScreenHeader
+import com.personal.vehicleledger.ui.components.formatMoney
+import com.personal.vehicleledger.ui.components.PrimaryButton
+import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.EmptyStateCard
 import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
-import com.personal.vehicleledger.ui.theme.PvlBrandColors
+import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.pvl.domain.*
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -46,14 +50,12 @@ import java.math.RoundingMode
 fun ExploreScreen(vm: MainViewModel, state: MainUiState) {
     var tab by remember { mutableIntStateOf(0) } // 0=Stations, 1=Route Planner
     Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(
-            selectedTabIndex = tab,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.secondary,
-        ) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.explore_tab_stations)) })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.explore_tab_routes)) })
-        }
+        ScreenHeader(stringResource(R.string.nav_explore), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        LedgerTabRow(
+            titles = listOf(stringResource(R.string.explore_tab_stations), stringResource(R.string.explore_tab_routes)),
+            selectedIndex = tab,
+            onSelect = { tab = it },
+        )
         when (tab) {
             0 -> StationsTab(vm, state)
             else -> RoutePlannerTab(vm, state)
@@ -61,6 +63,7 @@ fun ExploreScreen(vm: MainViewModel, state: MainUiState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val active = state.activeVehicle
@@ -119,60 +122,6 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val areaAvg = remember(ranked) { StationRanking.areaAverage(ranked) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PremiumCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("POI Source: ${poiCap.label} • Live Price Feed: ${priceCap.label}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                Text("Local stations & user-entered prices always work offline. Regional live Bangladesh prices require a configured official feed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showAddDialog = true }, shape = RoundedCornerShape(12.dp)) { Text("+ Local Station") }
-                    if (poiCap == ProviderCapability.READY) {
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    val loc = vm.resolveReferenceLocation()
-                                    refPoint = loc
-                                    if (loc == null) {
-                                        vm.notify("Location unavailable. Enable location permission or save a station with coordinates.")
-                                        return@launch
-                                    }
-                                    val res = vm.container.stationProviders.fetchNearbyOverpassStations(
-                                        loc, state.prefs.stationRadiusKm * 1000, true
-                                    )
-                                    when (res) {
-                                        is ProviderResult.Ok -> {
-                                            vm.container.db.stationDao().upsertAll(res.value)
-                                            vm.notify("Fetched ${res.value.size} stations from Overpass")
-                                        }
-                                        is ProviderResult.Err -> vm.notify(res.error.describe())
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                        ) { Text("Refresh POIs") }
-                    }
-                    if (priceCap == ProviderCapability.READY) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    when (val res = vm.container.stationProviders.fetchConfiguredPriceFeed(state.prefs.customPriceFeedUrl)) {
-                                        is ProviderResult.Ok -> {
-                                            val pairs = res.value
-                                            vm.container.db.stationDao().upsertAll(pairs.map { it.first })
-                                            vm.container.db.stationDao().upsertPrices(pairs.map { it.second })
-                                            vm.notify("Updated ${pairs.size} prices from feed")
-                                        }
-                                        is ProviderResult.Err -> vm.notify(res.error.describe())
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                        ) { Text("Refresh Prices") }
-                    }
-                }
-            }
-        }
-
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search,
@@ -183,24 +132,78 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
+                                    ),
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
             FilterChip(selected = sortByPrice, onClick = { sortByPrice = !sortByPrice }, label = { Text(if (sortByPrice) "Cheapest" else "Nearest") })
         }
 
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton(onClick = { showAddDialog = true }) { Text("+ Local Station") }
+            if (poiCap == ProviderCapability.READY) {
+                PrimaryButton(
+                    onClick = {
+                        scope.launch {
+                            val loc = vm.resolveReferenceLocation()
+                            refPoint = loc
+                            if (loc == null) {
+                                vm.notify("Location unavailable. Enable location permission or save a station with coordinates.")
+                                return@launch
+                            }
+                            val res = vm.container.stationProviders.fetchNearbyOverpassStations(
+                                loc, state.prefs.stationRadiusKm * 1000, true
+                            )
+                            when (res) {
+                                is ProviderResult.Ok -> {
+                                    vm.container.db.stationDao().upsertAll(res.value)
+                                    vm.notify("Fetched ${res.value.size} stations from Overpass")
+                                }
+                                is ProviderResult.Err -> vm.notify(res.error.describe())
+                            }
+                        }
+                    },
+                ) { Text("Refresh POIs") }
+            }
+            if (priceCap == ProviderCapability.READY) {
+                SecondaryButton(
+                    onClick = {
+                        scope.launch {
+                            when (val res = vm.container.stationProviders.fetchConfiguredPriceFeed(state.prefs.customPriceFeedUrl)) {
+                                is ProviderResult.Ok -> {
+                                    val pairs = res.value
+                                    vm.container.db.stationDao().upsertAll(pairs.map { it.first })
+                                    vm.container.db.stationDao().upsertPrices(pairs.map { it.second })
+                                    vm.notify("Updated ${pairs.size} prices from feed")
+                                }
+                                is ProviderResult.Err -> vm.notify(res.error.describe())
+                            }
+                        }
+                    },
+                ) { Text("Refresh Prices") }
+            }
+        }
+
         areaAvg?.let {
             StatusPill(
                 text = "Area average (fresh $currency/${targetUnit.label} ${targetFuel.name.lowercase()}): ${it.setScale(2, RoundingMode.HALF_EVEN).plain()}",
-                backgroundColor = PvlBrandColors.EconGreenBg,
-                textColor = PvlBrandColors.EconGreenFg,
+                backgroundColor = LedgerTheme.colors.economy.container,
+                textColor = LedgerTheme.colors.economy.content,
             )
         }
 
         if (ranked.isEmpty()) {
-            EmptyStateCard("No Stations Saved", "Add your frequent local fuel stations and prices.", "+ Local Station") { showAddDialog = true }
+            val isSearching = search.isNotBlank()
+            EmptyStateCard(
+                title = if (isSearching) "No Matching Stations" else "No Stations Saved",
+                message = if (isSearching) "Try another name or area." else "Add the stations you use and their prices. This works offline.",
+                icon = Icons.Default.LocalGasStation,
+            )
+            Text(
+                "Online station search: ${poiCap.label}\nLive prices: ${priceCap.label}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(ranked, key = { it.station.stationId }) { r ->
@@ -210,8 +213,8 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconSquircle(
                                 icon = Icons.Default.EvStation,
-                                backgroundColor = if (isFav) PvlBrandColors.FuelPeachBg else PvlBrandColors.ServiceStoneBg,
-                                iconTint = if (isFav) PvlBrandColors.FuelPeachFg else PvlBrandColors.ServiceStoneFg,
+                                backgroundColor = if (isFav) LedgerTheme.colors.fuel.container else LedgerTheme.colors.neutral.container,
+                                iconTint = if (isFav) LedgerTheme.colors.fuel.content else LedgerTheme.colors.neutral.content,
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -226,7 +229,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                                     if (p != null) "${p.priceDecimal} ${p.currency}/${p.unit} (${p.source}${if (r.stale) ", Stale" else ""})"
                                     else "Price unavailable",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (p != null) PvlBrandColors.EconGreenFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (p != null) LedgerTheme.colors.economy.content else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = if (p != null) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                             }
@@ -239,15 +242,13 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                                     )
                                 }
                             }
-                            IconButton(onClick = { priceStation = st }) {
-                                Icon(Icons.Default.AttachMoney, contentDescription = "Update price")
-                            }
-                            IconButton(onClick = { editStation = st }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit station")
-                            }
-                            IconButton(onClick = { deleteStation = st }) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete station", tint = MaterialTheme.colorScheme.error)
-                            }
+                            OverflowMenu(
+                                listOf(
+                                    OverflowAction("Update price") { priceStation = st },
+                                    OverflowAction("Edit station") { editStation = st },
+                                    OverflowAction("Delete station", destructive = true) { deleteStation = st },
+                                ),
+                            )
                         }
                     }
                 }
@@ -286,7 +287,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     vm.addLocalStation(name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull(), fuelFamily, priceText.toDecimalOrNull(), currency)
                     showAddDialog = false
                 }) { Text("Save") }
@@ -316,7 +317,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     vm.updateLocalStation(st, name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull())
                     editStation = null
                 }) { Text("Save") }
@@ -358,11 +359,11 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                PrimaryButton(onClick = {
                     val p = priceText.toDecimalOrNull()
                     if (p == null || p.signum() < 0) {
                         dialogErr = "Enter a valid non-negative price."
-                        return@Button
+                        return@PrimaryButton
                     }
                     vm.updateStationPrice(st.id, fuelFamily, unit, p, currency)
                     priceStation = null
@@ -387,6 +388,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
     val active = state.activeVehicle
@@ -417,8 +419,8 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
     val orsCap = vm.container.routingProvider.capability()
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        PremiumCard {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Routing Provider (ORS): ${orsCap.label} • Live Traffic: Unsupported", style = MaterialTheme.typography.labelMedium)
                 Text("Use OpenRouteService when an API key is configured in Settings, or estimate offline using manual route distance.", style = MaterialTheme.typography.bodySmall)
             }
@@ -432,7 +434,7 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
             OutlinedTextField(value = destLat, onValueChange = { destLat = it }, label = { Text("Dest Lat") }, modifier = Modifier.weight(1f))
             OutlinedTextField(value = destLon, onValueChange = { destLon = it }, label = { Text("Dest Lon") }, modifier = Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = avoidHighways, onClick = { avoidHighways = !avoidHighways }, label = { Text("Avoid Highways") })
             FilterChip(selected = avoidTolls, onClick = { avoidTolls = !avoidTolls }, label = { Text("Avoid Tolls") })
             AssistChip(
@@ -451,12 +453,12 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
             )
         }
 
-        Button(
+        PrimaryButton(
             onClick = {
                 val oLat = originLat.toDoubleOrNull(); val oLon = originLon.toDoubleOrNull()
                 val dLat = destLat.toDoubleOrNull(); val dLon = destLon.toDoubleOrNull()
                 if (oLat == null || oLon == null || dLat == null || dLon == null) {
-                    routeError = "Enter valid coordinates"; return@Button
+                    routeError = "Enter valid coordinates"; return@PrimaryButton
                 }
                 scope.launch {
                     when (val res = vm.computeRoute(listOf(GeoPoint(oLat, oLon), GeoPoint(dLat, dLon)), RouteOptions("fastest", avoidHighways, avoidTolls))) {
@@ -525,7 +527,7 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
             PremiumCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Estimated Fuel Needed: ${plan.fuelNeeded.setScale(2, RoundingMode.HALF_EVEN).plain()} L", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    plan.estimatedCost?.let { Text("Estimated Fuel Cost: ${it.setScale(2, RoundingMode.HALF_EVEN).plain()} $currency (estimate only)") }
+                    plan.estimatedCost?.let { Text("Estimated Fuel Cost: ${formatMoney(it, currency)} (estimate only)") }
                     if (plan.stops.isNotEmpty()) {
                         Text("Recommended stops: ${plan.stops.joinToString { it.candidate.name }}")
                     }
@@ -546,7 +548,7 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
                         val dLat = destLat.toDoubleOrNull()
                         val dLon = destLon.toDoubleOrNull()
                         val chosenAlt = routeAlts.firstOrNull()
-                        OutlinedButton(
+                        SecondaryButton(
                             onClick = {
                                 vm.saveRoutePlan(
                                     vehicleId = active.id,

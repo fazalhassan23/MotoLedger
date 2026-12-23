@@ -9,6 +9,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -26,7 +27,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -44,6 +44,8 @@ class MainActivity : FragmentActivity() {
     private var initialLockEvaluated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The app draws behind the system bars, as Android 15 and later require.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         deepLinkUri = intent?.data?.toString()
         registerDynamicShortcuts()
@@ -80,7 +82,7 @@ class MainActivity : FragmentActivity() {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         if (loadedPrefs?.biometricLock == true && !unlocked) {
                             Column(
-                                modifier = Modifier.fillMaxSize().padding(28.dp),
+                                modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp),
                                 verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -100,13 +102,13 @@ class MainActivity : FragmentActivity() {
                                 }
                                 Spacer(Modifier.height(18.dp))
                                 Text(
-                                    "MotoLedger Locked",
+                                    "MotoLedger is locked",
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "Authenticate to access your offline vehicle records.",
+                                    "Unlock to see your records.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -147,7 +149,7 @@ class MainActivity : FragmentActivity() {
                                         },
                                         shape = RoundedCornerShape(14.dp),
                                     ) {
-                                        Text("Open Security Settings")
+                                        Text("Open phone settings")
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     androidx.compose.material3.TextButton(
@@ -157,7 +159,7 @@ class MainActivity : FragmentActivity() {
                                             unlocked = true
                                         },
                                     ) {
-                                        Text("Turn Off App Lock & Continue")
+                                        Text("Turn off app lock")
                                     }
                                 }
                             }
@@ -188,7 +190,7 @@ class MainActivity : FragmentActivity() {
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             onUnavailable(
-                "No screen lock or biometric is set on this device. Set a PIN, pattern, password, or biometric in Android Security Settings, or turn off App Lock."
+                "This phone has no screen lock. Set one in the phone's settings, or turn off app lock."
             )
             return
         }
@@ -208,16 +210,12 @@ class MainActivity : FragmentActivity() {
         prompt.authenticate(info)
     }
 
+    /** "Add fuel" is a static shortcut in res/xml/shortcuts.xml, so it is not repeated here. */
     private fun registerDynamicShortcuts() {
         runCatching {
             val shortcuts = listOf(
-                ShortcutInfoCompat.Builder(this, "dyn_add_fuel")
-                    .setShortLabel(getString(R.string.shortcut_add_fuel))
-                    .setIcon(IconCompat.createWithResource(this, android.R.drawable.ic_input_add))
-                    .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("pvl://add-fuel"), this, MainActivity::class.java))
-                    .build(),
                 ShortcutInfoCompat.Builder(this, "dyn_add_cost")
-                    .setShortLabel("+ Cost")
+                    .setShortLabel(getString(R.string.home_add_cost))
                     .setIcon(IconCompat.createWithResource(this, android.R.drawable.ic_menu_edit))
                     .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse("pvl://add-cost"), this, MainActivity::class.java))
                     .build(),

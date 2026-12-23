@@ -41,7 +41,7 @@ If the app crashes, it saves a log on your phone. Nothing is sent unless you cho
 
 ## Keeping and deleting data
 
-Data stays until you delete it. **Settings > Wipe All Data** or uninstalling the app removes it from the phone. Files you exported and backups in your cloud account stay until you delete them there.
+Data stays until you delete it. **Settings > Delete all data** or uninstalling the app removes it from the phone. Files you exported and backups in your cloud account stay until you delete them there.
 
 ## Children
 

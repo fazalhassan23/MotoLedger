@@ -21,7 +21,7 @@ On Google Play, use Play App Signing. Google then holds the key that signs insta
    apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
    ```
    The SHA-256 must match the one above.
-4. Install the APK on a phone and check fuel entry, trip recording, the camera, and backup and restore.
+4. Install the APK on a phone and check fuel entry, trip recording, the camera, and backup and restore. Also check that the keyboard and system bars cover nothing, with both gesture and three-button navigation.
 5. Upload `app-release.apk` to a GitHub release, or `app-release.aab` to Google Play. Keep `app/build/outputs/mapping/release/mapping.txt` to read crash logs.
 
 ## Moving records from 1.x
