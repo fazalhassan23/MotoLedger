@@ -29,7 +29,7 @@ These are off until you turn them on or set them up. Each request goes from your
 | Map background (OpenStreetMap) | The map area being viewed |
 | Route planning (OpenRouteService) | The points of the route and your own API key |
 | Price feed | A request to the web address you enter |
-| Cloud backup (Google Drive or Dropbox) | Your backup file, sent to your own account. You can encrypt it with a password. |
+| Cloud backup (Google Drive or Dropbox) | Your backup file, sent to your own account. Backups you upload by hand can be encrypted with a password; automatic ones are not encrypted. |
 
 ## Reading receipts and odometers
 
