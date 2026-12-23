@@ -12,6 +12,9 @@ import com.pvl.domain.fuelio.MappingOptions
 import com.pvl.domain.gpx.GpxCodec
 import com.pvl.domain.gpx.GpxPoint
 import com.pvl.domain.gpx.GpxTrack
+import com.pvl.domain.importer.ImportNotice
+import com.pvl.domain.importer.ImportQuestion
+import com.pvl.domain.importer.ImportSource
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -193,6 +196,12 @@ data class ScannedFuelioArchive(
     val gpxCandidates: List<StagedGpxCandidate>,
     val unknownMembers: List<UnknownArchiveMember>,
     val routeTracks: List<StagedRouteTrack> = emptyList(),
+    val source: ImportSource = ImportSource.FUELIO,
+    /** What the file leaves out and only the owner can answer. */
+    val questions: Set<ImportQuestion> = emptySet(),
+    val notices: Set<ImportNotice> = emptySet(),
+    /** Currency code written in the file, when it has one. */
+    val currency: String? = null,
 )
 
 /**

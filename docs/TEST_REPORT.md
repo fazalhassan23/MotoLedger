@@ -1,5 +1,21 @@
 # Test & Verification Report
 
+## Imports from other apps (2026-12-23)
+
+Ran in a Linux cloud container (JDK 17, Android SDK 34):
+
+```sh
+./gradlew :core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue
+```
+
+- `BUILD SUCCESSFUL in 3m 21s`; `64 actionable tasks: 30 executed, 4 from cache, 30 up-to-date`.
+- Domain tests: `78` tests, `0` failures; line coverage `3118/3386` (`92.1%`). New: `ImportScannerTest` (16).
+- App tests: `96` tests, `0` failures. New: `OtherAppImportTest` (9), which commits imports to an in-memory database.
+- Lint: `0` errors, `28` warnings, `1` informational finding. Five warnings were plural hints on new strings; those strings were reworded and lint and assembly were run again (see below).
+- After the rewording, `:app:lintDebug :app:assembleDebug`: `BUILD SUCCESSFUL in 39s`; lint `0` errors, `23` warnings, `1` informational finding.
+- Test files use invented rows under published headers. One published Road Trip export (from the MIT-licensed `nugget/roadtrip-go`, not added here) was also read once: 107 fill-ups, 7 costs and 5 trips, with no invalid row.
+- Not checked: exports from a real account of the other apps, a phone or emulator, and `EndToEndInstrumentationTest`. The import preview was only viewed as a Robolectric render (English light, Bengali dark).
+
 ## Design review (2026-12-22)
 
 Ran in a Linux cloud container (JDK 17, Android SDK 34):

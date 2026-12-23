@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Added (imports)**: Import from Drivvo, Fuelly, aCar, Simply Auto, Spritmonitor, Road Trip and any CSV with date, odometer and quantity columns. The app is recognised from the file's contents. Units, date order, the meaning of "Price" and the target vehicle are asked when the file does not say.
+- **Changed (imports)**: New Import tab in English and Bengali, with per-vehicle counts, plain reasons for skipped rows, and a readable result.
+- **Fixed (imports)**: "Replace my garage" no longer skips rows that were imported before. Importing again after deleting a vehicle restores its records. Cost odometers use the file's distance unit.
 - **Changed (design review)**: Dark mode has its own badge colours; text, button and outline colours meet WCAG AA contrast. Buttons, tabs and top bars share one set of components.
 - **Changed (design review)**: Money and distances use thousands separators, dates read "19 Dec", and stored codes read as words. Exports keep plain numbers and ISO dates. The trip notification uses the same number format.
 - **Changed (design review)**: Less common Garage, Reminders and station actions moved into a "More options" menu so none run off the screen. Settings are grouped into cards. Empty Logs and Trips screens link to Garage.
