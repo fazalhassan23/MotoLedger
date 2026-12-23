@@ -1,5 +1,9 @@
 # Test & Verification Report
 
+## New launcher icon (2026-12-23)
+
+Replaced the adaptive icon background and foreground and added a monochrome layer. Ran `:core:domain:test :core:domain:jacocoTestReport :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (JDK 17, SDK 34): `BUILD SUCCESSFUL in 1m 51s`, domain `62` tests and app `71` tests with `0` failures, lint `0` errors and `22` warnings, none about icons. All three layers were rendered from the app's resources with Robolectric native graphics and checked by eye. Not checked on a phone or emulator; no release build was made.
+
 ## Free OpenStreetMap background map (2026-12-11)
 
 The live-trip and trip-detail trail views now render an OpenStreetMap background through the open-source `osmdroid` viewer (`6.1.20`). The existing Canvas trail, pins, stops, scrubber and controls remain in place above the map. Tiles use HTTPS, carry the app package as the user agent, show OSM attribution, and are cached locally by osmdroid. No Google Maps SDK, API key, billing account or paid provider was added.
