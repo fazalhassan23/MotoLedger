@@ -8,6 +8,7 @@
 - **Fixed (backup)**: A backup is read back after saving. A failed one is reported and its file removed. Restoring an empty file explains what is wrong. Restoring keeps this phone's app lock setting instead of the backup's.
 - **Fixed (camera)**: Capture stays off until the camera has started, which could crash the app before.
 - **Fixed (trips)**: A trip that Bluetooth or the Quick Settings tile starts together with the app is no longer sometimes marked as interrupted, which left it without a route or distance.
+- **Fixed (trips)**: "Discard" on the Trips page no longer breaks over two lines on narrow phones.
 - **Fixed (trips)**: A stop of three minutes or more is counted even if the phone does not move at all. Before, GPS reported only after 10 m of movement, so such a stop was missed, along with the first stretch after a stop of over two minutes. The live page counts the stop while it lasts, and paused time is no longer part of a stop.
 - **Fixed (trips)**: A wrong first GPS point no longer stops distance from counting for two minutes. Saving an edited trip no longer rounds its recorded distance and duration.
 - **Changed (forms)**: Adding or editing a trip, reminder or recurring cost and logging a service are now full-screen forms. They keep Save above the keyboard, say which field to fix, and keep what was typed when the phone turns or the app locks.
