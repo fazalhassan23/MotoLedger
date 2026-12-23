@@ -52,5 +52,32 @@
     <string name="more_reports">রিপোর্ট (PDF / CSV / টেক্সট)</string>
     <string name="more_calculator">জ্বালানি ও রেঞ্জ ক্যালকুলেটর</string>
     <string name="more_backup">ব্যাকআপ, রিস্টোর ও Fuelio ইমপোর্ট</string>
-    <string name="more_settings">সেটিংস, প্রোভাইডার ও সহায়তা</string>
+    <string name="more_settings">সেটিংস ও সহায়তা</string>
+
+    <string name="action_more_options">আরও অপশন</string>
+    <string name="action_go_to_garage">গ্যারেজে যান</string>
+    <string name="home_this_month">এই মাস</string>
+    <string name="home_last_month">গত মাস</string>
+    <string name="home_fuel_economy">মাইলেজ</string>
+    <string name="home_no_fills">এখনো কোনো ফিল নেই</string>
+    <string name="home_needs_full_fills">২টি ফুল ফিল যোগ করুন</string>
+    <string name="home_economy_better">আগের ফিলের চেয়ে ভালো</string>
+    <string name="home_economy_worse">আগের ফিলের চেয়ে খারাপ</string>
+    <string name="home_stations">স্থানীয় স্টেশন ও দাম</string>
+    <string name="home_stations_hint">দাম তুলনা করতে আপনার স্টেশনগুলো সংরক্ষণ করুন।</string>
+    <string name="home_recent_empty">এখনো কোনো এন্ট্রি নেই। উপরে জ্বালানি বা খরচ যোগ করুন।</string>
+    <string name="home_reminders_ok">সব রিমাইন্ডার ঠিক আছে</string>
+    <string name="home_reminders_none">কোনো রিমাইন্ডার নেই</string>
+    <plurals name="home_reminders_due">
+        <item quantity="one">%dটি রিমাইন্ডার দেখা দরকার</item>
+        <item quantity="other">%dটি রিমাইন্ডার দেখা দরকার</item>
+    </plurals>
+    <plurals name="home_measured_fills">
+        <item quantity="one">%dটি পরিমাপকৃত ফিল</item>
+        <item quantity="other">%dটি পরিমাপকৃত ফিল</item>
+    </plurals>
+    <plurals name="trips_summary">
+        <item quantity="one">%1$dটি ট্রিপ • মোট %2$s</item>
+        <item quantity="other">%1$dটি ট্রিপ • মোট %2$s</item>
+    </plurals>
 </resources>

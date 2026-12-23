@@ -46,6 +46,8 @@ import com.personal.vehicleledger.tracking.LiveTripNotification
 import com.personal.vehicleledger.tracking.LiveTripSessionContext
 import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
 import com.personal.vehicleledger.tracking.TripTrackingService
+import com.personal.vehicleledger.ui.components.PrimaryButton
+import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChartPoint
@@ -55,6 +57,7 @@ import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.PremiumCard
 import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.formatDistance
+import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.Geo
@@ -226,9 +229,9 @@ fun LiveTripTrackerScreen(
 
     val statusLabel = sess?.status ?: "IDLE"
     val (pillBg, pillFg) = when (sess?.status) {
-        "RECORDING" -> PvlBrandColors.EconGreenBg to PvlBrandColors.EconGreenFg
-        "PAUSED", "RECOVERABLE" -> PvlBrandColors.FuelPeachBg to PvlBrandColors.FuelPeachFg
-        else -> PvlBrandColors.ServiceStoneBg to PvlBrandColors.ServiceStoneFg
+        "RECORDING" -> LedgerTheme.colors.economy.container to LedgerTheme.colors.economy.content
+        "PAUSED", "RECOVERABLE" -> LedgerTheme.colors.fuel.container to LedgerTheme.colors.fuel.content
+        else -> LedgerTheme.colors.neutral.container to LedgerTheme.colors.neutral.content
     }
 
     Scaffold(
@@ -311,7 +314,7 @@ fun LiveTripTrackerScreen(
                             speedLabel,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = if (sess?.status == "RECORDING") PvlBrandColors.EconGreenFg else MaterialTheme.colorScheme.onSurface,
+                            color = if (sess?.status == "RECORDING") LedgerTheme.colors.economy.content else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -350,11 +353,11 @@ fun LiveTripTrackerScreen(
 
             // 3. Primary Session Controls
             if (sess == null) {
-                Button(
+                PrimaryButton(
                     onClick = {
                         if (sessionVehicle == null) {
                             vm.notify("Add a vehicle in Garage before recording trips.")
-                            return@Button
+                            return@PrimaryButton
                         }
                         val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                         if (hasLoc) {
@@ -368,9 +371,7 @@ fun LiveTripTrackerScreen(
                             permissionLauncher.launch(perms.toTypedArray())
                         }
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -383,20 +384,18 @@ fun LiveTripTrackerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (sess.status == "RECORDING") {
-                        OutlinedButton(
+                        SecondaryButton(
                             onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE)) },
-                            shape = RoundedCornerShape(13.dp),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Pause")
                         }
                     } else {
-                        Button(
+                        PrimaryButton(
                             onClick = { ContextCompat.startForegroundService(context, Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)) },
-                            shape = RoundedCornerShape(13.dp),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -404,14 +403,12 @@ fun LiveTripTrackerScreen(
                         }
                     }
 
-                    Button(
+                    PrimaryButton(
                         onClick = {
                             stoppingTripId = sess.tripId
                             context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP))
                         },
-                        shape = RoundedCornerShape(13.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                        modifier = Modifier.weight(1.1f).defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier.weight(1.1f),
                     ) {
                         Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -435,8 +432,8 @@ fun LiveTripTrackerScreen(
                     value = if (rt?.movingAvgSpeedMps != null) LiveTripNotification.formatSpeed(rt.movingAvgSpeedMps, distUnit) else unavailable,
                     subtitle = rt?.maxSpeedMps?.let { "Max ${LiveTripNotification.formatSpeed(it, distUnit)}" } ?: "Waiting for motion",
                     icon = Icons.Default.Speed,
-                    iconBg = PvlBrandColors.OdoBlueBg,
-                    iconFg = PvlBrandColors.OdoBlueFg,
+                    iconBg = LedgerTheme.colors.odometer.container,
+                    iconFg = LedgerTheme.colors.odometer.content,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 LiveStatTile(
@@ -444,8 +441,8 @@ fun LiveTripTrackerScreen(
                     value = if ((rt?.movingMs ?: 0L) > 0L) LiveTripNotification.formatDuration(rt!!.movingMs) else "00:00",
                     subtitle = "${rt?.stopsCount ?: 0} dwell stop(s)",
                     icon = Icons.Default.Timer,
-                    iconBg = PvlBrandColors.ServiceStoneBg,
-                    iconFg = PvlBrandColors.ServiceStoneFg,
+                    iconBg = LedgerTheme.colors.neutral.container,
+                    iconFg = LedgerTheme.colors.neutral.content,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
@@ -456,8 +453,8 @@ fun LiveTripTrackerScreen(
                     value = estimates?.fuelText ?: unavailable,
                     subtitle = if (sessionCtx?.weightedEconomy == null) "Needs 2 full fills" else "Based on weighted avg",
                     icon = Icons.Default.LocalGasStation,
-                    iconBg = PvlBrandColors.FuelPeachBg,
-                    iconFg = PvlBrandColors.FuelPeachFg,
+                    iconBg = LedgerTheme.colors.fuel.container,
+                    iconFg = LedgerTheme.colors.fuel.content,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 LiveStatTile(
@@ -465,8 +462,8 @@ fun LiveTripTrackerScreen(
                     value = estimates?.costText ?: unavailable,
                     subtitle = if (estimates?.costText != null) "Estimate only" else "Needs economy & price",
                     icon = Icons.Default.AccountBalanceWallet,
-                    iconBg = PvlBrandColors.ExpenseVioletBg,
-                    iconFg = PvlBrandColors.ExpenseVioletFg,
+                    iconBg = LedgerTheme.colors.expense.container,
+                    iconFg = LedgerTheme.colors.expense.content,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
@@ -477,8 +474,8 @@ fun LiveTripTrackerScreen(
                     value = estimates?.projectedOdoM?.let { formatDistance(it, distUnit) } ?: unavailable,
                     subtitle = sessionCtx?.baseOdoM?.let { "Base ${formatDistance(it, distUnit)}" } ?: "No baseline odometer",
                     icon = Icons.Default.Pin,
-                    iconBg = PvlBrandColors.EconGreenBg,
-                    iconFg = PvlBrandColors.EconGreenFg,
+                    iconBg = LedgerTheme.colors.economy.container,
+                    iconFg = LedgerTheme.colors.economy.content,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 val lastAlt = acceptedPts.lastOrNull()?.altitudeM
@@ -487,8 +484,8 @@ fun LiveTripTrackerScreen(
                     value = sessionCtx?.matchedCategoryName ?: "Unclassified",
                     subtitle = "${acceptedPts.size}/${points.size} pts" + (lastAlt?.let { " • Alt ${it.roundToInt()} m" } ?: ""),
                     icon = Icons.Default.Sensors,
-                    iconBg = PvlBrandColors.ServiceStoneBg,
-                    iconFg = PvlBrandColors.ServiceStoneFg,
+                    iconBg = LedgerTheme.colors.neutral.container,
+                    iconFg = LedgerTheme.colors.neutral.content,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }

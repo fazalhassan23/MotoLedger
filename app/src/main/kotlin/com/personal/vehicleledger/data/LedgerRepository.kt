@@ -8,6 +8,7 @@ import com.pvl.domain.*
 import com.pvl.domain.archive.SafeZip
 import kotlinx.coroutines.flow.Flow
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -138,6 +139,8 @@ class LedgerRepository(
         purchasePrice: BigDecimal? = null,
         purchaseDate: String? = null,
         resaleValue: BigDecimal? = null,
+        volumeUnit: QuantityUnit = QuantityUnit.L,
+        volumeEconomyUnit: EconomyUnit = EconomyUnit.KM_PER_L,
     ): DomainResult<String> {
         if (name.isBlank()) return DomainResult.Err(DomainError.Validation("name", "REQUIRED", "Vehicle name is required"))
         if (currency.length != 3) return DomainResult.Err(DomainError.Validation("currency", "INVALID_ISO", "3-letter currency code required"))
@@ -146,12 +149,12 @@ class LedgerRepository(
         val tankId = UUID.randomUUID().toString()
         val segId = UUID.randomUUID().toString()
         val qUnit = when (fuelFamily.dimension) {
-            Dimension.VOLUME -> QuantityUnit.L
+            Dimension.VOLUME -> volumeUnit
             Dimension.MASS -> QuantityUnit.KG
             Dimension.GAS_VOLUME -> QuantityUnit.M3
             Dimension.ENERGY -> QuantityUnit.KWH
         }
-        val econUnit = EconomyUnit.defaultFor(fuelFamily.dimension)
+        val econUnit = if (fuelFamily.dimension == Dimension.VOLUME) volumeEconomyUnit else EconomyUnit.defaultFor(fuelFamily.dimension)
 
         db.withTransaction {
             val order = vehicleDao.getAll().size
@@ -302,7 +305,7 @@ class LedgerRepository(
                     DomainError.Validation(
                         "odometer",
                         "LOWER_THAN_PREVIOUS",
-                        "Reading is lower than prior ${check.previous.logicalM / 1000} km; confirm odometer reset or correct value."
+                        "This is lower than your last reading of ${wholeUnits(check.previous.logicalM, odoUnit)}. Go back and correct it, or continue if the odometer was replaced or reset."
                     )
                 )
             }
@@ -324,7 +327,7 @@ class LedgerRepository(
                 DomainError.Validation(
                     "odometer",
                     "HIGHER_THAN_NEXT",
-                    "Backdated reading exceeds later observation (${check.next.logicalM / 1000} km)."
+                    "A later entry already has ${wholeUnits(check.next.logicalM, odoUnit)}. Check the reading and the date."
                 )
             )
         }
@@ -332,13 +335,11 @@ class LedgerRepository(
         if (!approveLargeJump) {
             val jump = Odometer.checkJump(obsStream, localIso, sourceOrdinal, logicalM, excludeId = existingOdoId)
             if (jump != null) {
-                val deltaDisplay = odoUnit.fromMetres(jump.deltaM).setScale(0, java.math.RoundingMode.HALF_EVEN).plain()
-                val prevDisplay = odoUnit.fromMetres(jump.previous.logicalM).setScale(0, java.math.RoundingMode.HALF_EVEN).plain()
                 return DomainResult.Err(
                     DomainError.Validation(
                         "odometer",
                         "IMPLAUSIBLE_JUMP",
-                        "Odometer jumped +$deltaDisplay ${odoUnit.label} since ${jump.previous.localDateTime.take(10)} ($prevDisplay ${odoUnit.label}). Confirm if this reading is accurate."
+                        "That is ${wholeUnits(jump.deltaM, odoUnit)} more than your reading on ${jump.previous.localDateTime.take(10)} (${wholeUnits(jump.previous.logicalM, odoUnit)}). Is it right?"
                     )
                 )
             }
@@ -1102,6 +1103,9 @@ class LedgerRepository(
     companion object {
         const val ROLE_HERO_PHOTO = "HERO_PHOTO"
     }
+
+    private fun wholeUnits(metres: Long, unit: DistanceUnit): String =
+        "${unit.fromMetres(metres).setScale(0, RoundingMode.HALF_EVEN).plain()} ${unit.label}"
 
     suspend fun wipeAllData() {
         db.withTransaction {

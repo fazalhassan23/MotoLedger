@@ -23,6 +23,7 @@ import com.pvl.domain.FillKind
 import com.pvl.domain.FuelFamily
 import com.pvl.domain.QuantityUnit
 import com.pvl.domain.WorkRule
+import com.pvl.domain.describe
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -552,4 +553,35 @@ class DatabaseAndLedgerTest {
         assertEquals(saved.id, db.costDao().getAll().single().id)
     }
 
+    @Test
+    fun `gallon and mile vehicles keep their units in the tank and in odometer messages`() = runBlocking {
+        val vehicleId = (
+            repo.createVehicleWithDefaultTank(
+                "Truck", currency = "USD", distanceUnit = DistanceUnit.MI, initialOdoRaw = BigDecimal("1000"),
+                volumeUnit = QuantityUnit.US_GAL, volumeEconomyUnit = EconomyUnit.MPG_US,
+            ) as DomainResult.Ok
+        ).value
+        val tank = db.vehicleDao().getTanks(vehicleId).single()
+        assertEquals("US_GAL", tank.displayUnit)
+        assertEquals("MPG_US", tank.economyUnit)
+        assertEquals("L", tank.canonicalUnit)
+
+        val lower = repo.saveFuelEntry(
+            SaveFuelCommand(
+                vehicleId = vehicleId, tankId = tank.id, localDateTime = LocalDateTime.of(2030, 1, 1, 9, 0), zone = "UTC",
+                odoRaw = BigDecimal("900"), odoUnit = DistanceUnit.MI, fuelType = FuelFamily.PETROL, quantity = BigDecimal.TEN,
+                quantityUnit = QuantityUnit.US_GAL, unitPrice = null, paid = null, currency = "USD", fillKind = FillKind.FULL,
+            )
+        ) as DomainResult.Err
+        assertTrue(lower.error.describe(), lower.error.describe().contains("1000 mi"))
+    }
+
+    @Test
+    fun `backup reminder settings survive a reload`() = runBlocking {
+        val prefs = PreferencesRepository(context)
+        prefs.update { it.copy(lastManualBackupAt = "2026-06-01T00:00:00Z", backupReminderSnoozedUntil = "2026-07-01") }
+        val reloaded = PreferencesRepository(context).current()
+        assertEquals("2026-06-01T00:00:00Z", reloaded.lastManualBackupAt)
+        assertEquals("2026-07-01", reloaded.backupReminderSnoozedUntil)
+    }
 }

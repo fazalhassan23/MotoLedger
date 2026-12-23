@@ -12,9 +12,12 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -37,20 +40,6 @@ object PvlBrandColors {
     val HeroPillBg = Color.White.copy(alpha = 0.14f)
     val HeroPillBorder = Color.White.copy(alpha = 0.20f)
 
-    // Tinted squircle badge pairs (light/soft tint vs semantic foreground)
-    val OdoBlueBg = Color(0xFFEDF3FD)
-    val OdoBlueFg = Color(0xFF2B64C0)
-    val EconGreenBg = Color(0xFFE9F6EE)
-    val EconGreenFg = Color(0xFF1E7E4F)
-    val FuelPeachBg = Color(0xFFFEEFE7)
-    val FuelPeachFg = Color(0xFFDF5B26)
-    val ExpenseVioletBg = Color(0xFFF2EEFC)
-    val ExpenseVioletFg = Color(0xFF6B48C2)
-    val ServiceStoneBg = Color(0xFFF0EFEA)
-    val ServiceStoneFg = Color(0xFF3A413E)
-    val DangerRedBg = Color(0xFFFDE8E8)
-    val DangerRedFg = Color(0xFFC53030)
-
     // Blueprint route map surface & accents
     val TelemetrySurface = Color(0xFF152420)
     val TelemetryGrid = Color(0xFF233832)
@@ -60,12 +49,56 @@ object PvlBrandColors {
     val TelemetryEndPin = Color(0xFFFAF9F5)
 }
 
-private val LightColors = lightColorScheme(
+/** A tinted surface and the text/icon colour that stays readable on it. */
+@Immutable
+data class LedgerTone(val container: Color, val content: Color)
+
+/**
+ * Semantic colours that Material's scheme has no slot for. Each theme supplies its own set, so
+ * badges and pills keep a WCAG AA (4.5:1) text contrast in both light and dark mode.
+ */
+@Immutable
+data class LedgerColors(
+    val odometer: LedgerTone,
+    val economy: LedgerTone,
+    val fuel: LedgerTone,
+    val expense: LedgerTone,
+    val neutral: LedgerTone,
+    val danger: LedgerTone,
+)
+
+internal val LightLedgerColors = LedgerColors(
+    odometer = LedgerTone(Color(0xFFEDF3FD), Color(0xFF2B64C0)),
+    economy = LedgerTone(Color(0xFFE9F6EE), Color(0xFF1A7348)),
+    fuel = LedgerTone(Color(0xFFFEEFE7), Color(0xFFBA4414)),
+    expense = LedgerTone(Color(0xFFF2EEFC), Color(0xFF6B48C2)),
+    neutral = LedgerTone(Color(0xFFF0EFEA), Color(0xFF3A413E)),
+    danger = LedgerTone(Color(0xFFFDE8E8), Color(0xFFB42828)),
+)
+
+internal val DarkLedgerColors = LedgerColors(
+    odometer = LedgerTone(Color(0xFF1B2A44), Color(0xFF9DBDF5)),
+    economy = LedgerTone(Color(0xFF14352A), Color(0xFF6FD3A0)),
+    fuel = LedgerTone(Color(0xFF3A2015), Color(0xFFF5936A)),
+    expense = LedgerTone(Color(0xFF2C2444), Color(0xFFBBA5F2)),
+    neutral = LedgerTone(Color(0xFF2A322F), Color(0xFFC3CCC8)),
+    danger = LedgerTone(Color(0xFF43201F), Color(0xFFF6A39B)),
+)
+
+private val LocalLedgerColors = staticCompositionLocalOf { LightLedgerColors }
+
+/** Entry point for app-specific theme values, mirroring how [MaterialTheme] is read. */
+object LedgerTheme {
+    val colors: LedgerColors
+        @Composable @ReadOnlyComposable get() = LocalLedgerColors.current
+}
+
+internal val LightColors = lightColorScheme(
     primary = Color(0xFF1C302B),
     onPrimary = Color(0xFFFAF9F5),
     primaryContainer = Color(0xFFD9E7E2),
     onPrimaryContainer = Color(0xFF0E1D19),
-    secondary = Color(0xFFDF5B26),
+    secondary = Color(0xFFBF4716),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFFDECE4),
     onSecondaryContainer = Color(0xFF561D05),
@@ -84,7 +117,7 @@ private val LightColors = lightColorScheme(
     surfaceContainer = Color(0xFFF2F0EA),
     surfaceContainerHigh = Color(0xFFEBE8E0),
     surfaceContainerHighest = Color(0xFFE3DFD5),
-    outline = Color(0xFFCECBBF),
+    outline = Color(0xFF858276),
     outlineVariant = Color(0xFFE8E5DC),
     error = Color(0xFFC53030),
     onError = Color.White,
@@ -92,7 +125,7 @@ private val LightColors = lightColorScheme(
     onErrorContainer = Color(0xFF5B0D0D),
 )
 
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Color(0xFFD6E6E0),
     onPrimary = Color(0xFF10201C),
     primaryContainer = Color(0xFF223933),
@@ -116,7 +149,7 @@ private val DarkColors = darkColorScheme(
     surfaceContainer = Color(0xFF1A211F),
     surfaceContainerHigh = Color(0xFF212926),
     surfaceContainerHighest = Color(0xFF28322E),
-    outline = Color(0xFF3B4642),
+    outline = Color(0xFF6B7872),
     outlineVariant = Color(0xFF28322F),
     error = Color(0xFFF28B82),
     onError = Color(0xFF540D0D),
@@ -171,10 +204,6 @@ fun VehicleLedgerTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                @Suppress("DEPRECATION")
-                window.statusBarColor = scheme.background.toArgb()
-                @Suppress("DEPRECATION")
-                window.navigationBarColor = scheme.surface.toArgb()
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !dark
                 controller.isAppearanceLightNavigationBars = !dark
@@ -182,10 +211,12 @@ fun VehicleLedgerTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = scheme,
-        typography = VehicleLedgerTypography,
-        shapes = VehicleLedgerShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalLedgerColors provides if (dark) DarkLedgerColors else LightLedgerColors) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = VehicleLedgerTypography,
+            shapes = VehicleLedgerShapes,
+            content = content,
+        )
+    }
 }

@@ -1,5 +1,32 @@
 # Test & Verification Report
 
+## Usability review (2026-12-23)
+
+Ran in the same Linux cloud container (JDK 17, Android SDK 34):
+
+- `:core:domain:test`: `62` tests, `0` failures.
+- `:app:testDebugUnitTest`: `112` tests, `0` failures.
+- New tests: `RegionDefaultsTest`, `BackupReminderTest`, `VehicleFormInputTest`, `EntryFormInputTest`, and two cases in `DatabaseAndLedgerTest`.
+- `:app:lintDebug`: `0` errors, `24` warnings. `:app:assembleDebug`: PASS. `:app:compileDebugAndroidTestKotlin`: PASS.
+- `EndToEndInstrumentationTest` was updated for the new forms and labels but not run on a device or emulator. Its six flows passed in a temporary Robolectric copy adapted for Robolectric's timing. Flow 1 now creates its vehicle through the form there too.
+- Those flows found that a "Saved" message could cover the Save button of the next form. It is now dismissed when a form opens and drawn above the button.
+- Screens were compared as Robolectric renders in light, dark and 1.5x text. Not checked on a phone: how the keyboard and system bars push the edge-to-edge layout, the camera, and TalkBack.
+
+## Design review (2026-12-22)
+
+Ran in a Linux cloud container (JDK 17, Android SDK 34):
+
+```sh
+./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --continue
+```
+
+- Domain tests: `62` tests, `0` failures.
+- App tests: `87` tests. The first run had `3` failures in `LiveTripNotificationTest`, which expected ungrouped odometer text (`5235 km`; the app now shows `5,235 km`). After updating those expectations, that class was re-run alone and passed. No application code changed in between.
+- New tests: `FormattingTest`, `ChartAxisTest`, `HomeListsTest`, `ThemeContrastTest` (WCAG AA ratios for both themes).
+- Lint: `0` errors, `23` warnings, `1` informational finding. Debug assembly: PASS.
+- `EndToEndInstrumentationTest` was not run on a device or emulator. Its six flows passed in a temporary Robolectric copy, adapted for Robolectric's timing; flow 1 created its vehicle through the repository because Robolectric never goes idle while the vehicle dialog is open (it does the same on `staging` before this change).
+- Screens were compared before and after as Robolectric renders in light, dark and 1.5x text. No physical-device check was made.
+
 ## Free OpenStreetMap background map (2026-12-11)
 
 The live-trip and trip-detail trail views now render an OpenStreetMap background through the open-source `osmdroid` viewer (`6.1.20`). The existing Canvas trail, pins, stops, scrubber and controls remain in place above the map. Tiles use HTTPS, carry the app package as the user agent, show OSM attribution, and are cached locally by osmdroid. No Google Maps SDK, API key, billing account or paid provider was added.
