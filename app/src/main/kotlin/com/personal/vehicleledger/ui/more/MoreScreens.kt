@@ -41,6 +41,7 @@ import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.importexport.PdfReportRenderer
 import com.personal.vehicleledger.importexport.SelectiveExporter
+import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.LedgerTabRow
 import com.personal.vehicleledger.ui.components.LedgerTopBar
 import com.personal.vehicleledger.ui.components.OverflowAction
@@ -264,25 +265,22 @@ fun GarageScreen(
         var tName by remember { mutableStateOf("Secondary Tank") }
         var ff by remember { mutableStateOf(FuelFamily.CNG) }
         var cap by remember { mutableStateOf("") }
-        AlertDialog(
+        InputDialog(
+            title = "Add Tank to ${v.name}",
             onDismissRequest = { addTankForVehicle = null },
-            title = { Text("Add Tank to ${v.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = tName, onValueChange = { tName = it }, label = { Text("Tank Name") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(FuelFamily.CNG, FuelFamily.PETROL, FuelFamily.LPG, FuelFamily.ELECTRIC).forEach { f ->
-                            FilterChip(selected = ff == f, onClick = { ff = f }, label = { Text(f.label) })
-                        }
-                    }
-                    OutlinedTextField(value = cap, onValueChange = { cap = it }, label = { Text("Capacity (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                }
-            },
             confirmButton = {
                 PrimaryButton(onClick = { vm.addSecondTank(v.id, tName, ff, cap.toDecimalOrNull(), null); addTankForVehicle = null }) { Text("Add Tank") }
             },
             dismissButton = { TextButton(onClick = { addTankForVehicle = null }) { Text("Cancel") } },
-        )
+        ) {
+            OutlinedTextField(value = tName, onValueChange = { tName = it }, label = { Text("Tank Name") }, modifier = Modifier.fillMaxWidth())
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(FuelFamily.CNG, FuelFamily.PETROL, FuelFamily.LPG, FuelFamily.ELECTRIC).forEach { f ->
+                    FilterChip(selected = ff == f, onClick = { ff = f }, label = { Text(f.label) })
+                }
+            }
+            OutlinedTextField(value = cap, onValueChange = { cap = it }, label = { Text("Capacity (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        }
     }
 
     editTank?.let { t ->
@@ -294,30 +292,9 @@ fun GarageScreen(
         var econUnit by remember(t) { mutableStateOf(runCatching { EconomyUnit.valueOf(t.economyUnit) }.getOrDefault(EconomyUnit.defaultFor(dim))) }
         var cap by remember(t) { mutableStateOf(t.capacityDecimal ?: "") }
         var res by remember(t) { mutableStateOf(t.reserveDecimal ?: "") }
-        AlertDialog(
+        InputDialog(
+            title = "Edit tank (${humanizeFuel(t.fuelFamily)})",
             onDismissRequest = { editTank = null },
-            title = { Text("Edit tank (${humanizeFuel(t.fuelFamily)})") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = tName, onValueChange = { tName = it }, label = { Text("Tank Name") })
-                    Text("Fuel is measured in", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        allowedQty.forEach { u ->
-                            FilterChip(selected = dispUnit == u, onClick = { dispUnit = u }, label = { Text(u.label) })
-                        }
-                    }
-                    Text("Show fuel economy as", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        allowedEcon.forEach { eu ->
-                            FilterChip(selected = econUnit == eu, onClick = { econUnit = eu }, label = { Text(eu.label) })
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = cap, onValueChange = { cap = it }, label = { Text("Capacity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = res, onValueChange = { res = it }, label = { Text("Reserve") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-                    }
-                }
-            },
             confirmButton = {
                 PrimaryButton(onClick = {
                     vm.updateTank(t, tName, dispUnit, econUnit, cap.toDecimalOrNull(), res.toDecimalOrNull())
@@ -325,7 +302,25 @@ fun GarageScreen(
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editTank = null }) { Text("Cancel") } },
-        )
+        ) {
+            OutlinedTextField(value = tName, onValueChange = { tName = it }, label = { Text("Tank Name") }, modifier = Modifier.fillMaxWidth())
+            Text("Fuel is measured in", style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                allowedQty.forEach { u ->
+                    FilterChip(selected = dispUnit == u, onClick = { dispUnit = u }, label = { Text(u.label) })
+                }
+            }
+            Text("Show fuel economy as", style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                allowedEcon.forEach { eu ->
+                    FilterChip(selected = econUnit == eu, onClick = { econUnit = eu }, label = { Text(eu.label) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = cap, onValueChange = { cap = it }, label = { Text("Capacity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                OutlinedTextField(value = res, onValueChange = { res = it }, label = { Text("Reserve") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+            }
+        }
     }
 
     deleteCandidate?.let { (v, prev) ->
@@ -385,96 +380,94 @@ private fun VehicleGloveboxDialog(
         if (uri != null) stagedUri = uri
     }
 
-    AlertDialog(
+    InputDialog(
+        title = "${vehicle.name} documents",
         onDismissRequest = onDismiss,
-        title = { Text("${vehicle.name} documents") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("Keep pictures of your registration, tax, fitness and insurance papers here, and get a reminder before they expire.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    roles.forEach { role ->
-                        FilterChip(
-                            selected = selectedRole == role,
-                            onClick = { selectedRole = role },
-                            label = { Text(role.replace('_', ' '), style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = caption,
-                    onValueChange = { caption = it },
-                    label = { Text("Document number or note (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+        spacing = 10.dp,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    ) {
+        Text("Keep pictures of your registration, tax, fitness and insurance papers here, and get a reminder before they expire.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            roles.forEach { role ->
+                FilterChip(
+                    selected = selectedRole == role,
+                    onClick = { selectedRole = role },
+                    label = { Text(role.replace('_', ' '), style = MaterialTheme.typography.labelSmall) },
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = trackExpiry, onCheckedChange = { trackExpiry = it })
-                    Spacer(Modifier.width(8.dp))
-                    Text("Set expiry reminder", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    if (trackExpiry) {
-                        TextButton(onClick = { showExpiryPicker = true }) {
-                            Text(expiryDate.toString())
-                        }
-                    }
+            }
+        }
+        OutlinedTextField(
+            value = caption,
+            onValueChange = { caption = it },
+            label = { Text("Document number or note (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = trackExpiry, onCheckedChange = { trackExpiry = it })
+            Spacer(Modifier.width(8.dp))
+            Text("Set expiry reminder", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            if (trackExpiry) {
+                TextButton(onClick = { showExpiryPicker = true }) {
+                    Text(expiryDate.toString())
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(onClick = { showScanner = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Camera")
-                    }
-                    SecondaryButton(onClick = { galleryPicker.launch("image/*") }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Gallery")
-                    }
-                }
-                if (stagedUri != null) {
-                    PrimaryButton(
-                        onClick = {
-                            val uri = stagedUri ?: return@PrimaryButton
-                            vm.addVehicleDocument(vehicle.id, uri, selectedRole, caption, if (trackExpiry) expiryDate else null)
-                            stagedUri = null
-                            caption = ""
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Save document") }
-                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton(onClick = { showScanner = true }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Camera")
+            }
+            SecondaryButton(onClick = { galleryPicker.launch("image/*") }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Gallery")
+            }
+        }
+        if (stagedUri != null) {
+            PrimaryButton(
+                onClick = {
+                    val uri = stagedUri ?: return@PrimaryButton
+                    vm.addVehicleDocument(vehicle.id, uri, selectedRole, caption, if (trackExpiry) expiryDate else null)
+                    stagedUri = null
+                    caption = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save document") }
+        }
 
-                if (loadedDocs.isEmpty()) {
-                    Text("No documents saved yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    HorizontalDivider()
-                    Text("Saved Papers (${loadedDocs.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    loadedDocs.forEach { (att, media, bmp) ->
-                        OutlinedCard(
-                            onClick = { activeLightbox = att to media },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = att.caption ?: att.role,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
-                                    )
-                                } else {
-                                    IconSquircle(Icons.Default.Description, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content)
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(att.caption ?: att.role.replace('_', ' '), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text("${att.role.replace('_', ' ')} • ${(media.byteLength / 1024).coerceAtLeast(1)} KB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Icon(Icons.Default.ZoomIn, contentDescription = "Open document")
-                            }
+        if (loadedDocs.isEmpty()) {
+            Text("No documents saved yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            HorizontalDivider()
+            Text("Saved Papers (${loadedDocs.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            loadedDocs.forEach { (att, media, bmp) ->
+                OutlinedCard(
+                    onClick = { activeLightbox = att to media },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = att.caption ?: att.role,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                            )
+                        } else {
+                            IconSquircle(Icons.Default.Description, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content)
                         }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(att.caption ?: att.role.replace('_', ' '), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("${att.role.replace('_', ' ')} • ${(media.byteLength / 1024).coerceAtLeast(1)} KB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Default.ZoomIn, contentDescription = "Open document")
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+        }
+    }
 
     if (showScanner) {
         CameraScannerDialog(
@@ -811,29 +804,9 @@ fun RemindersScreen(
         var odoText by remember(rem) { mutableStateOf(initOdo) }
         var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
 
-        AlertDialog(
+        InputDialog(
+            title = "Complete: ${rem.title}",
             onDismissRequest = { completeOnlyReminder = null },
-            title = { Text("Complete: ${rem.title}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    com.personal.vehicleledger.ui.components.DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
-                    OutlinedTextField(
-                        value = odoText,
-                        onValueChange = { odoText = it; dialogErr = null },
-                        label = { Text("Odometer (${du.label}, optional)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                    )
-                    if (rem.repeatDistanceM != null && odoText.isBlank()) {
-                        Text(
-                            "Without an odometer reading, this repeating reminder will stay active until a reading is entered.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
             confirmButton = {
                 PrimaryButton(onClick = {
                     val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
@@ -851,7 +824,25 @@ fun RemindersScreen(
                 }) { Text("Complete") }
             },
             dismissButton = { TextButton(onClick = { completeOnlyReminder = null }) { Text("Cancel") } },
-        )
+        ) {
+            dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            com.personal.vehicleledger.ui.components.DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
+            OutlinedTextField(
+                value = odoText,
+                onValueChange = { odoText = it; dialogErr = null },
+                label = { Text("Odometer (${du.label}, optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (rem.repeatDistanceM != null && odoText.isBlank()) {
+                Text(
+                    "Without an odometer reading, this repeating reminder will stay active until a reading is entered.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 
     undoLinkedCostReminder?.let { rem ->

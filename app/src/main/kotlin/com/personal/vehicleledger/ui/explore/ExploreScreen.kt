@@ -23,6 +23,7 @@ import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
+import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.LedgerTabRow
 import com.personal.vehicleledger.ui.components.OverflowAction
 import com.personal.vehicleledger.ui.components.OverflowMenu
@@ -265,27 +266,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
         var fuelFamily by remember { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
         var priceText by remember { mutableStateOf("") }
         val defaultUnit = QuantityUnit.forDimension(fuelFamily.dimension).first()
-        AlertDialog(
+        InputDialog(
+            title = "Add Local Station",
             onDismissRequest = { showAddDialog = false },
-            title = { Text("Add Local Station") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Station name") })
-                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Brand (optional)") })
-                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / City") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
-                    }
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FuelFamily.entries.forEach { ff ->
-                            FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
-                        }
-                    }
-                    val fuelLabel = fuelFamily.name.lowercase().replaceFirstChar { it.uppercase() }
-                    OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("$fuelLabel price ($currency/${defaultUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                }
-            },
             confirmButton = {
                 PrimaryButton(onClick = {
                     vm.addLocalStation(name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull(), fuelFamily, priceText.toDecimalOrNull(), currency)
@@ -293,7 +276,22 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } },
-        )
+        ) {
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Station name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Brand (optional)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / City") }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FuelFamily.entries.forEach { ff ->
+                    FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
+                }
+            }
+            val fuelLabel = fuelFamily.name.lowercase().replaceFirstChar { it.uppercase() }
+            OutlinedTextField(value = priceText, onValueChange = { priceText = it }, label = { Text("$fuelLabel price ($currency/${defaultUnit.label})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        }
     }
 
     editStation?.let { st ->
@@ -302,20 +300,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
         var address by remember(st) { mutableStateOf(st.address ?: "") }
         var latText by remember(st) { mutableStateOf(st.latitude?.toString() ?: "") }
         var lonText by remember(st) { mutableStateOf(st.longitude?.toString() ?: "") }
-        AlertDialog(
+        InputDialog(
+            title = "Edit Station",
             onDismissRequest = { editStation = null },
-            title = { Text("Edit Station") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Station name") })
-                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Brand (optional)") })
-                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / City") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
-                    }
-                }
-            },
             confirmButton = {
                 PrimaryButton(onClick = {
                     vm.updateLocalStation(st, name, brand, address, latText.toDoubleOrNull(), lonText.toDoubleOrNull())
@@ -323,7 +310,15 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editStation = null }) { Text("Cancel") } },
-        )
+        ) {
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Station name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text("Brand (optional)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address / City") }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = latText, onValueChange = { latText = it }, label = { Text("Lat (opt)") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = lonText, onValueChange = { lonText = it }, label = { Text("Lon (opt)") }, modifier = Modifier.weight(1f))
+            }
+        }
     }
 
     priceStation?.let { st ->
@@ -332,32 +327,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
         var unit by remember(fuelFamily) { mutableStateOf(units.first()) }
         var priceText by remember(st, fuelFamily) { mutableStateOf("") }
         var dialogErr by remember(st) { mutableStateOf<String?>(null) }
-        AlertDialog(
+        InputDialog(
+            title = "Update Price: ${st.name}",
             onDismissRequest = { priceStation = null },
-            title = { Text("Update Price: ${st.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FuelFamily.entries.forEach { ff ->
-                            FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
-                        }
-                    }
-                    if (units.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            units.forEach { u ->
-                                FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u.label) })
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = priceText,
-                        onValueChange = { priceText = it; dialogErr = null },
-                        label = { Text("Price ($currency/${unit.label})") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
-                }
-            },
             confirmButton = {
                 PrimaryButton(onClick = {
                     val p = priceText.toDecimalOrNull()
@@ -370,7 +342,28 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
                 }) { Text("Update") }
             },
             dismissButton = { TextButton(onClick = { priceStation = null }) { Text("Cancel") } },
-        )
+        ) {
+            dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FuelFamily.entries.forEach { ff ->
+                    FilterChip(selected = fuelFamily == ff, onClick = { fuelFamily = ff }, label = { Text(ff.name) })
+                }
+            }
+            if (units.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    units.forEach { u ->
+                        FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u.label) })
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = priceText,
+                onValueChange = { priceText = it; dialogErr = null },
+                label = { Text("Price ($currency/${unit.label})") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     deleteStation?.let { st ->
