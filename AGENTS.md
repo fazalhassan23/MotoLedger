@@ -1,6 +1,6 @@
 # AGENTS.md — Repository Engineering Rules
 
-1. **Scope and Integrity**: Original, offline-first MotoLedger Android app (`com.personal.vehicleledger`). Do not copy Fuelio code, branding, assets, or proprietary endpoints. Do not commit secrets, keystores, signing passwords, or personal user backups.
+1. **Scope and Integrity**: Original, offline-first MotoLedger Android app (`applicationId` `io.github.fazalhassan23.motoledger`, code namespace `com.personal.vehicleledger`). Do not copy Fuelio code, branding, assets, or proprietary endpoints. Do not commit secrets, keystores, signing passwords, or personal user backups.
 2. **Domain & Math Invariants**:
    - All financial and fuel quantity arithmetic uses `BigDecimal` (`MathContext.DECIMAL128`), never `Double`.
    - Distance is stored in canonical integer metres (`HALF_EVEN` rounded once on conversion).

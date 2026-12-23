@@ -1,6 +1,6 @@
-# MotoLedger (`com.personal.vehicleledger`)
+# MotoLedger (`io.github.fazalhassan23.motoledger`)
 
-> User-facing app branding is **MotoLedger** (`applicationId` remains `com.personal.vehicleledger` for seamless in-place upgrades).
+> User-facing app branding is **MotoLedger** (from 2.0 the `applicationId` is `io.github.fazalhassan23.motoledger`; the code namespace is still `com.personal.vehicleledger`. 2.0 installs beside 1.x, see [moving from 1.x](docs/RELEASING.md#moving-records-from-1x)).
 
 An original, offline-first Android vehicle bookkeeping, fuel economy, maintenance, trip logging, migration, and backup application built with Kotlin, Jetpack Compose Material 3, Room SQLite, Glance Widgets, and Android for Cars App Library.
 
@@ -39,7 +39,7 @@ An original, offline-first Android vehicle bookkeeping, fuel economy, maintenanc
   2. **Vehicle Capital & Depreciation UI**: Expose Purchase Price, Purchase Date, and Current Resale Value fields in the Vehicle editor to feed `TcoCapitalProfile`.
   3. **Phase C Executive PDF Export**: Render `TcoDonutChart` and `TcoStackedMonthlyBarChart` vector graphics directly inside `PdfReportRenderer`.
   4. **Tier 2 Serverless Feedback**: Optional Cloudflare Worker endpoint + Play In-App Review for mass distribution.
-For local release signing, copy `keystore.properties.example` to `keystore.properties` (gitignored), point to your private JKS keystore, and run:
+For local release signing, copy `keystore.properties.example` to `keystore.properties` (gitignored), point to your private key file (see [docs/RELEASING.md](docs/RELEASING.md)), and run:
 ```sh
 ./gradlew :app:assembleRelease
 apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
@@ -50,5 +50,7 @@ apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-relea
 - [docs/RTM.md](docs/RTM.md) — requirements traceability matrix (B01–B09, BR01–BR15, FR-01–FR-25, NFR-01–NFR-14)
 - [docs/TEST_REPORT.md](docs/TEST_REPORT.md) — executed commands, test results, JaCoCo coverage, lint, and APK checksums
 - [docs/adr/](docs/adr/) — architecture, cryptography, and provider ADRs
+- [docs/RELEASING.md](docs/RELEASING.md) — signing key, release steps, moving from 1.x, Google Play answers
+- [PRIVACY.md](PRIVACY.md) — privacy policy
 - [SECURITY.md](SECURITY.md) — security controls and threat model
 - [PROJECT_STATUS.md](PROJECT_STATUS.md), [FEATURE_LOG.md](FEATURE_LOG.md), [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md)
