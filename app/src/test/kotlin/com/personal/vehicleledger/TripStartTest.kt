@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -123,6 +124,12 @@ class TripStartTest {
         }
         assertEquals(app.getString(R.string.trip_start_failed), ShadowToast.getTextOfLatestToast())
         assertEquals("pvl://trips", shadowOf(activity).nextStartedActivity.dataString)
+    }
+
+    @Test
+    fun `the start screen has its own task, so a later tap opens it again`() {
+        val info = app.packageManager.getActivityInfo(ComponentName(app, StartTripActivity::class.java), 0)
+        assertNull(info.taskAffinity)
     }
 
     @Test

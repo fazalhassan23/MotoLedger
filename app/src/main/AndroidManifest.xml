@@ -60,11 +60,14 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Its own task (no affinity). In the app's task, Android would bring the app forward on
+             a later tap without opening this screen, so no trip would start. -->
         <activity
             android:name=".tracking.StartTripActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:noHistory="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
