@@ -80,4 +80,13 @@
         <item quantity="one">%1$dটি ট্রিপ • মোট %2$s</item>
         <item quantity="other">%1$dটি ট্রিপ • মোট %2$s</item>
     </plurals>
+    <string name="trip_start_needs_permission">ট্রিপ রেকর্ড করতে MotoLedger-কে সুনির্দিষ্ট লোকেশনের অনুমতি দিন।</string>
+    <string name="trip_start_needs_location_on">ট্রিপ রেকর্ড করতে ফোনের লোকেশন চালু করুন।</string>
+    <string name="trip_start_needs_vehicle">আগে একটি গাড়ি যোগ করুন, তারপর ট্রিপ শুরু করুন।</string>
+    <string name="trip_start_failed">ট্রিপ শুরু করা যায়নি। ট্রিপ পাতায় আবার চেষ্টা করুন।</string>
+    <string name="trip_not_recording_title">ট্রিপ রেকর্ড হচ্ছে না</string>
+    <string name="trip_not_recording_text">আবার চেষ্টা করতে ট্যাপ করুন</string>
+    <string name="trip_prompt_start">ট্রিপ রেকর্ড শুরু করতে ট্যাপ করুন</string>
+    <string name="trip_prompt_resume">ট্রিপ আবার চালু করতে ট্যাপ করুন</string>
+    <string name="trip_prompt_connected">%s সংযুক্ত হয়েছে</string>
 </resources>
