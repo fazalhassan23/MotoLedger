@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Added (F-Droid)**: A version without Google's libraries, for F-Droid. It records trips with Android's own GPS and reads receipts with Tesseract. The GitHub and Google Play version works as before.
+- **Added (license)**: MotoLedger is now under the GNU General Public License, version 3.
 - **Fixed (trip map)**: The ride line now sits on the roads it followed. It was drawn separately from the map before, with its own centre and zoom. Dragging and zooming move both together, on saved trips and in the live tracker.
 - **Changed (trip map)**: Streets come from OpenFreeMap, drawn by MapLibre, with a light and a dark map and place names in Latin letters. This replaces OpenStreetMap's own tile servers and osmdroid. The map stays off until you agree, and an earlier yes to the old provider does not count.
 - **Fixed (live tracker held sideways)**: Stop & Save, Pause and Discard stay in view beside the map. Before, they were below a map that filled the screen, and dragging on it moved the map instead of the page. The map of a saved trip is lower on a phone held sideways, for the same reason.
