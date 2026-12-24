@@ -1,5 +1,17 @@
 # Test & Verification Report
 
+## Version for F-Droid (2026-12-24)
+
+The app is now built as `standard` (GitHub, Google Play) and `fdroid` (Android's own GPS and Tesseract, no Google libraries). In a Linux cloud container (JDK 17, SDK 36):
+
+- `:app:testFdroidDebugUnitTest :app:testStandardDebugUnitTest`: `BUILD SUCCESSFUL in 8m 45s`. `187` and `184` tests, `0` failures. The six flows of `EndToEndInstrumentationTest` passed for both in a temporary Robolectric copy. `:core:domain:test` passed, and lint found `0` errors and `47` warnings in each version.
+- `FreeSoftwareOnlyTest` checks that no Google location or ML Kit class is in the `fdroid` version. CI also checks its list of libraries.
+- On an Android 10 emulator, the shrunk `fdroid` release build (built with x86 code for this) read the station, amount, price and total from a computer-made receipt picture correctly. It also recorded a GPS trip of 0.4 km from simulated positions and saved it, with no crash.
+- F-Droid's own tools (`fdroidserver` 2.4.6) found no problems in the APK. In the source they object to two zip files with test data, which the recipe removes.
+- `:app:assembleFdroidRelease` in two clones in different folders, without the build cache, gave the same file byte for byte (45 MB, ARM only). All 64-bit libraries fit 16 KB pages.
+- `:app:assembleStandardRelease`: `BUILD SUCCESSFUL in 4m 52s`, 50 MB, ARM only.
+- Not checked: a physical phone, real photographed receipts with Tesseract, the odometer reader on a device, a first GPS fix indoors, and a build on F-Droid's own server.
+
 ## Trip map from OpenFreeMap (2026-12-23)
 
 The ride line is now part of the map instead of a drawing on top of it. MapLibre `13.0.2` (OpenGL) replaces osmdroid. In a Linux cloud container (JDK 17, SDK 36):

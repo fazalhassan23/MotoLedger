@@ -13,4 +13,4 @@
 4. **Privacy & Exclusions**:
    - Never commit personal Fuelio `.fuelio.zip` archives, GPS tracks, receipt photos, keystores (`.jks`), `keystore.properties`, or OAuth client secrets/tokens.
 5. **Verification**:
-   - Run `:core:domain:test :core:domain:jacocoTestReport`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:assembleDebug` (plus `:app:assembleRelease` and `apksigner verify` when signing config is present) and record exact observed outputs in [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+   - Run `:core:domain:test :core:domain:jacocoTestReport`, `:app:testStandardDebugUnitTest`, `:app:testFdroidDebugUnitTest`, `:app:lintStandardDebug`, `:app:lintFdroidDebug`, and `:app:assembleDebug` (plus `:app:assembleRelease` and `apksigner verify` when signing config is present) and record exact observed outputs in [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
