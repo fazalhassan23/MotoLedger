@@ -1,5 +1,16 @@
 # Test & Verification Report
 
+## Suggested prices, trip widget and a smaller APK (2026-12-30)
+
+In a Linux cloud container (JDK 17, SDK 36), and on an Android 10 emulator with the shrunk `standard` release build (built with x86 code for this):
+
+- `:app:testFdroidDebugUnitTest :app:testStandardDebugUnitTest`: `BUILD SUCCESSFUL in 3m 14s`. `191` and `188` tests, `0` failures. Lint: `0` errors and `47` warnings in each version.
+- **Prices**: with a last price of 3, tapping the price field of a new fill selected the 3, and typing 3.2 gave 3.2. `NumberFieldTest` also checks that a number the person typed is not selected.
+- **Quick Trip widget**: on the home screen it showed the recording after a start from the Quick Settings tile and after a start in the app, and also the stop and a pause. `QuickTripWidgetTest` checks that a widget that is already running follows the trip.
+- **APK size**, unsigned, both ARM types in one file: `standard` 25.4 MB (50 MB before), `fdroid` 23.4 MB (45 MB before). The compressed release installed and started, and ML Kit read a receipt picture correctly.
+- Two `fdroid` builds from separate clones are still the same byte for byte, F-Droid's APK scan finds no problems, and all 64-bit libraries fit 16 KB pages.
+- Not checked: a physical phone, and the street map in a compressed build. This emulator has no Google location, so there was no trip with points to show on it.
+
 ## Version for F-Droid (2026-12-24)
 
 The app is now built as `standard` (GitHub, Google Play) and `fdroid` (Android's own GPS and Tesseract, no Google libraries). In a Linux cloud container (JDK 17, SDK 36):
