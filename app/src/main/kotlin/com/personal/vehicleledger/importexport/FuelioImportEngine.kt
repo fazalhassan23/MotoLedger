@@ -7,10 +7,13 @@ import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.MediaStoreManager
 import com.personal.vehicleledger.data.db.*
 import com.pvl.domain.*
-import com.pvl.domain.archive.FuelioArchiveScanner
 import com.pvl.domain.archive.SafeZip
 import com.pvl.domain.archive.ScannedFuelioArchive
 import com.pvl.domain.fuelio.*
+import com.pvl.domain.importer.ImportQuestion
+import com.pvl.domain.importer.ImportScanner
+import com.pvl.domain.importer.ImportSource
+import com.pvl.domain.importer.VehicleStaging
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -53,6 +56,7 @@ data class ReconciliationReport(
     val passed: Boolean,
     val tripLogCount: Int = 0,
     val linkedRouteCount: Int = 0,
+    val sourceApp: String = ImportSource.FUELIO.displayName,
 )
 
 data class ClassifiedOutcome(
@@ -66,6 +70,8 @@ data class VehicleBindingChoice(
     val fileMember: String,
     val stagedVehicle: StagedVehicle?,
     val matchedVehicleId: String?, // null = create new vehicle
+    /** The file names no vehicle and there are some to choose from, so guessing could mix up two vehicles. */
+    val needsChoice: Boolean = false,
 )
 
 data class ImportPreview(
@@ -78,7 +84,18 @@ data class ImportPreview(
     val vehicleChoices: List<VehicleBindingChoice>,
     val classifiedOutcomes: List<ClassifiedOutcome>,
     val unresolvedMessages: List<String>,
-)
+) {
+    /** Questions the file raises that [options] does not answer yet. Committing is refused until this is empty. */
+    val openQuestions: Set<ImportQuestion>
+        get() = scanned.questions.filterTo(linkedSetOf()) {
+            when (it) {
+                ImportQuestion.DISTANCE_UNIT -> options.distanceUnitOverride == null
+                ImportQuestion.VOLUME_UNIT -> options.quantityUnitOverride == null
+                ImportQuestion.DATE_ORDER -> options.dateOrder == null
+                ImportQuestion.PRICE_MEANING -> options.priceMeaning == null
+            }
+        }
+}
 
 data class ApprovedImportPlan(
     val preview: ImportPreview,
@@ -86,11 +103,13 @@ data class ApprovedImportPlan(
     val vehicleOverrides: Map<String, String?> = emptyMap(), // fileMember -> targetVehicleId (null = create new)
     val conflictResolutions: Map<String, ConflictChoice> = emptyMap(), // sourceKey -> choice
     val allowUnresolved: Boolean = false,
+    val newVehicleNames: Map<String, String> = emptyMap(), // fileMember -> name for a vehicle created by this import
 )
 
 /**
- * FR-22 Fuelio migration engine: SAF staging -> security scan -> preview/mapping ->
- * transactional commit with recovery journal, provenance tombstones, and reconciliation report.
+ * FR-22 migration engine for Fuelio backups and the exports listed in [ImportSource]: SAF staging ->
+ * security scan -> preview/mapping -> transactional commit with recovery journal, provenance
+ * tombstones, and reconciliation report.
  */
 class FuelioImportEngine(
     private val context: Context,
@@ -105,21 +124,30 @@ class FuelioImportEngine(
         sourceName: String,
         bytes: ByteArray,
         sourceNamespace: String = "fuelio-default",
-        options: MappingOptions = MappingOptions(),
+        requestedOptions: MappingOptions = MappingOptions(),
+        vehicleTargets: Map<String, String?> = emptyMap(), // fileMember -> vehicle the owner picked (null = create new)
     ): DomainResult<ImportPreview> {
         val stat = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
         val avail = if (stat != null && stat.blockCountLong > 0L) stat.availableBytes else Long.MAX_VALUE
         val needed = bytes.size.toLong() * 3L + 5_000_000L
         if (avail < needed) return DomainResult.Err(DomainError.InsufficientSpace)
 
-        val scanRes = FuelioArchiveScanner.scanBytes(sourceName, bytes, options)
+        val scanRes = ImportScanner.scanBytes(sourceName, bytes, requestedOptions)
         if (scanRes is DomainResult.Err) return scanRes
         val scanned = (scanRes as DomainResult.Ok).value
+        val options = scanned.currency?.let { requestedOptions.copy(currency = it) } ?: requestedOptions
+        val system = scanned.source.systemName
+        // Vehicles with the same name in two apps must not be taken for one another.
+        val namespace = if (scanned.source == ImportSource.FUELIO) sourceNamespace else "$system:$sourceNamespace"
+        val garageHasVehicles = db.vehicleDao().getAll().isNotEmpty()
 
         val vehicleChoices = scanned.csvFiles.map { file ->
             val vKey = file.vehicle?.sourceKey ?: "file:${file.member}"
-            val binding = db.importBackupDao().findVehicleBinding(sourceNamespace, vKey)
-            VehicleBindingChoice(file.member, file.vehicle, binding?.vehicleId)
+            val named = file.vehicle?.named != false
+            val target = if (file.member in vehicleTargets) vehicleTargets[file.member]
+            else if (named) db.importBackupDao().findVehicleBinding(namespace, vKey)?.vehicleId
+            else null
+            VehicleBindingChoice(file.member, file.vehicle, target, needsChoice = !named && garageHasVehicles && file.member !in vehicleTargets)
         }
 
         val contentHashByKey = HashMap<String, String>()
@@ -132,11 +160,17 @@ class FuelioImportEngine(
         val classified = mutableListOf<ClassifiedOutcome>()
         val unresolved = mutableListOf<String>()
         for (file in scanned.csvFiles) {
+            val target = vehicleChoices.first { it.fileMember == file.member }.matchedVehicleId
+            // Without a vehicle there is nothing to duplicate: earlier records went when it was deleted.
+            val identityNamespace = target?.let { identityNamespace(namespace, file, it) }
+            val alreadyRecorded = if (target != null && (scanned.source != ImportSource.FUELIO || file.member in vehicleTargets)) {
+                findRecorded(file, target, options)
+            } else emptyMap()
             for (o in file.outcomes) {
                 val key = o.sourceKey
                 val kind = o.targetKind
                 if (o.status == RowStatus.READY && key != null && kind != null) {
-                    val existing = db.importBackupDao().findIdentity("Fuelio", sourceNamespace, kind, key)
+                    val existing = identityNamespace?.let { db.importBackupDao().findIdentity(system, it, kind, key) }
                     if (existing != null) {
                         val newHash = contentHashByKey[key] ?: SafeZip.sha256(o.raw.toString().toByteArray())
                         when {
@@ -144,6 +178,11 @@ class FuelioImportEngine(
                             existing.sourceHash == newHash -> classified += ClassifiedOutcome(o, RowStatus.DUPLICATE, existing.targetId, null)
                             else -> classified += ClassifiedOutcome(o, RowStatus.CONFLICT, existing.targetId, "SOURCE_ROW_MODIFIED")
                         }
+                        continue
+                    }
+                    val recordedId = alreadyRecorded[key]
+                    if (recordedId != null) {
+                        classified += ClassifiedOutcome(o, RowStatus.DUPLICATE, recordedId, "ALREADY_RECORDED")
                         continue
                     }
                 }
@@ -161,7 +200,7 @@ class FuelioImportEngine(
             ImportPreview(
                 sessionId = UUID.randomUUID().toString(),
                 sourceName = sourceName,
-                sourceNamespace = sourceNamespace,
+                sourceNamespace = namespace,
                 sourceBytes = bytes,
                 options = options,
                 scanned = scanned,
@@ -172,8 +211,46 @@ class FuelioImportEngine(
         )
     }
 
+    /** Files without a vehicle name are told apart by the vehicle they go to. */
+    private fun identityNamespace(namespace: String, file: FuelioFile, vehicleId: String): String =
+        if (file.vehicle?.named != false) namespace else "$namespace:$vehicleId"
+
+    /**
+     * Source rows the vehicle already has, whether typed by hand or imported from another app. Each stored
+     * record can stand for one row only, so two equal costs in a file need two equal costs in the ledger.
+     */
+    private suspend fun findRecorded(file: FuelioFile, vehicleId: String, options: MappingOptions): Map<String, String> {
+        val vehicleUnit = db.vehicleDao().getById(vehicleId)?.let { runCatching { DistanceUnit.valueOf(it.distanceUnit) }.getOrNull() } ?: DistanceUnit.KM
+        val odometers = db.odometerDao().getValidObservations(vehicleId).associate { it.id to it.rawM }
+        fun quantityKey(value: BigDecimal) = value.setScale(2, java.math.RoundingMode.HALF_EVEN).plain()
+        fun toWholeUnit(metres: Long?) = metres?.let { Math.round(it / 1000.0) }
+
+        val fuels = db.fuelDao().getByVehicle(vehicleId).mapNotNull { f ->
+            f.quantityDecimal.toBigDecimalOrNull()?.let { Triple(f.localDatetime.take(10), toWholeUnit(odometers[f.odoId]), quantityKey(it)) to f.id }
+        }.groupBy({ it.first }, { it.second }).mapValuesTo(HashMap()) { ArrayDeque(it.value) }
+        val costs = db.costDao().getByVehicle(vehicleId).filter { it.currency == options.currency }.map { c ->
+            listOf(c.localDatetime.take(10), c.title.trim().lowercase(), c.amountDecimal?.toBigDecimalOrNull()?.plain(), c.direction, toWholeUnit(c.odoId?.let(odometers::get))) to c.id
+        }.groupBy({ it.first }, { it.second }).mapValuesTo(HashMap()) { ArrayDeque(it.value) }
+
+        return buildMap {
+            file.fuels.forEach { f ->
+                val key = Triple(f.localDateTime.toLocalDate().toString(), toWholeUnit(f.odoUnit.toMetres(f.odoRaw)), quantityKey(f.quantityUnit.canonical(f.quantity)))
+                fuels[key]?.removeFirstOrNull()?.let { put(f.sourceKey, it) }
+            }
+            file.costs.filter { !it.isTemplate }.forEach { c ->
+                val odometer = c.odoRaw?.takeIf { it.signum() > 0 }?.let { (c.odoUnit ?: vehicleUnit).toMetres(it) }
+                val key = listOf(c.localDateTime.toLocalDate().toString(), c.title.trim().lowercase(), c.amount?.plain(), if (c.isIncome) "INCOME" else "EXPENSE", toWholeUnit(odometer))
+                costs[key]?.removeFirstOrNull()?.let { put(c.sourceKey, it) }
+            }
+        }
+    }
+
     suspend fun commit(plan: ApprovedImportPlan, nativeBackupEngine: NativeBackupEngine? = null): DomainResult<ReconciliationReport> {
         val preview = plan.preview
+        val system = preview.scanned.source.systemName
+        if (preview.openQuestions.isNotEmpty()) {
+            return DomainResult.Err(DomainError.Validation("Import", "QUESTIONS_OPEN", "Answer the questions about this file first."))
+        }
         val now = clockMillis()
         val importDao = db.importBackupDao()
 
@@ -220,9 +297,14 @@ class FuelioImportEngine(
                 )
             )
 
-            val outcomeLookup = preview.classifiedOutcomes.associateBy {
-                Triple(it.outcome.member, it.outcome.section, it.outcome.recordNo)
+            // Replacing empties the garage first, so rows that duplicated or conflicted with it are simply new.
+            val replacing = plan.mode == ImportMode.REPLACE
+            val outcomes = if (!replacing) preview.classifiedOutcomes else preview.classifiedOutcomes.map {
+                if (it.outcome.status == RowStatus.READY) ClassifiedOutcome(it.outcome, RowStatus.READY, null, null) else it
             }
+            // The first outcome with a key is the staged record; later ones are its repeats in the same file.
+            val outcomeLookup = HashMap<Pair<String, String>, ClassifiedOutcome>()
+            outcomes.forEach { o -> o.outcome.sourceKey?.let { outcomeLookup.putIfAbsent(o.outcome.member to it, o) } }
 
             var vehiclesCreated = 0
             var tanksCreated = 0
@@ -263,7 +345,7 @@ class FuelioImportEngine(
                         id = preview.sessionId,
                         sourceName = preview.sourceName,
                         sourceHash = preview.scanned.sourceHash,
-                        adapterVersion = FUELIO_ADAPTER_VERSION,
+                        adapterVersion = preview.scanned.source.adapterVersion,
                         status = "COMMITTING",
                         archiveMediaId = archiveMedia.id,
                         planJson = json.encodeToString(mapOf("mode" to plan.mode.name, "namespace" to preview.sourceNamespace)),
@@ -289,7 +371,7 @@ class FuelioImportEngine(
                         val vid = UUID.randomUUID().toString()
                         val v = VehicleEntity(
                             id = vid,
-                            name = sv?.name ?: file.member.substringBeforeLast('.').ifBlank { "Imported Vehicle" },
+                            name = plan.newVehicleNames[file.member]?.trim()?.ifEmpty { null } ?: sv?.name ?: file.member.substringBeforeLast('.').ifBlank { "Imported Vehicle" },
                             kind = inferVehicleKind(sv),
                             make = sv?.make,
                             model = sv?.model,
@@ -303,6 +385,10 @@ class FuelioImportEngine(
                             timezone = preview.options.zone,
                             archived = if (sv?.active == false) 1 else 0,
                             sortOrder = db.vehicleDao().getAll().size,
+                            acquiredDate = sv?.purchaseDate?.toString(),
+                            purchasePriceDecimal = sv?.purchasePrice?.plain(),
+                            purchaseDate = sv?.purchaseDate?.toString(),
+                            resaleValueDecimal = sv?.salePrice?.plain(),
                             createdMs = now,
                             updatedMs = now,
                         )
@@ -342,13 +428,16 @@ class FuelioImportEngine(
                         )
                         v
                     }
+                    if (sv?.purchasePrice != null && vehicle.purchasePriceDecimal == null) {
+                        db.vehicleDao().upsert(vehicle.copy(purchasePriceDecimal = sv.purchasePrice!!.plain(), purchaseDate = sv.purchaseDate?.toString(), updatedMs = now))
+                    }
                     resolvedVehiclesByMember[file.member] = vehicle
                     touchedVehicles += vehicle.id
 
                     val vKey = sv?.sourceKey ?: "file:${file.member}"
-                    importDao.upsertVehicleBinding(
+                    if (sv?.named != false) importDao.upsertVehicleBinding(
                         ImportVehicleBindingEntity(
-                            id = UUID.randomUUID().toString(),
+                            id = importDao.findVehicleBinding(preview.sourceNamespace, vKey)?.id ?: UUID.randomUUID().toString(),
                             sourceNamespace = preview.sourceNamespace,
                             sourceVehicleKey = vKey,
                             vehicleId = vehicle.id,
@@ -356,7 +445,8 @@ class FuelioImportEngine(
                         )
                     )
 
-                    val tanksBySlot = db.vehicleDao().getTanks(vehicle.id).associateBy { it.slot }
+                    val identityNamespace = identityNamespace(preview.sourceNamespace, file, vehicle.id)
+                    val tanks = db.vehicleDao().getTanks(vehicle.id).toMutableList()
                     val odoSeg = db.odometerDao().getSegments(vehicle.id).first()
 
                     // Categories
@@ -413,7 +503,7 @@ class FuelioImportEngine(
 
                     // Fuel rows
                     for (sf in file.fuels) {
-                        val cls = outcomeLookup[Triple(file.member, "Log", sf.recordNo)]
+                        val cls = outcomeLookup[file.member to sf.sourceKey]
                         val resolution = plan.conflictResolutions[sf.sourceKey]
                         val shouldWrite = when (cls?.effectiveStatus) {
                             RowStatus.READY -> true
@@ -425,7 +515,7 @@ class FuelioImportEngine(
                             cls?.existingTargetId?.let { createdEntityBySourceKey[sf.sourceKey] = it }
                             continue
                         }
-                        val tank = tanksBySlot[sf.tankSlot] ?: tanksBySlot.values.first()
+                        val tank = tankFor(sf, vehicle, tanks, preview.scanned.source)
                         val targetId = if (resolution == ConflictChoice.USE_SOURCE && cls?.existingTargetId != null) {
                             cls.existingTargetId
                         } else UUID.randomUUID().toString()
@@ -445,7 +535,7 @@ class FuelioImportEngine(
                                 localDatetime = localIso,
                                 zone = preview.options.zone,
                                 timePrecision = sf.precision.name,
-                                sourceOrdinal = sf.recordNo,
+                                sourceOrdinal = sf.ordinal,
                                 rawDecimal = sf.odoRaw.plain(),
                                 rawUnit = sf.odoUnit.name,
                                 rawM = rawM,
@@ -471,7 +561,7 @@ class FuelioImportEngine(
                                 localDatetime = localIso,
                                 zone = preview.options.zone,
                                 timePrecision = sf.precision.name,
-                                sourceOrdinal = sf.recordNo,
+                                sourceOrdinal = sf.ordinal,
                                 fuelType = sf.fuelFamily.name,
                                 quantityDecimal = canonicalQ.plain(),
                                 quantityUnit = sf.quantityUnit.canonicalCode,
@@ -485,7 +575,7 @@ class FuelioImportEngine(
                                 missedPrevious = if (sf.missed) 1 else 0,
                                 excludedDistanceM = sf.excludedM,
                                 stationId = sf.stationRef?.let { stationIdBySourceRef[it] },
-                                stationLabel = sf.city,
+                                stationLabel = sf.stationName ?: sf.city,
                                 city = sf.city,
                                 latitude = sf.latitude,
                                 longitude = sf.longitude,
@@ -500,8 +590,8 @@ class FuelioImportEngine(
                         createdEntityBySourceKey[sf.sourceKey] = targetId
                         identitiesToSave += ImportIdentityEntity(
                             id = UUID.randomUUID().toString(),
-                            sourceSystem = "Fuelio",
-                            sourceNamespace = preview.sourceNamespace,
+                            sourceSystem = system,
+                            sourceNamespace = identityNamespace,
                             entityKind = "FUEL",
                             sourceKey = if (resolution == ConflictChoice.CREATE_NEW) "${sf.sourceKey}:dup:$now" else sf.sourceKey,
                             targetId = targetId,
@@ -513,7 +603,7 @@ class FuelioImportEngine(
 
                     // Costs, templates, reminders
                     for (sc in file.costs) {
-                        val cls = outcomeLookup[Triple(file.member, "Costs", sc.recordNo)]
+                        val cls = outcomeLookup[file.member to sc.sourceKey]
                         val resolution = plan.conflictResolutions[sc.sourceKey]
                         val shouldWrite = when (cls?.effectiveStatus) {
                             RowStatus.READY -> true
@@ -556,7 +646,7 @@ class FuelioImportEngine(
                         } else {
                             var odoId: String? = null
                             sc.odoRaw?.takeIf { it.signum() > 0 }?.let { odoRawVal ->
-                                val du = runCatching { DistanceUnit.valueOf(vehicle.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+                                val du = sc.odoUnit ?: runCatching { DistanceUnit.valueOf(vehicle.distanceUnit) }.getOrDefault(DistanceUnit.KM)
                                 val rawM = du.toMetres(odoRawVal)
                                 odoId = UUID.randomUUID().toString()
                                 db.odometerDao().upsertObservation(
@@ -629,8 +719,8 @@ class FuelioImportEngine(
                         createdEntityBySourceKey[sc.sourceKey] = targetId
                         identitiesToSave += ImportIdentityEntity(
                             id = UUID.randomUUID().toString(),
-                            sourceSystem = "Fuelio",
-                            sourceNamespace = preview.sourceNamespace,
+                            sourceSystem = system,
+                            sourceNamespace = identityNamespace,
                             entityKind = if (sc.isTemplate) "COST_TEMPLATE" else "COST",
                             sourceKey = if (resolution == ConflictChoice.CREATE_NEW) "${sc.sourceKey}:dup:$now" else sc.sourceKey,
                             targetId = targetId,
@@ -668,7 +758,7 @@ class FuelioImportEngine(
                     val tripsBatch = mutableListOf<TripEntity>()
                     val tripPointsBatch = mutableListOf<TripPointEntity>()
                     for (st in file.trips) {
-                        val cls = outcomeLookup[Triple(file.member, "TripLog", st.recordNo)]
+                        val cls = outcomeLookup[file.member to st.sourceKey]
                         val resolution = plan.conflictResolutions[st.sourceKey]
                         val shouldWrite = when (cls?.effectiveStatus) {
                             RowStatus.READY -> true
@@ -750,8 +840,8 @@ class FuelioImportEngine(
                         createdEntityBySourceKey[st.sourceKey] = targetId
                         identitiesToSave += ImportIdentityEntity(
                             id = UUID.randomUUID().toString(),
-                            sourceSystem = "Fuelio",
-                            sourceNamespace = preview.sourceNamespace,
+                            sourceSystem = system,
+                            sourceNamespace = identityNamespace,
                             entityKind = "TRIP",
                             sourceKey = if (resolution == ConflictChoice.CREATE_NEW) "${st.sourceKey}:dup:$now" else st.sourceKey,
                             targetId = targetId,
@@ -766,7 +856,7 @@ class FuelioImportEngine(
                     }
 
                     // Record all import rows for auditability
-                    for (co in preview.classifiedOutcomes.filter { it.outcome.member == file.member }) {
+                    for (co in outcomes.filter { it.outcome.member == file.member }) {
                         val finalStatus = when (co.effectiveStatus) {
                             RowStatus.READY -> "IMPORTED"
                             RowStatus.DUPLICATE -> "DUPLICATE"
@@ -800,7 +890,7 @@ class FuelioImportEngine(
                     for (gpx in preview.scanned.gpxCandidates) {
                         if (gpx.archivePath in consumedGpxPaths) continue
                         val gpxKey = "gpx:${gpx.archivePath}:${gpx.sha256}"
-                        if (importDao.findIdentity("Fuelio", preview.sourceNamespace, "TRIP", gpxKey) != null) continue
+                        if (importDao.findIdentity(system, preview.sourceNamespace, "TRIP", gpxKey) != null) continue
                         val tripId = UUID.randomUUID().toString()
                         val startIso = gpx.track.startTime?.toString() ?: gpx.archivePath
                         db.tripDao().upsert(
@@ -839,7 +929,7 @@ class FuelioImportEngine(
                         gpxImported++
                         identitiesToSave += ImportIdentityEntity(
                             id = UUID.randomUUID().toString(),
-                            sourceSystem = "Fuelio",
+                            sourceSystem = system,
                             sourceNamespace = preview.sourceNamespace,
                             entityKind = "TRIP",
                             sourceKey = gpxKey,
@@ -850,7 +940,12 @@ class FuelioImportEngine(
                     }
                 }
 
-                importDao.upsertIdentities(identitiesToSave)
+                // Keep the row of a record imported before, so it points at the new target instead of a deleted one.
+                importDao.upsertIdentities(
+                    identitiesToSave.map { i ->
+                        importDao.findIdentity(i.sourceSystem, i.sourceNamespace, i.entityKind, i.sourceKey)?.let { i.copy(id = it.id) } ?: i
+                    }
+                )
                 importDao.insertRows(importRowsToSave)
 
                 for (vid in touchedVehicles) {
@@ -868,7 +963,7 @@ class FuelioImportEngine(
                     sessionId = preview.sessionId,
                     sourceName = preview.sourceName,
                     sourceHash = preview.scanned.sourceHash,
-                    adapterVersion = FUELIO_ADAPTER_VERSION,
+                    adapterVersion = preview.scanned.source.adapterVersion,
                     mode = plan.mode.name,
                     vehicleCount = vehiclesCreated,
                     tankCount = tanksCreated,
@@ -893,6 +988,7 @@ class FuelioImportEngine(
                     passed = unresolvedList.isEmpty() || plan.allowUnresolved,
                     tripLogCount = tripLogsImported,
                     linkedRouteCount = linkedRoutesCount,
+                    sourceApp = preview.scanned.source.displayName,
                 )
 
                 importDao.upsertSession(
@@ -900,7 +996,7 @@ class FuelioImportEngine(
                         id = preview.sessionId,
                         sourceName = preview.sourceName,
                         sourceHash = preview.scanned.sourceHash,
-                        adapterVersion = FUELIO_ADAPTER_VERSION,
+                        adapterVersion = preview.scanned.source.adapterVersion,
                         status = "COMMITTED",
                         archiveMediaId = archiveMedia.id,
                         reconciliationJson = json.encodeToString(report),
@@ -922,8 +1018,25 @@ class FuelioImportEngine(
         }
     }
 
+    /** The vehicle's tank for this fuel, added when an import brings a fuel the vehicle had no tank for. */
+    private suspend fun tankFor(fuel: StagedFuel, vehicle: VehicleEntity, tanks: MutableList<TankEntity>, source: ImportSource): TankEntity {
+        val bySlot = tanks.firstOrNull { it.slot == fuel.tankSlot }
+        if (source == ImportSource.FUELIO) return bySlot ?: tanks.first()
+        fun holds(tank: TankEntity) = runCatching { FuelFamily.valueOf(tank.fuelFamily) }.getOrNull()
+            ?.let { it.dimension == fuel.quantityUnit.dimension && VehicleStaging.tankKey(it) == VehicleStaging.tankKey(fuel.fuelFamily) } == true
+        bySlot?.takeIf(::holds)?.let { return it }
+        tanks.firstOrNull(::holds)?.let { return it }
+        val slot = tanks.maxOf { it.slot } + 1
+        val dimension = fuel.quantityUnit.dimension
+        return TankEntity(
+            id = UUID.randomUUID().toString(), vehicleId = vehicle.id, slot = slot, name = "Tank $slot", fuelFamily = fuel.fuelFamily.name,
+            dimension = dimension.name, canonicalUnit = fuel.quantityUnit.canonicalCode, displayUnit = fuel.quantityUnit.name,
+            economyUnit = EconomyUnit.defaultFor(dimension).name, active = 1,
+        ).also { db.vehicleDao().upsertTank(it); tanks += it }
+    }
+
     private fun inferVehicleKind(sv: StagedVehicle?): String {
-        val blob = listOfNotNull(sv?.name, sv?.description, sv?.make, sv?.model).joinToString(" ").lowercase()
+        val blob = listOfNotNull(sv?.kindHint, sv?.name, sv?.description, sv?.make, sv?.model).joinToString(" ").lowercase()
         return when {
             listOf("scooter", "ntorq", "activa", "vespa", "moped").any { it in blob } -> "SCOOTER"
             listOf("motorcycle", "motorbike").any { it in blob } -> "MOTORCYCLE"
@@ -943,7 +1056,7 @@ class FuelioImportEngine(
     }
 
     fun formatReconciliationText(r: ReconciliationReport): String = buildString {
-        appendLine("Fuelio Import Reconciliation Report")
+        appendLine("${r.sourceApp} Import Reconciliation Report")
         appendLine("Session: ${r.sessionId}")
         appendLine("Source: ${r.sourceName} (SHA-256: ${r.sourceHash})")
         appendLine("Adapter: ${r.adapterVersion} | Mode: ${r.mode}")

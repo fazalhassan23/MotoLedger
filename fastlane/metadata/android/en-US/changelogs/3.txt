@@ -1,0 +1,7 @@
+First release under this app ID. It installs beside version 1.x, so move your records with a backup.
+* New design, icon and forms
+* Faster with years of records and long trips
+* Import from Drivvo, Fuelly, aCar, Simply Auto, Spritmonitor and Road Trip
+* Street map behind recorded trips, off until you allow it
+* Start and stop trips from Quick Settings
+* Fixed: backups made with app lock on could be empty

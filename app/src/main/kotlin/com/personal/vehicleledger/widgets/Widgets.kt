@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -105,16 +108,23 @@ class DashboardWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = DashboardWidget()
 }
 
+internal fun tripWidgetLabel(sessionStatus: String?): String = when (sessionStatus) {
+    null -> "Start / Manage Trip"
+    "PAUSED" -> "Trip Paused"
+    "RECOVERABLE" -> "Trip Interrupted"
+    "FINALIZING" -> "Saving Trip"
+    else -> "Trip Recording Active"
+}
+
 class QuickTripWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val app = context.applicationContext as VehicleLedgerApp
-        val session = app.container.db.tripDao().getActiveSession()
-        val label = when (session?.status) {
-            "RECORDING" -> "Trip Recording Active"
-            "PAUSED" -> "Trip Paused"
-            else -> "Start / Manage Trip"
-        }
+        val tripDao = (context.applicationContext as VehicleLedgerApp).container.db.tripDao()
+        val sessionAtStart = tripDao.getActiveSession()
         provideContent {
+            // Android keeps this running for a while and an update then only draws it again, so a
+            // session read once above would go stale. Following it here keeps the label right.
+            val session by remember { tripDao.observeActiveSession() }.collectAsState(sessionAtStart)
+            val deepLinkUri = if (session != null) "pvl://live-trip" else "pvl://trips"
             GlanceTheme {
                 Column(
                     modifier = GlanceModifier
@@ -123,13 +133,13 @@ class QuickTripWidget : GlanceAppWidget() {
                         .padding(12.dp)
                         .clickable(
                             actionStartActivity(
-                                Intent(context, MainActivity::class.java).apply { data = Uri.parse("pvl://trips") }
+                                Intent(context, MainActivity::class.java).apply { data = Uri.parse(deepLinkUri) }
                             )
                         )
                 ) {
                     Text("Quick Trip", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlanceTheme.colors.onSurface))
                     Spacer(GlanceModifier.height(4.dp))
-                    Text(label, style = TextStyle(fontSize = 12.sp, color = GlanceTheme.colors.primary))
+                    Text(tripWidgetLabel(session?.status), style = TextStyle(fontSize = 12.sp, color = GlanceTheme.colors.primary))
                 }
             }
         }

@@ -60,6 +60,16 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Its own task (no affinity). In the app's task, Android would bring the app forward on
+             a later tap without opening this screen, so no trip would start. -->
+        <activity
+            android:name=".tracking.StartTripActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".tracking.TripTrackingService"
             android:exported="false"
@@ -88,7 +98,7 @@
 
         <receiver
             android:name=".tracking.BluetoothTripReceiver"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
                 <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />

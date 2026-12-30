@@ -1,13 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A fuel pump with a fuel drop in its window and an M cut out below. Kept inside the adaptive icon safe zone (66dp circle). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,30h30c3.3,0 6,2.7 6,6v38c0,2.2 -1.8,4 -4,4H32c-2.2,0 -4,-1.8 -4,-4V36C28,32.7 30.7,30 34,30zM36,38v16h26V38H36z" />
+        android:fillColor="#FAF9F5"
+        android:fillType="evenOdd"
+        android:pathData="M37,30H62A7,7 0,0 1,69 37V71A7,7 0,0 1,62 78H37A7,7 0,0 1,30 71V37A7,7 0,0 1,37 30ZM39,36H60A3,3 0,0 1,63 39V48A3,3 0,0 1,60 51H39A3,3 0,0 1,36 48V39A3,3 0,0 1,39 36ZM37.5,71L37.5,59A2.5,2.5 0,0 1,41.61 57.09L49.5,63.73L57.39,57.09A2.5,2.5 0,0 1,61.5 59L61.5,71A2.5,2.5 0,0 1,56.5 71L56.5,71L56.5,64.37L51.11,68.91A2.5,2.5 0,0 1,47.89 68.91L42.5,64.37L42.5,71A2.5,2.5 0,0 1,37.5 71Z" />
     <path
-        android:fillColor="#F4A261"
-        android:pathData="M72,42h4c3.3,0 6,2.7 6,6v18c0,3.3 -2.7,6 -6,6h-2v-6h2V48h-4V42z" />
+        android:fillColor="#F0692F"
+        android:pathData="M49.5,38.6L52.09,43.69A2.9,2.9 0,1 1,46.91 43.69Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#F0692F"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M71,66H74Q78,66 78,62V45L73,40"
+        android:strokeWidth="4.5"
+        android:strokeColor="#F0692F"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

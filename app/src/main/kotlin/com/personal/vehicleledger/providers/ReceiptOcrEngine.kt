@@ -6,16 +6,11 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.pvl.domain.ReceiptParser
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.math.BigDecimal
-import kotlin.coroutines.resume
 
 data class OcrScanResult(
     val rawText: String,
@@ -24,10 +19,13 @@ data class OcrScanResult(
 )
 
 /**
- * FR-07 offline receipt OCR engine using bundled ML Kit Latin text recognizer.
+ * FR-07 offline receipt OCR engine with the text reader of the build flavor, see [DeviceServices].
  * Normalizes EXIF rotation and scales bitmaps cleanly; never uploads receipts.
  */
-class ReceiptOcrEngine(private val context: Context) {
+class ReceiptOcrEngine(
+    private val context: Context,
+    private val recognizeText: suspend (Bitmap) -> String = { DeviceServices.readText(context, it) },
+) {
     suspend fun scanUri(uri: Uri): OcrScanResult? = withContext(Dispatchers.IO) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
         val bmp = decodeRotatedBounded(bytes) ?: return@withContext null
@@ -73,19 +71,5 @@ class ReceiptOcrEngine(private val context: Context) {
         return Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true).also {
             if (it != rawBmp) rawBmp.recycle()
         }
-    }
-
-    private suspend fun recognizeText(bitmap: Bitmap): String = suspendCancellableCoroutine { cont ->
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        val image = InputImage.fromBitmap(bitmap, 0)
-        recognizer.process(image)
-            .addOnSuccessListener { visionText ->
-                recognizer.close()
-                if (cont.isActive) cont.resume(visionText.text)
-            }
-            .addOnFailureListener {
-                recognizer.close()
-                if (cont.isActive) cont.resume("")
-            }
     }
 }

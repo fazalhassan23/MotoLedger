@@ -67,11 +67,19 @@ class NativeBackupEngine(
             val bytes = baos.toByteArray()
             context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 ?: return DomainResult.Err(DomainError.PermissionDenied)
+            if (!savedCompletely(uri, bytes)) {
+                return DomainResult.Err(DomainError.Validation("backup", "INCOMPLETE", "The backup file was not saved completely. Try again, or choose another place."))
+            }
             res
         } catch (t: Throwable) {
             DomainResult.Err(DomainError.Internal("Export failed: ${t.message ?: "io error"}"))
         }
     }
+
+    /** Some storage apps accept a file and store nothing, so it is read back. */
+    private fun savedCompletely(uri: Uri, expected: ByteArray): Boolean = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes().contentEquals(expected) }
+    }.getOrNull() ?: false
 
     suspend fun exportToStream(output: OutputStream, password: String? = null): DomainResult<BackupExportResult> {
         val now = clockMillis()
@@ -79,6 +87,7 @@ class NativeBackupEngine(
 
         val vehicles = db.vehicleDao().getAll()
         val tanks = db.vehicleDao().getAllTanks()
+        val btBindings = db.vehicleDao().getAllBluetoothBindings()
         val odoSegs = db.odometerDao().getAllSegments()
         val odoObs = db.odometerDao().getAllObservations()
         val stations = db.stationDao().getAll()
@@ -106,6 +115,7 @@ class NativeBackupEngine(
 
         files["data/vehicles.jsonl"] = encodeJsonl(vehicles)
         files["data/tanks.jsonl"] = encodeJsonl(tanks)
+        files["data/bluetooth_bindings.jsonl"] = encodeJsonl(btBindings)
         files["data/odo_segments.jsonl"] = encodeJsonl(odoSegs)
         files["data/odo_observations.jsonl"] = encodeJsonl(odoObs)
         files["data/stations.jsonl"] = encodeJsonl(stations)
@@ -178,24 +188,88 @@ class NativeBackupEngine(
 
     fun inspect(input: InputStream) = NativeArchiveCodec.inspect(input)
 
-    suspend fun restoreFromStream(input: InputStream, password: String? = null): DomainResult<NativeManifest> {
+    fun inspectBytes(raw: ByteArray, password: String? = null): DomainResult<NativeManifest> {
+        if (raw.isEmpty()) {
+            return DomainResult.Err(DomainError.Validation("backup", "EMPTY", "This backup file is empty, so there is nothing to restore. Make a new backup in the app it came from. If that app has app lock on, turn it off first."))
+        }
+        return when (val readRes = NativeArchiveCodec.read(ByteArrayInputStream(raw), password?.ifEmpty { null })) {
+            is DomainResult.Ok -> DomainResult.Ok(readRes.value.manifest)
+            is DomainResult.Err -> readRes
+        }
+    }
+
+    private val recoveryBackupFile: java.io.File
+        get() = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip")
+
+    private val recoveryBackupTmpFile: java.io.File
+        get() = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
+
+    fun hasRecoveryCopy(): Boolean = recoveryBackupFile.exists() && recoveryBackupFile.length() > 0L
+
+    fun deleteRecoveryCopy() {
+        runCatching { recoveryBackupFile.deleteRecursively() }
+        runCatching { recoveryBackupTmpFile.deleteRecursively() }
+    }
+
+    fun recoveryCopyTimestampMs(): Long? =
+        recoveryBackupFile.takeIf { it.exists() && it.length() > 0L }?.lastModified()
+
+    suspend fun savePreRestoreRecoveryCopy(): DomainResult<java.io.File> {
+        return try {
+            val tmp = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
+            val baos = ByteArrayOutputStream()
+            val exp = exportToStream(baos, password = null)
+            if (exp is DomainResult.Err) return exp
+            tmp.writeBytes(baos.toByteArray())
+            val dest = recoveryBackupFile
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            DomainResult.Ok(dest)
+        } catch (t: Throwable) {
+            DomainResult.Err(DomainError.Internal("Could not save pre-restore recovery copy: ${t.message ?: "io error"}"))
+        }
+    }
+
+    suspend fun restoreFromRecoveryCopy(): DomainResult<NativeManifest> {
+        val file = recoveryBackupFile
+        if (!file.exists() || file.length() == 0L) {
+            return DomainResult.Err(DomainError.Validation("recovery", "NOT_FOUND", "No pre-restore recovery copy found."))
+        }
+        val bytes = file.readBytes()
+        return restoreFromStream(ByteArrayInputStream(bytes), password = null, saveRecoveryCopy = false)
+    }
+
+    suspend fun restoreFromStream(
+        input: InputStream,
+        password: String? = null,
+        saveRecoveryCopy: Boolean = true,
+    ): DomainResult<NativeManifest> {
         val raw = input.readBytes()
         val readRes = NativeArchiveCodec.read(ByteArrayInputStream(raw), password?.ifEmpty { null })
         if (readRes is DomainResult.Err) return readRes
         val contents = (readRes as DomainResult.Ok).value
+        if (saveRecoveryCopy) {
+            val copyRes = savePreRestoreRecoveryCopy()
+            if (copyRes is DomainResult.Err) return copyRes
+        }
         return applyRestore(contents)
     }
 
     suspend fun applyRestore(contents: NativeArchiveContents): DomainResult<NativeManifest> {
         val now = clockMillis()
-        // Create pre-restore snapshot in private staging before wiping live tables
-        val safetySnapshot = ByteArrayOutputStream().also { exportToStream(it, null) }.toByteArray()
         val journalId = UUID.randomUUID().toString()
-        val stagedNewMedia = mutableListOf<String>()
+        val tempMediaDir = java.io.File(mediaStore.stagingDir, "restore_$journalId")
+        val stagedFiles = mutableListOf<Pair<java.io.File, String>>()
+        var dbCommitted = false
+        var postCommitStage = "finishing restore"
 
         try {
             val vehicles = decodeJsonl<VehicleEntity>(contents.files["data/vehicles.jsonl"])
             val tanks = decodeJsonl<TankEntity>(contents.files["data/tanks.jsonl"])
+            val btBindings = decodeJsonl<BluetoothBindingEntity>(contents.files["data/bluetooth_bindings.jsonl"])
             val odoSegs = decodeJsonl<OdoSegmentEntity>(contents.files["data/odo_segments.jsonl"])
             val odoObs = decodeJsonl<OdoObservationEntity>(contents.files["data/odo_observations.jsonl"])
             val stations = decodeJsonl<StationEntity>(contents.files["data/stations.jsonl"])
@@ -221,19 +295,18 @@ class NativeBackupEngine(
             val importIdentities = decodeJsonl<ImportIdentityEntity>(contents.files["data/import_identities.jsonl"])
             val importBindings = decodeJsonl<ImportVehicleBindingEntity>(contents.files["data/import_vehicle_bindings.jsonl"])
 
-            db.importBackupDao().upsertJournal(
-                RecoveryJournalEntity(journalId, "NATIVE_RESTORE", "STAGED", contents.manifest.exportedAt, now, now)
-            )
-
-            // Write media bytes to disk first and validate SHA-256
+            // Stage media bytes to a temporary directory first and validate SHA-256
+            tempMediaDir.mkdirs()
             for (m in media) {
                 val mBytes = contents.files["media/${m.relativePath}"] ?: continue
                 if (SafeZip.sha256(mBytes) != m.sha256) {
+                    tempMediaDir.deleteRecursively()
                     return DomainResult.Err(DomainError.CorruptArchive("Media checksum mismatch for ${m.relativePath}"))
                 }
-                val dest = mediaStore.resolveFile(m.relativePath)
-                dest.writeBytes(mBytes)
-                stagedNewMedia += m.relativePath
+                val tmpFile = java.io.File(tempMediaDir, m.relativePath)
+                tmpFile.parentFile?.mkdirs()
+                tmpFile.writeBytes(mBytes)
+                stagedFiles += tmpFile to m.relativePath
             }
 
             db.withTransaction {
@@ -242,6 +315,7 @@ class NativeBackupEngine(
 
                 db.vehicleDao().upsertAll(vehicles)
                 db.vehicleDao().upsertTanks(tanks)
+                btBindings.forEach { db.vehicleDao().upsertBluetoothBinding(it) }
                 db.odometerDao().upsertSegments(odoSegs)
                 db.odometerDao().upsertObservations(odoObs)
                 db.stationDao().upsertAll(stations)
@@ -271,42 +345,38 @@ class NativeBackupEngine(
                     repo.rebuildConsumptionSegments(v.id)
                 }
             }
+            dbCommitted = true
 
+            // DB transaction committed — now move staged media into final locations
+            postCommitStage = "moving photos"
+            for ((tmpFile, relPath) in stagedFiles) {
+                val dest = mediaStore.resolveFile(relPath)
+                dest.parentFile?.mkdirs()
+                if (dest.exists()) dest.delete()
+                if (!tmpFile.renameTo(dest)) {
+                    tmpFile.copyTo(dest, overwrite = true)
+                    tmpFile.delete()
+                }
+            }
+            tempMediaDir.deleteRecursively()
+
+            postCommitStage = "restoring preferences"
             contents.files["preferences.json"]?.let {
                 prefsRepo.restoreFromJson(it.toString(Charsets.UTF_8))
             }
-            db.importBackupDao().deleteJournal(journalId)
             return DomainResult.Ok(contents.manifest)
         } catch (t: Throwable) {
-            stagedNewMedia.forEach { mediaStore.deleteFileIfExists(it) }
-            // Attempt automatic rollback from safetySnapshot if transaction failed mid-way
-            runCatching {
-                val snapRead = NativeArchiveCodec.read(ByteArrayInputStream(safetySnapshot), null)
-                if (snapRead is DomainResult.Ok) {
-                    applySnapshotQuietly(snapRead.value)
-                }
-                db.importBackupDao().deleteJournal(journalId)
+            tempMediaDir.deleteRecursively()
+            return if (dbCommitted) {
+                val recoveryHint = if (hasRecoveryCopy()) " A pre-restore recovery copy is available via Revert." else ""
+                DomainResult.Err(
+                    DomainError.Internal(
+                        "Database records were replaced, but $postCommitStage failed (${t.message ?: "error"}).$recoveryHint"
+                    )
+                )
+            } else {
+                DomainResult.Err(DomainError.CorruptArchive("Restore aborted cleanly: ${t.message ?: "error"}"))
             }
-            return DomainResult.Err(DomainError.CorruptArchive("Restore aborted cleanly: ${t.message ?: "error"}"))
-        }
-    }
-
-    private suspend fun applySnapshotQuietly(contents: NativeArchiveContents) {
-        val vehicles = decodeJsonl<VehicleEntity>(contents.files["data/vehicles.jsonl"])
-        val tanks = decodeJsonl<TankEntity>(contents.files["data/tanks.jsonl"])
-        val odoSegs = decodeJsonl<OdoSegmentEntity>(contents.files["data/odo_segments.jsonl"])
-        val odoObs = decodeJsonl<OdoObservationEntity>(contents.files["data/odo_observations.jsonl"])
-        val fuels = decodeJsonl<FuelEntryEntity>(contents.files["data/fuel_entries.jsonl"])
-        val costs = decodeJsonl<CostEntryEntity>(contents.files["data/cost_entries.jsonl"])
-        db.withTransaction {
-            db.clearAllTables()
-            VehicleLedgerDatabase.ensurePartialIndexesAndSeeds(db.openHelper.writableDatabase)
-            db.vehicleDao().upsertAll(vehicles)
-            db.vehicleDao().upsertTanks(tanks)
-            db.odometerDao().upsertSegments(odoSegs)
-            db.odometerDao().upsertObservations(odoObs)
-            db.fuelDao().upsertAll(fuels)
-            db.costDao().upsertAll(costs)
         }
     }
 }

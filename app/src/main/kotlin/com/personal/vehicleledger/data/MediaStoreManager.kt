@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
 import com.personal.vehicleledger.data.db.MediaEntity
 import com.pvl.domain.archive.SafeZip
 import java.io.File
@@ -18,6 +19,9 @@ class MediaStoreManager(private val context: Context) {
     val mediaDir: File = File(context.filesDir, "media").apply { mkdirs() }
     val thumbDir: File = File(context.filesDir, "thumbs").apply { mkdirs() }
     val stagingDir: File = File(context.filesDir, "staging").apply { mkdirs() }
+    private val thumbCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
 
     fun resolveFile(relativePath: String): File {
         val safe = relativePath.substringAfterLast('/').substringAfterLast('\\')
@@ -63,6 +67,8 @@ class MediaStoreManager(private val context: Context) {
     }
 
     fun loadBoundedThumbnail(relativePath: String, maxDimPx: Int = 512): Bitmap? {
+        val cacheKey = "$relativePath@$maxDimPx"
+        thumbCache.get(cacheKey)?.let { return it }
         val file = resolveFile(relativePath)
         if (!file.exists()) return null
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -73,10 +79,11 @@ class MediaStoreManager(private val context: Context) {
             sample *= 2
         }
         val loadOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeFile(file.absolutePath, loadOpts)
+        return BitmapFactory.decodeFile(file.absolutePath, loadOpts)?.also { thumbCache.put(cacheKey, it) }
     }
 
     fun deleteFileIfExists(relativePath: String) {
+        thumbCache.snapshot().keys.filter { it.startsWith("$relativePath@") }.forEach { thumbCache.remove(it) }
         val f = resolveFile(relativePath)
         if (f.exists()) f.delete()
     }

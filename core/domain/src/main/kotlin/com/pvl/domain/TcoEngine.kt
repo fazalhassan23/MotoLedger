@@ -98,6 +98,7 @@ object TcoEngine {
         periodStart: LocalDate? = null,
         periodEnd: LocalDate? = null,
         capital: TcoCapitalProfile = TcoCapitalProfile(),
+        valuationDate: LocalDate? = null,
     ): TcoSummary {
         var fuelTotal = BigDecimal.ZERO
         var variableTotal = BigDecimal.ZERO
@@ -151,7 +152,8 @@ object TcoEngine {
 
         val operatingGross = fuelTotal.add(variableTotal, MC).add(fixedTotal, MC)
         val operatingNet = operatingGross.subtract(incomeTotal, MC)
-        val depreciation = capital.depreciationAmount()
+        val valDate = valuationDate ?: periodEnd ?: LocalDate.now()
+        val depreciation = computeProratedDepreciation(capital, periodStart, periodEnd, valDate)
         val trueTcoNet = if (depreciation != null) operatingNet.add(depreciation, MC) else operatingNet
 
         val validDistM = totalDistanceM?.takeIf { it > 0L }
@@ -162,9 +164,8 @@ object TcoEngine {
 
         val effectiveStart = periodStart ?: capital.purchaseDate
             ?: byMonth.keys.firstOrNull()?.atDay(1)
-        val effectiveEnd = periodEnd
-            ?: byMonth.keys.lastOrNull()?.atEndOfMonth()
-        val spanDays = if (effectiveStart != null && effectiveEnd != null && !effectiveEnd.isBefore(effectiveStart)) {
+        val effectiveEnd = periodEnd ?: valDate
+        val spanDays = if (effectiveStart != null && !effectiveEnd.isBefore(effectiveStart)) {
             (ChronoUnit.DAYS.between(effectiveStart, effectiveEnd) + 1L).coerceAtLeast(1L)
         } else null
 
@@ -223,5 +224,26 @@ object TcoEngine {
             monthlySeries = monthlySeries,
             avgMonthlyOperatingGross = avgMonthlyGross,
         )
+    }
+
+    private fun computeProratedDepreciation(
+        capital: TcoCapitalProfile,
+        periodStart: LocalDate?,
+        periodEnd: LocalDate?,
+        valuationDate: LocalDate,
+    ): BigDecimal? {
+        val total = capital.depreciationAmount() ?: return null
+        if (periodStart == null) return total
+        val purchaseDate = capital.purchaseDate ?: return null
+        val pEnd = periodEnd ?: valuationDate
+        if (valuationDate.isBefore(purchaseDate)) return BigDecimal.ZERO
+        if (!periodStart.isAfter(purchaseDate) && !pEnd.isBefore(valuationDate)) return total
+        val overlapStart = if (periodStart.isAfter(purchaseDate)) periodStart else purchaseDate
+        val overlapEnd = if (pEnd.isBefore(valuationDate)) pEnd else valuationDate
+        if (overlapEnd.isBefore(overlapStart)) return BigDecimal.ZERO
+        val ownershipDays = (ChronoUnit.DAYS.between(purchaseDate, valuationDate) + 1L).coerceAtLeast(1L)
+        val overlapDays = (ChronoUnit.DAYS.between(overlapStart, overlapEnd) + 1L).coerceAtLeast(1L)
+        if (overlapDays >= ownershipDays) return total
+        return total.multiply(BigDecimal(overlapDays), MC).divide(BigDecimal(ownershipDays), MC)
     }
 }

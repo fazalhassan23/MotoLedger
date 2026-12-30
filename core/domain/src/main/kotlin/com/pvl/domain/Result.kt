@@ -23,8 +23,9 @@ sealed interface DomainResult<out T> {
     fun getOrNull(): T? = (this as? Ok)?.value
 }
 
+/** One plain sentence that can be shown to the person using the app. */
 fun DomainError.describe(): String = when (this) {
-    is DomainError.Validation -> "$field: ${detail ?: code}"
+    is DomainError.Validation -> detail ?: describeCode(field, code)
     is DomainError.Conflict -> "Conflict between $existing and $candidate"
     DomainError.PermissionDenied -> "Permission denied"
     is DomainError.NotConfigured -> "$what is not configured"
@@ -37,4 +38,18 @@ fun DomainError.describe(): String = when (this) {
     DomainError.InsufficientSpace -> "Not enough free storage"
     DomainError.Cancelled -> "Cancelled"
     is DomainError.Internal -> message
+}
+
+private fun describeCode(field: String, code: String): String {
+    val name = field.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase().replaceFirstChar { it.uppercase() }
+    return when (code) {
+        "REQUIRED" -> "$name is required"
+        "NEGATIVE" -> "$name cannot be negative"
+        "MUST_BE_POSITIVE" -> "$name must be more than zero"
+        "NOT_FOUND" -> "$name was not found"
+        "UNKNOWN" -> "$name is not known"
+        "OUT_OF_RANGE" -> "$name is out of range"
+        "NEED_TWO_POINTS" -> "Choose a start and a destination"
+        else -> "$name is not valid"
+    }
 }

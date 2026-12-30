@@ -59,6 +59,8 @@ data class FilterConfig(
     val movingSpeedMps: Double = 1.0,
     val stopRadiusM: Double = 50.0,
     val stopMinMs: Long = 180_000,
+    val minMoveM: Double = 10.0,
+    val stillMs: Long = 15_000,
 )
 
 data class SampleDecision(val sample: GpsSample, val accepted: Boolean, val reason: String?)
@@ -70,29 +72,109 @@ data class TripStats(
 
 data class Stop(val startEpochMs: Long, val endEpochMs: Long, val lat: Double, val lon: Double)
 
+/**
+ * Notices that a segment began at a wrong place, such as an old cached fix. Every true fix after it
+ * looks like an impossible jump, so without this the trip would record nothing until [FilterConfig.gapMs].
+ */
+class WrongStartDetector(private val cfg: FilterConfig = FilterConfig()) {
+    private val jumps = mutableListOf<GpsSample>()
+
+    /**
+     * Takes each [decision] in order, with the samples [accepted] before it. Once [CONFIRMING_FIXES] rejected
+     * fixes agree with each other against a segment's only accepted sample, returns them: they are the true
+     * start, and that sample should be dropped.
+     */
+    fun onDecision(accepted: List<GpsSample>, decision: SampleDecision): List<GpsSample>? {
+        if (decision.accepted) jumps.clear()
+        if (decision.reason != "IMPOSSIBLE_JUMP") return null
+        val sample = decision.sample
+        when (jumps.lastOrNull()?.let { TripMath.filterSample(it, sample, cfg).reason }) {
+            null -> jumps += sample
+            "IMPOSSIBLE_JUMP" -> { jumps.clear(); jumps += sample }
+            else -> return null
+        }
+        val start = accepted.lastOrNull() ?: return null
+        val onlySampleInSegment = accepted.getOrNull(accepted.size - 2)?.segment != start.segment
+        if (!onlySampleInSegment || jumps.size < CONFIRMING_FIXES) return null
+        return jumps.toList().also { jumps.clear() }
+    }
+
+    companion object {
+        const val CONFIRMING_FIXES = 3
+    }
+}
+
+/**
+ * Picks the GPS fixes worth recording: every one at least [FilterConfig.minMoveM] from the last. While the phone
+ * stays put, only the latest fix is remembered. It is recorded when the phone moves on or recording ends, so the
+ * trip shows how long the stop lasted, and also after each [FilterConfig.stopMinMs], so the stop is counted
+ * while it lasts. That is longer than [FilterConfig.gapMs], so GPS wobble in between never adds distance.
+ */
+class StillnessFilter(private val cfg: FilterConfig = FilterConfig()) {
+    private var last: GpsSample? = null
+    private var latestStill: GpsSample? = null
+
+    fun toRecord(sample: GpsSample): List<GpsSample> {
+        if (!hasValidPosition(sample)) return listOf(sample)
+        val from = last
+        if (from == null || from.segment != sample.segment || distance(from, sample) >= cfg.minMoveM) {
+            return listOfNotNull(finish(), sample).also { last = sample }
+        }
+        val isUsable = (sample.accuracyM ?: 0f) <= cfg.maxAccuracyM && sample.elapsedMs > from.elapsedMs
+        if (!isUsable) return emptyList()
+        if (sample.elapsedMs - from.elapsedMs >= cfg.stopMinMs) {
+            last = sample
+            latestStill = null
+            return listOf(sample)
+        }
+        latestStill = sample
+        return emptyList()
+    }
+
+    /** Starts over, and returns the last fix of a stop that is still to be recorded. */
+    fun finish(): GpsSample? {
+        val from = last
+        val still = latestStill
+        last = null
+        latestStill = null
+        return still?.takeIf { from != null && it.elapsedMs - from.elapsedMs >= cfg.stillMs }
+    }
+
+    private fun hasValidPosition(s: GpsSample) = s.lat in -90.0..90.0 && s.lon in -180.0..180.0
+
+    private fun distance(a: GpsSample, b: GpsSample) = Geo.haversine(GeoPoint(a.lat, a.lon), GeoPoint(b.lat, b.lon))
+}
+
 /** ALG-05 trip filtering and statistics. */
 object TripMath {
-    /** Accepts/rejects samples: accuracy, duplicates, out-of-order and implausible jumps. */
+    /** Accepts/rejects a single sample relative to the last accepted sample. */
+    fun filterSample(prev: GpsSample?, s: GpsSample, cfg: FilterConfig = FilterConfig()): SampleDecision {
+        val reason = when {
+            s.lat !in -90.0..90.0 || s.lon !in -180.0..180.0 -> "INVALID_COORDINATE"
+            s.accuracyM != null && s.accuracyM > cfg.maxAccuracyM -> "LOW_ACCURACY"
+            prev != null && s.segment == prev.segment && s.elapsedMs <= prev.elapsedMs -> "OUT_OF_ORDER"
+            // The same place again after a while is a stop, not a repeated fix.
+            prev != null && s.lat == prev.lat && s.lon == prev.lon && s.segment == prev.segment &&
+                s.elapsedMs - prev.elapsedMs < cfg.stillMs -> "DUPLICATE"
+            prev != null && s.segment == prev.segment && s.elapsedMs - prev.elapsedMs < cfg.gapMs -> {
+                val d = Geo.haversine(GeoPoint(prev.lat, prev.lon), GeoPoint(s.lat, s.lon))
+                val dt = (s.elapsedMs - prev.elapsedMs) / 1000.0
+                val slack = (s.accuracyM ?: 0f) + (prev.accuracyM ?: 0f)
+                if ((d - slack) / dt > cfg.maxPlausibleSpeedMps) "IMPOSSIBLE_JUMP" else null
+            }
+            else -> null
+        }
+        return SampleDecision(s, reason == null, reason)
+    }
+
+    /** Accepts/rejects samples: accuracy, duplicates, out-of-order (within same segment) and implausible jumps. */
     fun filter(samples: List<GpsSample>, cfg: FilterConfig = FilterConfig()): List<SampleDecision> {
         val out = mutableListOf<SampleDecision>()
         var last: GpsSample? = null
         for (s in samples) {
-            val prev = last
-            val reason = when {
-                s.lat !in -90.0..90.0 || s.lon !in -180.0..180.0 -> "INVALID_COORDINATE"
-                s.accuracyM != null && s.accuracyM > cfg.maxAccuracyM -> "LOW_ACCURACY"
-                prev != null && s.elapsedMs <= prev.elapsedMs -> "OUT_OF_ORDER"
-                prev != null && s.lat == prev.lat && s.lon == prev.lon && s.segment == prev.segment -> "DUPLICATE"
-                prev != null && s.segment == prev.segment && s.elapsedMs - prev.elapsedMs < cfg.gapMs -> {
-                    val d = Geo.haversine(GeoPoint(prev.lat, prev.lon), GeoPoint(s.lat, s.lon))
-                    val dt = (s.elapsedMs - prev.elapsedMs) / 1000.0
-                    val slack = (s.accuracyM ?: 0f) + (prev.accuracyM ?: 0f)
-                    if ((d - slack) / dt > cfg.maxPlausibleSpeedMps) "IMPOSSIBLE_JUMP" else null
-                }
-                else -> null
-            }
-            out += SampleDecision(s, reason == null, reason)
-            if (reason == null) last = s
+            val dec = filterSample(last, s, cfg)
+            out += dec
+            if (dec.accepted) last = s
         }
         return out
     }
@@ -120,14 +202,14 @@ object TripMath {
         return TripStats(dist, active, moving, maxSpeed, avg, mavg, stops(accepted, cfg))
     }
 
-    /** Approximate stops: stayed within radius for at least the minimum duration. */
+    /** Approximate stops: stayed within radius for at least the minimum duration. A pause (new segment) ends a stop. */
     fun stops(accepted: List<GpsSample>, cfg: FilterConfig = FilterConfig()): List<Stop> {
         val out = mutableListOf<Stop>()
         var i = 0
         while (i < accepted.size) {
             val anchor = accepted[i]
             var j = i + 1
-            while (j < accepted.size && Geo.haversine(GeoPoint(anchor.lat, anchor.lon), GeoPoint(accepted[j].lat, accepted[j].lon)) <= cfg.stopRadiusM) j++
+            while (j < accepted.size && accepted[j].segment == anchor.segment && Geo.haversine(GeoPoint(anchor.lat, anchor.lon), GeoPoint(accepted[j].lat, accepted[j].lon)) <= cfg.stopRadiusM) j++
             val last = accepted[j - 1]
             if (j - 1 > i && last.elapsedMs - anchor.elapsedMs >= cfg.stopMinMs) {
                 out += Stop(anchor.epochMs, last.epochMs, anchor.lat, anchor.lon); i = j

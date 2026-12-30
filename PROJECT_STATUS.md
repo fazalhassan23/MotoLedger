@@ -1,6 +1,37 @@
-# Project Status — Personal Vehicle Ledger
+# Project Status — MotoLedger (`com.personal.vehicleledger`)
 
-**Current Release Candidate:** `1.0.0` (`versionCode = 1`, `com.personal.vehicleledger`)
+## Review follow-up
+
+[Issue #6](https://github.com/fazalhassan23/motoledger/issues/6) tracks report date boundaries, the operating cost label, cloud backup resilience, and Android version metadata. See the [handoff](docs/issue-6-handoff.md) for implementation and pending verification.
+
+## Machine Handoff Snapshot (2026-12-11)
+- **Active Branch:** `fix/6-report-cloud-release` (pushed to `origin/fix/6-report-cloud-release`).
+- **Commits Added:**
+  - `e9d67ef` — `feat(trips): add live trip tracker page and interactive telemetry map`
+  - `1adac4a` — `feat(logs): add smart pre-fill, quick cost chips, clickable timeline, and dynamic shortcuts`
+  - `91f0c75` — `feat(garage): add vehicle kind/fuel selectors and Migration(1,2) capital TCO profile`
+  - `9750fc8` — `feat(trips): add crash recovery banner, offline place auto-naming, and interactive TripDetail map`
+  - `5a7246a` — `feat(reminders): add service completion dialog with actual cost and home progress bar`
+  - `38d27c6` — `feat(reports,backup,perf): add vector TCO charts to PDF, SAF auto-backup, LRU media cache, and BN strings`
+- **Resume Next on New Machine:** Run full verification (`:core:domain:test :core:domain:jacocoTestReport`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`) and deploy to Pixel 7.
+
+## Machine Handoff Snapshot (2026-12-08)
+- **Active Development Branch (`staging`):** Includes all features through `feat/maintenance-scheduler` (`c27cc75`) and `feat/feedback-and-crash-reporter` (`4668ac5`).
+- **Latest Production Tag (`main` @ `v1.1.0`):** `21b84ad` (includes `fix/settings-toggles`, `feat/tco-domain-engine`, `feat/tco-interactive-charts`, and `chore/rename-app-motoledger`).
+- **Latest Verified Suite (on `staging`):**
+  - `:core:domain:test`: **59/59 PASS** (`TcoEngineTest`, `MaintenancePresetsTest`, etc.)
+  - `:app:testDebugUnitTest`: **13/13 PASS** (includes WorkScheduler delay & FeedbackDiagnostics/CrashReportStore tests)
+  - `:app:lintDebug`: **PASS** (0 errors)
+  - `:app:connectedDebugAndroidTest`: **5/5 PASS** on Android 14 emulator `pvl_api34` (`e2e_01`–`e2e_05`)
+  - `:app:assembleRelease` + `apksigner verify`: **PASS**
+- **Next Recommended Feature Branches:**
+  1. `feat/quick-logging` — Smart pre-fill on `+ Fuel`, 1-tap chips on `+ Cost`, Android App Shortcuts.
+  2. `feat/vehicle-capital-profile` — Purchase price/date/resale fields on Vehicle form feeding `TcoCapitalProfile`.
+  3. `feat/tco-enhanced-pdf-export` — Embed Donut & Stacked Monthly vector charts into `PdfReportRenderer`.
+
+---
+
+**Release 1.0.0 Baseline:** (`versionCode = 1`, `com.personal.vehicleledger`)
 **Build & Test Status:** GREEN (Phases 1–4 implemented on separate feature branches and merged into `main`; R8 minification & resource shrinking enabled; JVM domain tests, Robolectric/Room integration tests, Android 14 emulator instrumentation E2E tests, signed R8 APK + Play App Bundle `.aab`, live Fuelio sideload verification, and Android lint all passed).
 
 ## Summary Metrics (Observed)

@@ -1,0 +1,18 @@
+Keep the records of your cars and motorcycles in one place. MotoLedger needs no account, has no ads, and keeps everything on your phone.
+
+<b>What it does</b>
+* Fuel: log fill-ups and see fuel economy, cost per distance and price trends. Several tanks and fuels per vehicle, including electric.
+* Costs and income: sort them by category, attach receipts, and repeat regular costs.
+* Services: reminders by date or distance, with presets for motorcycles and cars.
+* Trips: record with GPS from the app or the Quick Settings tile, then see the route, speed and altitude.
+* Reports: cost of ownership and tax mileage as PDF, CSV or text.
+* Scan: read the numbers from a printed receipt or an odometer, on your phone.
+* Widgets, dark mode, app lock, kilometres or miles, and many currencies.
+
+<b>Bring your records</b>
+Import from Fuelio, Drivvo, Fuelly, aCar, Simply Auto, Spritmonitor, Road Trip or any CSV file. You see a preview before anything is saved.
+
+<b>Your data</b>
+Back up to a file, with a password if you like, or to your own Google Drive or Dropbox. Weather, nearby stations, street maps, route planning and cloud backup go online only after you turn them on.
+
+In English, with parts in Bengali.

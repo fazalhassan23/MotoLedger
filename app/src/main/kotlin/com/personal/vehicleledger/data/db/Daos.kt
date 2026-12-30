@@ -1,6 +1,7 @@
 package com.personal.vehicleledger.data.db
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -124,6 +125,9 @@ interface FuelDao {
     @Query("DELETE FROM fuel_entry WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("UPDATE fuel_entry SET station_label = :name WHERE station_id = :stationId AND (station_label IS NULL OR station_label = '')")
+    suspend fun backfillStationLabel(stationId: String, name: String)
+
     @Query("SELECT * FROM consumption_segment WHERE vehicle_id = :vehicleId")
     fun observeSegments(vehicleId: String): Flow<List<ConsumptionSegmentEntity>>
 
@@ -133,8 +137,12 @@ interface FuelDao {
     @Query("SELECT * FROM consumption_segment")
     suspend fun getAllSegments(): List<ConsumptionSegmentEntity>
 
-    @Query("DELETE FROM consumption_segment WHERE vehicle_id = :vehicleId AND tank_id = :tankId")
-    suspend fun deleteSegmentsForTank(vehicleId: String, tankId: String)
+    /** In the order they were written, which is also the order the screens read them in. */
+    @Query("SELECT * FROM consumption_segment WHERE vehicle_id = :vehicleId AND tank_id = :tankId ORDER BY rowid ASC")
+    suspend fun getSegmentsForTank(vehicleId: String, tankId: String): List<ConsumptionSegmentEntity>
+
+    @Delete
+    suspend fun deleteSegments(segments: List<ConsumptionSegmentEntity>)
 
     @Upsert
     suspend fun insertSegments(segments: List<ConsumptionSegmentEntity>)
@@ -195,6 +203,9 @@ interface CostDao {
 
     @Query("SELECT * FROM cost_template")
     suspend fun getAllTemplates(): List<CostTemplateEntity>
+
+    @Query("SELECT * FROM cost_template WHERE id = :id")
+    suspend fun getTemplateById(id: String): CostTemplateEntity?
 
     @Upsert
     suspend fun upsertTemplate(template: CostTemplateEntity)
@@ -322,6 +333,16 @@ interface TripDao {
     @Update
     suspend fun updateSession(session: TrackingSessionEntity)
 
+    /**
+     * Marks a recording the app didn't get to end. One that was started or resumed since [appStartedMs] is left
+     * alone: Bluetooth or the tile can start the app and a trip at the same moment.
+     */
+    @Query(
+        "UPDATE tracking_session SET status = 'RECOVERABLE' " +
+            "WHERE status = 'RECORDING' AND COALESCE(last_checkpoint_ms, started_ms) < :appStartedMs"
+    )
+    suspend fun markInterruptedSessions(appStartedMs: Long)
+
     @Upsert
     suspend fun upsertSessions(sessions: List<TrackingSessionEntity>)
 
@@ -339,6 +360,9 @@ interface TripDao {
 
     @Upsert
     suspend fun insertPoints(points: List<TripPointEntity>)
+
+    @Query("UPDATE trip_point SET accepted = :accepted, rejection_reason = :reason WHERE trip_id = :tripId AND segment_no = :segmentNo AND elapsed_nanos = :elapsedNanos")
+    suspend fun reviewPoint(tripId: String, segmentNo: Int, elapsedNanos: Long, accepted: Int, reason: String?)
 
     @Query("DELETE FROM trip_point WHERE trip_id = :tripId")
     suspend fun deletePoints(tripId: String)
@@ -435,6 +459,9 @@ interface MediaDao {
 
     @Query("SELECT * FROM attachment WHERE vehicle_id = :vehicleId")
     fun observeForVehicle(vehicleId: String): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT * FROM attachment WHERE vehicle_id = :vehicleId")
+    suspend fun getForVehicle(vehicleId: String): List<AttachmentEntity>
 
     @Query("SELECT * FROM attachment")
     suspend fun getAllAttachments(): List<AttachmentEntity>

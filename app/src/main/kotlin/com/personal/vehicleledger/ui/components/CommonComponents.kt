@@ -1,19 +1,23 @@
 package com.personal.vehicleledger.ui.components
 
+import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TwoWheeler
@@ -34,25 +38,33 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
+import com.personal.vehicleledger.ui.theme.LedgerTone
 import com.personal.vehicleledger.ui.theme.PvlBrandColors
-import com.pvl.domain.DistanceUnit
-import com.pvl.domain.plain
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
 @Composable
 fun PremiumCard(
@@ -134,6 +146,10 @@ fun StatusPill(
     }
 }
 
+@Composable
+fun StatusPill(text: String, tone: LedgerTone, modifier: Modifier = Modifier) =
+    StatusPill(text, tone.container, tone.content, modifier)
+
 fun vehicleIconForKind(kind: String?): ImageVector = when (kind?.uppercase()) {
     "SCOOTER", "MOTORCYCLE", "BIKE" -> Icons.Default.TwoWheeler
     else -> Icons.Default.DirectionsCar
@@ -160,7 +176,8 @@ fun VehicleSwitcherBar(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 0.5.dp,
             modifier = Modifier
-                .then(if (compact) Modifier else Modifier.fillMaxWidth())
+                .defaultMinSize(minHeight = 48.dp)
+                .then(if (compact) Modifier.widthIn(max = 220.dp) else Modifier.fillMaxWidth())
                 .testTag("vehicle_switcher"),
         ) {
             Row(
@@ -177,7 +194,7 @@ fun VehicleSwitcherBar(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Column(modifier = if (compact) Modifier else Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f, fill = !compact)) {
                     Text(
                         activeVehicle?.name ?: "No active vehicle",
                         style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
@@ -206,9 +223,25 @@ fun VehicleSwitcherBar(
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             activeOnly.forEach { v ->
+                val isSelected = v.id == activeVehicle?.id
                 DropdownMenuItem(
                     leadingIcon = { Icon(vehicleIconForKind(v.kind), contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    text = { Text("${v.name} (${v.currency})") },
+                    text = {
+                        Text(
+                            "${v.name} (${v.currency})",
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = "Active",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else null,
                     onClick = {
                         expanded = false
                         onSelectVehicle(v.id)
@@ -222,11 +255,13 @@ fun VehicleSwitcherBar(
 /**
  * Forest-pine blueprint showcase card for the currently active vehicle.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActiveVehicleHeroCard(
     vehicle: VehicleEntity,
     tank: TankEntity?,
     fillCount: Int,
+    odometer: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val heroShape = RoundedCornerShape(22.dp)
@@ -244,7 +279,7 @@ fun ActiveVehicleHeroCard(
         vehicle.model?.takeIf { it.isNotBlank() && !it.equals(vehicle.make, ignoreCase = true) },
         vehicle.description?.trim()?.takeIf { it.isNotBlank() },
     )
-    val fuelLabel = tank?.fuelFamily?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Fuel"
+    val fuelLabel = tank?.let { humanizeFuel(it.fuelFamily) } ?: "Fuel"
 
     Box(
         modifier = Modifier
@@ -315,10 +350,14 @@ fun ActiveVehicleHeroCard(
                     )
                 }
                 Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    odometer?.let { HeroGlassPill("Odo $it") }
                     HeroGlassPill(fuelLabel)
                     tank?.capacityDecimal?.let { cap ->
-                        HeroGlassPill("${cap.toDecimalStringClean()} ${tank.displayUnit}")
+                        HeroGlassPill(formatQuantity(cap.toDecimalStringClean(), tank.displayUnit))
                     }
                     HeroGlassPill("${vehicle.currency} · ${vehicle.distanceUnit}")
                 }
@@ -346,7 +385,6 @@ fun ActiveVehicleHeroCard(
                         "$fillCount fills",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 10.sp,
                     )
                 }
             }
@@ -378,6 +416,7 @@ fun ConfirmDialog(
     title: String,
     body: String,
     confirmText: String = "Confirm",
+    dismissText: String = "Cancel",
     destructive: Boolean = false,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -389,21 +428,111 @@ fun ConfirmDialog(
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = { Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         confirmButton = {
-            Button(
+            PrimaryButton(
                 onClick = onConfirm,
-                shape = RoundedCornerShape(12.dp),
-                colors = if (destructive) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                else ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                destructive = destructive,
             ) { Text(confirmText) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(dismissText) }
         },
     )
 }
 
+/**
+ * A dialog with text fields. It moves above the keyboard, and what no longer fits scrolls, so its
+ * buttons stay in reach while typing. On a phone held sideways the keyboard leaves room for little more than
+ * one field, so there the title and buttons scroll too.
+ *
+ * The window always fills the screen. The window of an AlertDialog fits its content and is centred, so making
+ * room for the keyboard moves the window itself, and it can come to rest with its buttons still covered.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EmptyStateCard(title: String, message: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+fun InputDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    spacing: Dp = 8.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(decorFitsSystemWindows = false),
+    ) {
+        // DialogProperties can't ask for this: without the default width it sizes the content by the screen, which
+        // is taller than the window where the system bars take their share, and the bottom ends up covered.
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        DisposableEffect(window) {
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            onDispose {}
+        }
+        // Taken from the screen, not from the room the keyboard leaves: changing it while typing could lose the focus.
+        val isShortScreen = LocalConfiguration.current.screenHeightDp < 480
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val currentOnDismiss by rememberUpdatedState(onDismissRequest)
+            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { currentOnDismiss() } })
+            Surface(
+                modifier = Modifier
+                    .safeDrawingPadding()
+                    .padding(horizontal = 24.dp, vertical = if (isShortScreen) 4.dp else 16.dp)
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .semantics { paneTitle = title },
+                shape = AlertDialogDefaults.shape,
+                color = AlertDialogDefaults.containerColor,
+                tonalElevation = AlertDialogDefaults.TonalElevation,
+            ) {
+                val scroll = rememberScrollState()
+                Column(
+                    if (isShortScreen) Modifier.verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 12.dp) else Modifier.padding(24.dp)
+                ) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, color = AlertDialogDefaults.titleContentColor)
+                    Spacer(Modifier.height(16.dp))
+                    CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.textContentColor) {
+                        ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                            Column(
+                                modifier = if (isShortScreen) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                                verticalArrangement = Arrangement.spacedBy(spacing),
+                                content = content,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    FlowRow(
+                        modifier = Modifier.align(Alignment.End),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        dismissButton?.invoke()
+                        confirmButton()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Shown wherever a screen needs a vehicle and there is none yet. */
+@Composable
+fun NoVehicleState(onAddVehicle: () -> Unit) {
+    EmptyStateCard(
+        title = "Add a vehicle first",
+        message = "Fuel, costs, trips and reminders are kept separately for each vehicle.",
+        actionLabel = "Add vehicle",
+        onAction = onAddVehicle,
+    )
+}
+
+@Composable
+fun EmptyStateCard(
+    title: String,
+    message: String,
+    actionLabel: String? = null,
+    icon: ImageVector = Icons.Default.DirectionsCar,
+    onAction: (() -> Unit)? = null,
+) {
     PremiumCard {
         Column(
             modifier = Modifier.padding(22.dp),
@@ -411,7 +540,7 @@ fun EmptyStateCard(title: String, message: String, actionLabel: String? = null, 
             horizontalAlignment = Alignment.Start,
         ) {
             IconSquircle(
-                icon = Icons.Default.DirectionsCar,
+                icon = icon,
                 backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
                 iconTint = MaterialTheme.colorScheme.secondary,
                 size = 44.dp,
@@ -422,10 +551,8 @@ fun EmptyStateCard(title: String, message: String, actionLabel: String? = null, 
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(2.dp))
-                Button(
+                PrimaryButton(
                     onClick = onAction,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                 ) {
                     Text(actionLabel)
                 }
@@ -434,7 +561,65 @@ fun EmptyStateCard(title: String, message: String, actionLabel: String? = null, 
     }
 }
 
+private const val TABLE_PAGE_SIZE = 100
+private const val CHART_COLUMN_PX = 2f
+
 data class ChartPoint(val label: String, val value: Double)
+
+/** The value range a chart draws. [fraction] maps a value to its height, from 0 (bottom) to 1 (top). */
+internal data class ChartAxis(val bottom: Double, val top: Double) {
+    val middle: Double get() = (bottom + top) / 2
+    fun fraction(value: Double): Float = ((value - bottom) / (top - bottom)).toFloat().coerceIn(0f, 1f)
+}
+
+/**
+ * Bars must start at zero, or their lengths mislead. Lines fit the data instead, and a flat
+ * series gets headroom on both sides so it runs through the middle of the chart.
+ */
+internal fun chartAxis(values: List<Double>, startAtZero: Boolean): ChartAxis {
+    val max = values.max()
+    if (startAtZero) return ChartAxis(0.0, if (max > 0) max else 1.0)
+    val min = values.min()
+    val isFlat = max - min < 1e-9
+    val headroom = if (isFlat) abs(max).times(0.1).coerceAtLeast(1.0) else 0.0
+    return ChartAxis(min - headroom, max + headroom)
+}
+
+/** Every label when few bars leave room for it, otherwise first, middle and last. */
+internal fun chartLabels(labels: List<String>, isBar: Boolean): List<String> = when {
+    labels.size <= 3 || (isBar && labels.size <= 6) -> labels
+    // Evenly spread labels only line up with evenly spread points, so skip the middle one if there isn't one.
+    labels.size % 2 == 0 -> listOf(labels.first(), labels.last())
+    else -> listOf(labels.first(), labels[labels.size / 2], labels.last())
+}
+
+/**
+ * The values a line needs when drawn over [columns] columns: the first, the last, and the lowest and highest in
+ * each column. A GPS trip has far more points than a phone has pixels, and drawing them all makes scrolling stutter.
+ */
+internal fun chartLineIndices(values: List<Double>, columns: Int): List<Int> {
+    if (columns < 1 || values.size <= columns * 2) return values.indices.toList()
+    return buildSet {
+        add(0)
+        for (column in 0 until columns) {
+            val from = (column.toLong() * values.size / columns).toInt()
+            val until = ((column + 1L) * values.size / columns).toInt()
+            val low = (from until until).minBy { values[it] }
+            val high = (from until until).maxBy { values[it] }
+            add(minOf(low, high))
+            add(maxOf(low, high))
+        }
+        add(values.lastIndex)
+    }.toList()
+}
+
+private fun formatAxisValue(value: Double, axis: ChartAxis): String =
+    formatNumber(BigDecimal(value), maxDecimals = if (axis.top >= 1000) 0 else 1)
+
+@Composable
+private fun AxisLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+}
 
 /**
  * Accessible line/bar chart with dashed reference gridlines, soft area gradient,
@@ -448,6 +633,7 @@ fun ChartWithTableToggle(
     isBar: Boolean = false,
 ) {
     var showTable by remember { mutableStateOf(false) }
+    var visibleRows by remember { mutableIntStateOf(TABLE_PAGE_SIZE) }
     val lineColor = MaterialTheme.colorScheme.secondary
     val barStart = MaterialTheme.colorScheme.secondary
     val barEnd = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
@@ -459,7 +645,7 @@ fun ChartWithTableToggle(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Unit: $unitLabel", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(unitLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FilledTonalIconButton(
                     onClick = { showTable = !showTable },
@@ -486,23 +672,28 @@ fun ChartWithTableToggle(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        points.forEachIndexed { i, pt ->
+                        points.take(visibleRows).forEachIndexed { i, pt ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(pt.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${"%.2f".format(pt.value)} $unitLabel", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text("${formatNumber(BigDecimal(pt.value))} $unitLabel", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                             }
                             if (i < points.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        }
+                        // A GPS trip has thousands of points. Showing them all at once would freeze the app.
+                        if (points.size > visibleRows) {
+                            TextButton(onClick = { visibleRows += TABLE_PAGE_SIZE }, modifier = Modifier.fillMaxWidth()) {
+                                Text("${stringResource(R.string.logs_load_more)} (${points.size - visibleRows})")
+                            }
                         }
                     }
                 }
             } else {
                 val minV = points.minOf { it.value }
                 val maxV = points.maxOf { it.value }
-                val span = (maxV - minV).let { if (it <= 1e-9) 1.0 else it }
-                val midV = minV + (maxV - minV) / 2.0
+                val axis = chartAxis(points.map { it.value }, startAtZero = isBar)
 
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(
@@ -510,9 +701,9 @@ fun ChartWithTableToggle(
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End,
                     ) {
-                        Text("%.1f".format(maxV), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                        Text("%.1f".format(midV), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                        Text("%.1f".format(minV), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        AxisLabel(formatAxisValue(axis.top, axis))
+                        AxisLabel(formatAxisValue(axis.middle, axis))
+                        AxisLabel(formatAxisValue(axis.bottom, axis))
                     }
 
                     Canvas(
@@ -531,10 +722,9 @@ fun ChartWithTableToggle(
                         if (isBar) {
                             val gap = w / points.size.coerceAtLeast(1)
                             val barW = (gap * 0.56f).coerceAtLeast(6f)
-                            val maxBar = maxV.coerceAtLeast(1e-6)
                             val brush = Brush.verticalGradient(listOf(barStart, barEnd))
                             points.forEachIndexed { idx, pt ->
-                                val bh = ((pt.value / maxBar) * (h - 16f)).toFloat().coerceAtLeast(4f)
+                                val bh = (axis.fraction(pt.value) * (h - 10f)).coerceAtLeast(4f)
                                 drawRoundRect(
                                     brush = brush,
                                     topLeft = Offset(idx * gap + (gap - barW) / 2f, h - bh),
@@ -549,9 +739,10 @@ fun ChartWithTableToggle(
                         } else {
                             val linePath = Path()
                             val areaPath = Path()
-                            val coords = points.mapIndexed { idx, pt ->
+                            val coords = chartLineIndices(points.map { it.value }, columns = (w / CHART_COLUMN_PX).toInt()).map { idx ->
+                                val pt = points[idx]
                                 val x = idx.toFloat() / (points.size - 1) * (w - 20f) + 10f
-                                val y = h - 12f - (((pt.value - minV) / span) * (h - 24f)).toFloat()
+                                val y = h - 10f - axis.fraction(pt.value) * (h - 20f)
                                 Offset(x, y)
                             }
                             coords.forEachIndexed { idx, pt ->
@@ -578,32 +769,34 @@ fun ChartWithTableToggle(
                             )
                             val radius = if (coords.size > 20) 4.5f else 6.5f
                             val ringStroke = if (coords.size > 20) 2.5f else 3.5f
-                            coords.forEach { pt ->
-                                drawCircle(color = surfaceColor, radius = radius, center = pt)
-                                drawCircle(color = lineColor, radius = radius, center = pt, style = Stroke(width = ringStroke))
+                            // Rings that would overlap only hide the line.
+                            if ((w - 20f) / (points.size - 1) >= radius * 2) {
+                                coords.forEach { pt ->
+                                    drawCircle(color = surfaceColor, radius = radius, center = pt)
+                                    drawCircle(color = lineColor, radius = radius, center = pt, style = Stroke(width = ringStroke))
+                                }
                             }
                         }
                     }
                 }
 
-                if (points.size >= 2) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(start = 32.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(points.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                        if (points.size >= 4) {
-                            Text(points[points.size / 2].label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                        }
-                        Text(points.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                    }
+                val labels = chartLabels(points.map { it.label }, isBar)
+                val isOneLabelPerBar = isBar && labels.size == points.size
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 32.dp),
+                    horizontalArrangement = if (isOneLabelPerBar) Arrangement.SpaceAround else Arrangement.SpaceBetween,
+                ) {
+                    labels.forEach { AxisLabel(it) }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     StatusPill(
-                        text = "Min: ${"%.2f".format(minV)} $unitLabel",
+                        text = "Min: ${formatNumber(BigDecimal(minV))} $unitLabel",
                         backgroundColor = MaterialTheme.colorScheme.surfaceContainer,
                         textColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     StatusPill(
-                        text = "Max: ${"%.2f".format(maxV)} $unitLabel",
+                        text = "Max: ${formatNumber(BigDecimal(maxV))} $unitLabel",
                         backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
                         textColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -611,15 +804,6 @@ fun ChartWithTableToggle(
             }
         }
     }
-}
-
-fun formatDistance(metres: Long, unit: DistanceUnit): String =
-    "${unit.fromMetres(metres).setScale(1, RoundingMode.HALF_EVEN).plain()} ${unit.label}"
-
-fun formatMoney(amount: String?, currency: String, privacyMode: Boolean = false): String = when {
-    privacyMode -> "••• $currency"
-    amount == null -> "Unknown"
-    else -> "${BigDecimal(amount).setScale(2, RoundingMode.HALF_EVEN).plain()} $currency"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -631,22 +815,19 @@ fun DateTimeSelectorRow(
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
-    val dateFmt = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
     val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
     Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(
+        SecondaryButton(
             onClick = { showDatePicker = true },
-            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f),
         ) {
             Icon(Icons.Default.CalendarToday, contentDescription = "Pick date", modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text(dateTime.format(dateFmt))
+            Text(formatDay(dateTime.toString(), currentLocale()))
         }
-        OutlinedButton(
+        SecondaryButton(
             onClick = { showTimePicker = true },
-            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.weight(1f),
         ) {
             Icon(Icons.Default.Schedule, contentDescription = "Pick time", modifier = Modifier.size(16.dp))
@@ -690,4 +871,89 @@ fun DateTimeSelectorRow(
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickerField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    optional: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val parsed = remember(value) { runCatching { java.time.LocalDate.parse(value.trim()) }.getOrNull() }
+    val isError = value.isNotBlank() && parsed == null
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        isError = isError,
+        supportingText = if (isError) {
+            { Text("Use YYYY-MM-DD or tap calendar") }
+        } else null,
+        singleLine = true,
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (optional && value.isNotBlank()) {
+                    IconButton(onClick = { onValueChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear date")
+                    }
+                }
+                IconButton(onClick = { showPicker = true }) {
+                    Icon(Icons.Default.CalendarToday, contentDescription = "Pick date")
+                }
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    )
+
+    if (showPicker) {
+        val initDate = parsed ?: java.time.LocalDate.now()
+        val initMillis = initDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initMillis)
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let {
+                        val sel = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        onValueChange(sel.toString())
+                    }
+                    showPicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+}
+
+fun humanizeFillKind(raw: String): String = when (raw.uppercase()) {
+    "FULL" -> "Full"
+    "PARTIAL" -> "Partial"
+    "VIRTUAL" -> "By gauge"
+    "UNKNOWN" -> "Unknown"
+    else -> raw.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+fun humanizeStatus(raw: String): String = when (raw.uppercase()) {
+    "RECORDING" -> "Recording"
+    "PAUSED" -> "Paused"
+    "RECOVERABLE" -> "Interrupted"
+    "SAVED" -> "Saved"
+    "REVIEW" -> "Needs Review"
+    "ACTIVE" -> "Active"
+    "COMPLETED" -> "Completed"
+    "UNRESOLVED" -> "Needs Info"
+    "DUE" -> "Due"
+    "URGENT" -> "Soon"
+    "UPCOMING" -> "Upcoming"
+    "NONE" -> "Scheduled"
+    "DRAFT" -> "Draft"
+    "ACTUAL" -> "Actual"
+    else -> raw.lowercase().replaceFirstChar { it.uppercase() }
 }
