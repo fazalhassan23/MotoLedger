@@ -1,5 +1,7 @@
 package com.personal.vehicleledger.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,12 +32,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
 /**
@@ -78,7 +87,12 @@ private fun FormError(message: String) {
     }
 }
 
-/** One-line number input. A non-null [error] replaces [hint] and marks the field. */
+/**
+ * One-line number input. A non-null [error] replaces [hint] and marks the field.
+ *
+ * Set [isSuggestion] while [value] was filled in by the app. Tapping the field then selects it all, so
+ * that typing replaces it instead of adding to it. A second tap places the cursor as usual.
+ */
 @Composable
 fun NumberField(
     value: String,
@@ -87,12 +101,26 @@ fun NumberField(
     modifier: Modifier = Modifier,
     hint: String? = null,
     error: String? = null,
+    isSuggestion: Boolean = false,
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val supporting = error ?: hint
+    var field by remember { mutableStateOf(TextFieldValue(value)) }
+    if (field.text != value) field = field.copy(text = value)
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    // As an effect, so that it runs after the tap has placed the cursor.
+    LaunchedEffect(focused) {
+        if (focused && isSuggestion) field = field.copy(selection = TextRange(0, field.text.length))
+    }
     OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = field,
+        onValueChange = {
+            val textChanged = it.text != field.text
+            field = it
+            if (textChanged) onValueChange(it.text)
+        },
+        interactionSource = interactions,
         label = { Text(label) },
         isError = error != null,
         supportingText = supporting?.let { { Text(it) } },

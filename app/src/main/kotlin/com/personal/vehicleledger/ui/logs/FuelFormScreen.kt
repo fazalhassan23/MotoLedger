@@ -385,6 +385,7 @@ private fun AmountFields(
                 else -> null
             },
             error = errors[FuelField.UNIT_PRICE],
+            isSuggestion = !input.unitPriceTyped,
             modifier = Modifier.weight(1f),
         )
     }

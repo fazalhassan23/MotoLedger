@@ -106,6 +106,8 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        // Compresses the map and text reading code, which halves the APK. The phone unpacks it when installing.
+        jniLibs.useLegacyPackaging = true
     }
 
     sourceSets.getByName("test").resources.srcDir("schemas")

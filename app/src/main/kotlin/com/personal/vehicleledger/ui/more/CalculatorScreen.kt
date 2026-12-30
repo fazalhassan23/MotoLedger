@@ -165,7 +165,8 @@ fun CalculatorScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {},
 
 @Composable
 private fun CalculatorField(value: String, onValueChange: (String) -> Unit, label: String, hint: String? = null) {
-    NumberField(value = value, onValueChange = onValueChange, label = label, hint = hint, modifier = Modifier.fillMaxWidth())
+    // Only a number the app filled in has a hint, saying where it is from.
+    NumberField(value = value, onValueChange = onValueChange, label = label, hint = hint, isSuggestion = hint != null, modifier = Modifier.fillMaxWidth())
 }
 
 /** The first line is the answer, any further lines are supporting detail. */
