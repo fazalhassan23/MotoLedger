@@ -2,6 +2,7 @@ package com.personal.vehicleledger
 
 import android.app.Application
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.MediaStoreManager
 import com.personal.vehicleledger.data.PreferencesRepository
@@ -18,8 +19,11 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.personal.vehicleledger.support.CrashReportStore
 import com.personal.vehicleledger.tracking.WorkScheduler
+import com.personal.vehicleledger.widgets.QuickTripWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class AppContainer(
@@ -67,7 +71,14 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
             }
         }
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { container.db.tripDao().markInterruptedSessions(appStartedMs) }
+            val tripDao = container.db.tripDao()
+            runCatching { tripDao.markInterruptedSessions(appStartedMs) }
+            // Trips also start and end from the tile, the notification and Bluetooth, so the widget follows the database.
+            runCatching {
+                tripDao.observeActiveSession().map { it?.status }.distinctUntilChanged().collect {
+                    QuickTripWidget().updateAll(this@VehicleLedgerApp)
+                }
+            }
         }
     }
 }

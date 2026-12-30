@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Smaller download**: The app is about half the size to download, with one file for all phones. Android unpacks it when installing, so it takes about the same space on the phone as before.
+- **Fixed (fuel price)**: Tapping a price or fuel economy that the app filled in selects it, so typing replaces it. Before, typing 3.2 over a price of 3 could save 33.2.
+- **Fixed (Quick Trip widget)**: It shows when a trip is recording, paused or interrupted, however the trip was started. Before, it could keep saying "Start / Manage Trip".
 - **Added (F-Droid)**: A version without Google's libraries, for F-Droid. It records trips with Android's own GPS and reads receipts with Tesseract. The GitHub and Google Play version works as before.
 - **Added (license)**: MotoLedger is now under the GNU General Public License, version 3.
 - **Fixed (trip map)**: The ride line now sits on the roads it followed. It was drawn separately from the map before, with its own centre and zoom. Dragging and zooming move both together, on saved trips and in the live tracker.

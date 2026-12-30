@@ -25,7 +25,7 @@ On Google Play, use Play App Signing. Google then holds the key that signs insta
 5. Upload `app-standard-release.apk` to a GitHub release, or `app-standard-release.aab` to Google Play. Keep `app/build/outputs/mapping/standardRelease/mapping.txt` to read crash logs.
 6. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (at most 500 characters) before tagging the release as `v<versionName>`. F-Droid builds from the tag.
 
-Release builds contain ARM code only, which keeps the APK about as small as before the map was added. An emulator needs a system image that can run ARM apps, or a debug build. On emulators the map shows no place names, a [known MapLibre problem](https://github.com/maplibre/maplibre-native/issues/3648); check those on a phone.
+Release builds contain ARM code only, which keeps the APK about as small as before the map was added. An emulator needs a system image that can run ARM apps, or a debug build. The map and text reading code is compressed in the APK (`useLegacyPackaging`), which halves the download. Android unpacks it for the phone's own type when installing. On emulators the map shows no place names, a [known MapLibre problem](https://github.com/maplibre/maplibre-native/issues/3648); check those on a phone.
 
 ## Moving records from 1.x
 
