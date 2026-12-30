@@ -11,7 +11,6 @@ import androidx.core.content.ContextCompat
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.android.gms.location.LocationServices
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.personal.vehicleledger.data.AppPreferences
 import com.personal.vehicleledger.data.LedgerRepository
@@ -23,6 +22,7 @@ import com.personal.vehicleledger.importexport.ApprovedImportPlan
 import com.personal.vehicleledger.importexport.ImportPreview
 import com.personal.vehicleledger.importexport.ReconciliationReport
 import com.personal.vehicleledger.providers.CapabilityEntry
+import com.personal.vehicleledger.providers.DeviceServices
 import com.personal.vehicleledger.providers.OcrScanResult
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderHttp
@@ -38,12 +38,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlin.coroutines.resume
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -730,19 +728,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasFine || hasCoarse) {
             val live = withTimeoutOrNull(1500L) {
-                suspendCancellableCoroutine<GeoPoint?> { cont ->
-                    runCatching {
-                        LocationServices.getFusedLocationProviderClient(ctx).lastLocation
-                            .addOnSuccessListener { loc ->
-                                if (cont.isActive) cont.resume(loc?.let { GeoPoint(it.latitude, it.longitude) })
-                            }
-                            .addOnFailureListener {
-                                if (cont.isActive) cont.resume(null)
-                            }
-                    }.onFailure {
-                        if (cont.isActive) cont.resume(null)
-                    }
-                }
+                DeviceServices.lastLocation(ctx)?.let { GeoPoint(it.latitude, it.longitude) }
             }
             if (live != null) return live
         }
@@ -950,7 +936,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun capabilityMatrix(): List<CapabilityEntry> {
         val prefs = prefsFlow.value
         return listOf(
-            CapabilityEntry("Receipt OCR (Latin)", "ML Kit Bundled Offline", ProviderCapability.READY, "Offline camera/photo recognition; Bengali requires manual edit."),
+            CapabilityEntry("Receipt OCR (Latin)", "${DeviceServices.TEXT_READER}, offline", ProviderCapability.READY, "Offline camera/photo recognition; Bengali requires manual edit."),
             CapabilityEntry("Weather Enrichment", "Open-Meteo", container.weatherProvider.capability(prefs.weatherOptIn), "Opt-in current & historical archive."),
             CapabilityEntry("Station POIs", "Overpass / OSM", container.stationProviders.poiCapability(prefs.stationOverpassOptIn), "Local stations always offline; OSM POIs opt-in."),
             CapabilityEntry("Live Fuel Prices (BD)", "Configurable Feed", container.stationProviders.livePriceFeedCapability(prefs.customPriceFeedUrl), "No default live Bangladesh price dataset; local ledger active."),

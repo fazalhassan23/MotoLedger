@@ -9,22 +9,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Build
-import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import androidx.room.withTransaction
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
 import com.personal.vehicleledger.MainActivity
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.VehicleLedgerApp
@@ -32,6 +23,7 @@ import com.personal.vehicleledger.data.db.TrackingSessionEntity
 import com.personal.vehicleledger.data.db.TripEntity
 import com.personal.vehicleledger.data.db.TripPointEntity
 import com.personal.vehicleledger.data.db.TripStopEntity
+import com.personal.vehicleledger.providers.DeviceServices
 import com.pvl.domain.FilterConfig
 import com.pvl.domain.Geo
 import com.pvl.domain.GeoPoint
@@ -55,14 +47,11 @@ import kotlin.math.round
 /**
  * FR-12 foreground GPS trip recording service.
  * Enforces single active session via DB partial unique index, supports pause/resume/stop/discard,
- * and falls back from FusedLocationProvider to platform LocationManager when needed.
+ * and gets its positions from the build flavor, see [DeviceServices].
  */
 class TripTrackingService : LifecycleService() {
     private val app by lazy { application as VehicleLedgerApp }
-    private var fusedClient: FusedLocationProviderClient? = null
-    private var fusedCallback: LocationCallback? = null
-    private var platformManager: LocationManager? = null
-    private var platformListener: LocationListener? = null
+    private val locationUpdates by lazy { DeviceServices.locationUpdates(this, ::onNewLocation) }
     private val acceptedSamples = mutableListOf<GpsSample>()
     private val wrongStart = WrongStartDetector()
     private val stillness = StillnessFilter()
@@ -470,37 +459,13 @@ class TripTrackingService : LifecycleService() {
         val coarse = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) return
         try {
-            val client = LocationServices.getFusedLocationProviderClient(this).also { fusedClient = it }
-            // No minimum distance: a phone that stays put must still report, or its stop goes unnoticed.
-            // StillnessFilter keeps those fixes from being written one by one.
-            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L).build()
-            val cb = object : LocationCallback() {
-                override fun onLocationResult(res: LocationResult) {
-                    res.locations.forEach { onNewLocation(it) }
-                }
-            }.also { fusedCallback = it }
-            client.requestLocationUpdates(req, cb, Looper.getMainLooper())
+            locationUpdates.start()
         } catch (_: SecurityException) {
             stopSelf()
-        } catch (_: Throwable) {
-            // Fallback to platform LocationManager
-            val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-            platformManager = lm
-            val listener = LocationListener { loc -> onNewLocation(loc) }.also { platformListener = it }
-            try {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5_000L, 0f, listener, Looper.getMainLooper())
-            } catch (_: SecurityException) {
-                stopSelf()
-            }
         }
     }
 
-    private fun stopLocationUpdates() {
-        fusedCallback?.let { fusedClient?.removeLocationUpdates(it) }
-        fusedCallback = null
-        platformListener?.let { platformManager?.removeUpdates(it) }
-        platformListener = null
-    }
+    private fun stopLocationUpdates() = locationUpdates.stop()
 
     private fun onNewLocation(loc: Location) {
         lifecycleScope.launch(Dispatchers.IO) {

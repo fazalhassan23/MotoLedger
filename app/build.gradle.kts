@@ -64,6 +64,25 @@ android {
         }
     }
 
+    // Which app store a build is for. See docs/RELEASING.md.
+    flavorDimensions += "store"
+    productFlavors {
+        // GitHub and Google Play. Uses Google's location and text reading libraries.
+        create("standard") {
+            dimension = "store"
+            isDefault = true
+        }
+        // Free software only, so that F-Droid can build and publish it.
+        create("fdroid") {
+            dimension = "store"
+        }
+    }
+
+    dependenciesInfo {
+        // A block only Google can read. F-Droid refuses APKs that have it.
+        includeInApk = false
+    }
+
     // Static shortcuts need the installed package name, which differs between debug and release.
     applicationVariants.all {
         resValue("string", "shortcut_target_package", applicationId)
@@ -135,8 +154,9 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.coroutines.android)
 
-    implementation(libs.play.location)
-    implementation(libs.mlkit.text)
+    "standardImplementation"(libs.play.location)
+    "standardImplementation"(libs.mlkit.text)
+    "fdroidImplementation"(libs.tesseract)
     // ListenableFuture, used in CameraX signatures. Already in the app through androidx.car.app.
     compileOnly(libs.guava)
     implementation(libs.camerax.core)

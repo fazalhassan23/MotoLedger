@@ -33,7 +33,9 @@ These are off until you turn them on or set them up. Each request goes from your
 
 ## Reading receipts and odometers
 
-Photos are read on your phone by Google ML Kit. The photos and the text in them are not sent to Google. ML Kit does send Google technical data about its own use, such as device model, app version, an installation identifier, performance figures and error codes. See [Google's ML Kit disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
+Photos are read on your phone. The version from F-Droid uses Tesseract, which sends nothing.
+
+The version from GitHub and Google Play uses Google ML Kit. The photos and the text in them are not sent to Google. ML Kit does send Google technical data about its own use, such as device model, app version, an installation identifier, performance figures and error codes. See [Google's ML Kit disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
 
 ## Crash reports and feedback
 

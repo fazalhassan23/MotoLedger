@@ -33,6 +33,7 @@ import com.personal.vehicleledger.BuildConfig
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.SecureCredentialStore
+import com.personal.vehicleledger.providers.DeviceServices
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RemoteBackupMeta
@@ -660,7 +661,7 @@ fun SettingsScreen(vm: MainViewModel, state: MainUiState, onBack: () -> Unit) {
                 "• Fuel economy is measured from one full tank to the next, so it appears after your second full fill-up. Partial fills in between are counted.\n" +
                     "• If you forgot to log a fill-up, say so on the next one. That stretch is then left out instead of guessed.\n" +
                     "• Your records stay on this phone unless you export them or turn on an online service. There is no account.\n" +
-                    "• Receipt and odometer photos are read on this phone by Google ML Kit. The photos aren't sent to Google, but ML Kit sends it technical data about its own use.\n" +
+                    "• ${DeviceServices.PHOTO_PRIVACY}\n" +
                     "• MotoLedger ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
             )

@@ -14,4 +14,4 @@
    - Core ledger, migration, backups, analytics, reports, calculator, and manual trips must work 100% offline with zero API keys.
    - External providers (weather, POIs, routing, cloud OAuth, live price feeds) must report explicit capability status (`READY`, `NOT_CONFIGURED`, `OPT_IN_DISABLED`, `OFFLINE`, `UNSUPPORTED`) and never fabricate live data.
 5. **Verification**:
-   - Run `:core:domain:test :core:domain:jacocoTestReport`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:assembleDebug` (and `:app:assembleRelease` + `apksigner verify` when signing config is present) and record exact observed outputs in `docs/TEST_REPORT.md`.
+   - Run `:core:domain:test :core:domain:jacocoTestReport`, `:app:testStandardDebugUnitTest`, `:app:testFdroidDebugUnitTest`, `:app:lintStandardDebug`, `:app:lintFdroidDebug`, and `:app:assembleDebug` (and `:app:assembleRelease` + `apksigner verify` when signing config is present) and record exact observed outputs in `docs/TEST_REPORT.md`.

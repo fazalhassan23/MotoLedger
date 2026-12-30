@@ -17,12 +17,13 @@ On Google Play, use Play App Signing. Google then holds the key that signs insta
 2. Copy `keystore.properties.example` to `keystore.properties` and fill it in. Without it, the release build comes out unsigned.
 3. Build and check:
    ```sh
-   ./gradlew :core:domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:bundleRelease
-   apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+   ./gradlew :core:domain:test :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest :app:lintStandardDebug :app:assembleStandardRelease :app:bundleStandardRelease
+   apksigner verify --print-certs app/build/outputs/apk/standard/release/app-standard-release.apk
    ```
    The SHA-256 must match the one above.
 4. Install the APK on a phone and check fuel entry, trip recording, the camera, and backup and restore. Also check that the keyboard and system bars cover nothing, with both gesture and three-button navigation.
-5. Upload `app-release.apk` to a GitHub release, or `app-release.aab` to Google Play. Keep `app/build/outputs/mapping/release/mapping.txt` to read crash logs.
+5. Upload `app-standard-release.apk` to a GitHub release, or `app-standard-release.aab` to Google Play. Keep `app/build/outputs/mapping/standardRelease/mapping.txt` to read crash logs.
+6. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (at most 500 characters) before tagging the release as `v<versionName>`. F-Droid builds from the tag.
 
 Release builds contain ARM code only, which keeps the APK about as small as before the map was added. An emulator needs a system image that can run ARM apps, or a debug build. On emulators the map shows no place names, a [known MapLibre problem](https://github.com/maplibre/maplibre-native/issues/3648); check those on a phone.
 
@@ -47,3 +48,13 @@ API keys and cloud sign-ins are left out of backups on purpose and need to be en
 - Foreground service declaration: type `location`, used to record a trip the user starts, with a visible notification. Google asks for a short video of it.
 - The app includes an Android Auto screen, so Google also reviews it against the car app rules.
 - The trip map uses OpenFreeMap, which is free, needs no key and has no set limit, but may stop [without notice](https://openfreemap.org/tos/). Trips then show the offline trail. The two style addresses are in `OnlineTripMap.kt`. A new provider also needs a new consent setting, so people are asked again, and an update to PRIVACY.md.
+
+## F-Droid
+
+F-Droid builds the `fdroid` version from the source at the release tag. It accepts [only free software](https://f-droid.org/en/docs/Inclusion_Policy/), so Google's libraries must stay out of that version. CI checks this.
+
+- Store text and pictures are in `fastlane/metadata/android/en-US/`. F-Droid reads them from the tag too.
+- The recipe goes into the [fdroiddata](https://gitlab.com/fdroid/fdroiddata) repository, as described in [their guide](https://f-droid.org/docs/Inclusion_How-To/). `./gradlew :app:assembleFdroidRelease` is the build it runs.
+- The build is [reproducible](https://f-droid.org/docs/Reproducible_Builds/): two copies of the source in different folders gave the same file, byte for byte. F-Droid can therefore compare its own build with ours and publish ours, signed with the key above. People can then update between the F-Droid, GitHub and Google Play versions without a new install.
+- For that, every GitHub release also needs the signed `fdroid` APK, named `MotoLedger-<versionName>-fdroid.apk`. Build it from a clean clone of the release tag with `./gradlew --no-build-cache :app:assembleFdroidRelease`, because the APK records the commit it was built from.
+- If F-Droid can't get the same file, remove `Binaries` and `AllowedAPKSigningKeys` from the recipe. F-Droid then signs with its own key, and moving between versions takes a backup, an uninstall and a restore. Decide this before the first F-Droid release, because the key can't be changed later.

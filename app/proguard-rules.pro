@@ -36,6 +36,10 @@
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
 
+# Tesseract (fdroid flavor) is called from native code
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }
+
 # WorkManager, Glance AppWidgets, Android Auto, TileService & Tracking Services
 -keep class * extends androidx.work.ListenableWorker { public <init>(...); }
 -keep class com.personal.vehicleledger.widgets.** { *; }
