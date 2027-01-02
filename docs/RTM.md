@@ -25,7 +25,7 @@
 | FR-01 | Garage (vehicles, tanks, glovebox vault, archive) | `LedgerRepository.kt`, `GarageScreen.kt`, `VehicleGloveboxDialog.kt` | `DatabaseAndLedgerTest` (incl. Glovebox deduplication & GC) | Implemented & Tested |
 | FR-02 | Tanks, bi-fuel switcher, dimensional unit isolation | `Units.kt`, `Entities.kt`, `HomeScreen.kt`, `GarageScreen` | `UnitsTest`, `GpxAndArchiveTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-03 | Odometer stream, chronology, reset segments | `Odometer.kt`, `LedgerRepository.kt` | `OdometerTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
-| FR-04 | Dashboard & unified timeline | `HomeScreen.kt`, `LogsAndForms.kt` | `EndToEndInstrumentationTest` (`e2e_01`, `e2e_02`) | Implemented & Emulator-Tested |
+| FR-04 | Dashboard & unified timeline | `HomeScreen.kt`, `LogsScreen.kt` | `EndToEndInstrumentationTest` (`e2e_01`, `e2e_02`) | Implemented & Emulator-Tested |
 | FR-05 | Fuel entry, price triangle, full/partial/virtual/missed | `Consumption.kt`, `FuelFormScreen` | `ConsumptionEngineTest`, `PriceMathTest`, `e2e_01` | Implemented & Emulator-Tested |
 | FR-06 | Fuel log, middle-edit/delete recalculation | `LedgerRepository.kt`, `LogsScreen` | `DatabaseAndLedgerTest`, `e2e_01` | Implemented & Emulator-Tested |
 | FR-07 | CameraX scanner & offline bilingual receipt/odometer OCR | `CameraScannerDialog.kt`, `ReceiptParser`, `ReceiptOcrEngine.kt` | `ReceiptParserTest` (EN/BN/CNG/Odo) | Implemented & Tested (Parser); Camera Optics Pending Physical Device |

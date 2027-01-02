@@ -1,5 +1,14 @@
 # Test & Verification Report
 
+## Code cleanup, security check and receipt units (2027-01-02)
+
+In a Linux cloud container (JDK 17, SDK 36), once after the last code change:
+
+- `:core:domain:test :core:domain:jacocoTestReport :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest :app:lintStandardDebug :app:lintFdroidDebug :app:assembleDebug :app:compileStandardDebugAndroidTestKotlin :app:assembleStandardRelease :app:assembleFdroidRelease`: `BUILD SUCCESSFUL in 15m 24s`. Domain `96`, `standard` `199` and `fdroid` `202` tests, `0` failures. Lint: `0` errors and `45` warnings in each version.
+- Unsigned release APKs: `standard` 24.5 MB, `fdroid` 22.5 MB.
+- New tests: `DataSafetyTest`, `HostileFileTest`, the sign-in check in `CloudBackupTest`, and receipt units in `ReceiptParserTest` and `EntryFormInputTest`.
+- Not checked: the app on an emulator or a phone after these changes, a real Google Drive or Dropbox sign-in, and a real receipt in gallons. The new password backup format was only read back by the tests.
+
 ## Suggested prices, trip widget and a smaller APK (2026-12-30)
 
 In a Linux cloud container (JDK 17, SDK 36), and on an Android 10 emulator with the shrunk `standard` release build (built with x86 code for this):
