@@ -1,23 +1,16 @@
 package com.personal.vehicleledger.tracking
 
 import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
-import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import androidx.room.withTransaction
-import com.personal.vehicleledger.MainActivity
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.personal.vehicleledger.data.db.TrackingSessionEntity
@@ -56,9 +49,10 @@ import kotlin.math.round
 class TripTrackingService : LifecycleService() {
     private val app by lazy { application as VehicleLedgerApp }
     private val locationUpdates by lazy { DeviceServices.locationUpdates(this, ::onNewLocation) }
-    private val acceptedSamples = mutableListOf<GpsSample>()
+    private val totals = LiveTripTotals()
     private val wrongStart = WrongStartDetector()
     private val stillness = StillnessFilter()
+    private val notifications by lazy { TripNotifications(this) }
     private var seqCounter = 0
     private var sessionContext: LiveTripSessionContext? = null
     private var runtimeState = TrackingSessionRuntimeState()
@@ -66,11 +60,6 @@ class TripTrackingService : LifecycleService() {
     private var lastNotifUpdateElapsedMs = 0L
     private var btDisconnectJob: Job? = null
     private val sampleMutex = Mutex()
-    private var incrementalDistanceM: Double = 0.0
-    private var incrementalMovingMs: Long = 0L
-    private var stopAnchor: GpsSample? = null
-    private var stopCountedForAnchor: Boolean = false
-    private var incrementalStopsCount: Int = 0
     private val startsLock = Any()
     private var lastStartId = 0
     private var waitingStarts = 0
@@ -81,15 +70,14 @@ class TripTrackingService : LifecycleService() {
             lastStartId = startId
             if (intent?.action == ACTION_START && intent.hasExtra(EXTRA_VEHICLE_ID)) waitingStarts++
         }
-        ensureChannel()
+        notifications.ensureChannel()
         when (intent?.action) {
             ACTION_START -> {
-                btDisconnectJob?.cancel()
-                btDisconnectJob = null
+                cancelBluetoothStop()
                 val vehicleId = intent.getStringExtra(EXTRA_VEHICLE_ID)
                 val trigger = intent.getStringExtra(EXTRA_TRIGGER) ?: "MANUAL"
                 if (vehicleId != null) {
-                    if (!safeStartForeground("Starting trip…", paused = false)) {
+                    if (!safeStartForeground("Starting trip…")) {
                         askToTryAgain(StartTripActivity.startIntent(this, trigger, vehicleId))
                         stopSelf()
                         return START_NOT_STICKY
@@ -98,45 +86,43 @@ class TripTrackingService : LifecycleService() {
                 }
             }
             ACTION_PAUSE -> {
-                btDisconnectJob?.cancel()
-                btDisconnectJob = null
+                cancelBluetoothStop()
                 runInOrder { pauseRecording() }
             }
             ACTION_RESUME -> {
-                btDisconnectJob?.cancel()
-                btDisconnectJob = null
-                if (hydratedTripId == null && !safeStartForeground("Resuming trip…", paused = false)) {
+                cancelBluetoothStop()
+                if (hydratedTripId == null && !safeStartForeground("Resuming trip…")) {
                     askToTryAgain(StartTripActivity.resumeIntent(this))
                     stopSelf()
                     return START_NOT_STICKY
                 }
                 runInOrder { resumeRecording() }
             }
-            ACTION_BT_RECONNECTED -> {
-                btDisconnectJob?.cancel()
-                btDisconnectJob = null
-            }
+            ACTION_BT_RECONNECTED -> cancelBluetoothStop()
             ACTION_BT_DISCONNECT_GRACE -> {
                 val policy = intent.getStringExtra(EXTRA_DISCONNECT_POLICY) ?: "STOP"
                 val graceSec = intent.getIntExtra(EXTRA_GRACE_SECONDS, 120).coerceAtLeast(0)
-                btDisconnectJob?.cancel()
+                cancelBluetoothStop()
                 btDisconnectJob = lifecycleScope.launch(Dispatchers.IO) {
                     if (graceSec > 0) delay(graceSec * 1000L)
                     if (policy == "PAUSE") pauseRecording() else stopAndFinalize(discard = false)
                 }
             }
             ACTION_STOP -> {
-                btDisconnectJob?.cancel()
-                btDisconnectJob = null
+                cancelBluetoothStop()
                 runInOrder { stopAndFinalize(discard = false) }
             }
             ACTION_DISCARD -> {
-                btDisconnectJob?.cancel()
-                btDisconnectJob = null
+                cancelBluetoothStop()
                 runInOrder { stopAndFinalize(discard = true) }
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun cancelBluetoothStop() {
+        btDisconnectJob?.cancel()
+        btDisconnectJob = null
     }
 
     /** Takes its place in the queue for [sampleMutex] at once, so a start right after a stop can't overtake it. */
@@ -144,11 +130,8 @@ class TripTrackingService : LifecycleService() {
         lifecycleScope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { command() }
     }
 
-    private fun safeStartForeground(statusText: String, paused: Boolean): Boolean {
-        return runCatching {
-            startForeground(NOTIF_ID, buildBootstrapNotification(statusText, paused))
-        }.isSuccess
-    }
+    private fun safeStartForeground(statusText: String): Boolean =
+        runCatching { startForeground(NOTIF_ID, notifications.starting(statusText)) }.isSuccess
 
     /** A trip that can't be recorded must not fail unnoticed. */
     private fun askToTryAgain(onTap: Intent) = TripPrompt.show(
@@ -158,77 +141,53 @@ class TripTrackingService : LifecycleService() {
         onTap,
     )
 
+    /** Loads what this service needs to know about the trip, when Android restarted the service in the middle of one. */
     private suspend fun ensureHydrated(session: TrackingSessionEntity) {
         val tripId = session.tripId ?: return
         val db = app.container.db
         if (hydratedTripId != tripId) {
-            val allPts = db.tripDao().getPoints(tripId)
-            seqCounter = (allPts.maxOfOrNull { it.seq } ?: -1) + 1
-            acceptedSamples.clear()
-            allPts.filter { it.accepted == 1 }.mapTo(acceptedSamples) {
-                GpsSample(
-                    epochMs = it.capturedMs,
-                    elapsedMs = (it.elapsedNanos ?: (it.capturedMs * 1_000_000L)) / 1_000_000L,
-                    lat = it.latitude,
-                    lon = it.longitude,
-                    accuracyM = it.accuracyM,
-                    speedMps = it.speedMps,
-                    altitudeM = it.altitudeM,
-                    segment = it.segmentNo,
-                )
-            }
-            val parsed = LiveTripNotification.parseRuntimeState(session.stateJson)
-            runtimeState = parsed ?: TrackingSessionRuntimeState(
-                accumulatedActiveMs = if (session.status == "PAUSED") {
-                    ((session.lastCheckpointMs ?: session.startedMs) - session.startedMs).coerceAtLeast(0L)
-                } else {
-                    0L
-                },
-                segmentStartedMs = if (session.status == "RECORDING") session.startedMs else null,
-            )
-            if (acceptedSamples.isNotEmpty() && runtimeState.acceptedPoints == 0) {
-                val stats = TripMath.stats(acceptedSamples)
-                incrementalDistanceM = stats.distanceM
-                incrementalMovingMs = stats.movingMs
-                incrementalStopsCount = stats.stops.size
-                stopAnchor = acceptedSamples.lastOrNull()
-                stopCountedForAnchor = false
+            val points = db.tripDao().getPoints(tripId)
+            seqCounter = (points.maxOfOrNull { it.seq } ?: -1) + 1
+            val samples = points.filter { it.accepted == 1 }.map { it.toGpsSample() }
+            runtimeState = LiveTripNotification.parseRuntimeState(session.stateJson) ?: runtimeStateOf(session)
+            if (samples.isNotEmpty() && runtimeState.acceptedPoints == 0) {
+                val stats = TripMath.stats(samples)
+                totals.restore(samples, stats.distanceM, stats.movingMs, stats.stops.size)
                 runtimeState = runtimeState.copy(
                     distanceM = round(stats.distanceM).toLong(),
                     movingAvgSpeedMps = stats.movingAvgSpeedMps,
                     maxSpeedMps = stats.maxSpeedMps,
                     movingMs = stats.movingMs,
                     stopsCount = stats.stops.size,
-                    lastAccuracyM = acceptedSamples.lastOrNull()?.accuracyM,
-                    acceptedPoints = acceptedSamples.size,
+                    lastAccuracyM = samples.last().accuracyM,
+                    acceptedPoints = samples.size,
                 )
             } else {
-                incrementalDistanceM = runtimeState.distanceM.toDouble()
-                incrementalMovingMs = runtimeState.movingMs
-                incrementalStopsCount = runtimeState.stopsCount
-                stopAnchor = acceptedSamples.lastOrNull()
-                stopCountedForAnchor = false
+                totals.restore(samples, runtimeState.distanceM.toDouble(), runtimeState.movingMs, runtimeState.stopsCount)
             }
-            val trip = db.tripDao().getById(tripId)
+            sessionContext = null
+        }
+        if (sessionContext == null) {
             sessionContext = LiveTripNotification.loadSessionContext(
                 db = db,
                 vehicleId = session.vehicleId,
                 tripId = tripId,
                 trigger = session.trigger,
-                tripStartLocal = trip?.startLocal,
-            )
-            hydratedTripId = tripId
-        } else if (sessionContext == null) {
-            val trip = db.tripDao().getById(tripId)
-            sessionContext = LiveTripNotification.loadSessionContext(
-                db = db,
-                vehicleId = session.vehicleId,
-                tripId = tripId,
-                trigger = session.trigger,
-                tripStartLocal = trip?.startLocal,
+                tripStartLocal = db.tripDao().getById(tripId)?.startLocal,
             )
         }
+        hydratedTripId = tripId
     }
+
+    /** For sessions written before the running totals were saved with them. */
+    private fun runtimeStateOf(session: TrackingSessionEntity) = TrackingSessionRuntimeState(
+        accumulatedActiveMs = if (session.status == "PAUSED") {
+            ((session.lastCheckpointMs ?: session.startedMs) - session.startedMs).coerceAtLeast(0L)
+        } else {
+            0L
+        },
+        segmentStartedMs = if (session.status == "RECORDING") session.startedMs else null,
+    )
 
     private suspend fun startRecording(vehicleId: String, trigger: String) = sampleMutex.withLock {
         synchronized(startsLock) { waitingStarts-- }
@@ -247,8 +206,7 @@ class TripTrackingService : LifecycleService() {
 
         val now = System.currentTimeMillis()
         val vehicle = db.vehicleDao().getById(vehicleId) ?: return@withLock stopUnlessStartedAgain()
-        val zone = ZoneId.of(vehicle.timezone)
-        val localStart = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        val localStart = localIso(now, ZoneId.of(vehicle.timezone))
         val tripId = UUID.randomUUID().toString()
         val sessionId = UUID.randomUUID().toString()
         val initialRuntime = TrackingSessionRuntimeState(accumulatedActiveMs = 0L, segmentStartedMs = now)
@@ -281,13 +239,8 @@ class TripTrackingService : LifecycleService() {
                 )
             )
         }
-        acceptedSamples.clear()
+        totals.clear()
         seqCounter = 0
-        incrementalDistanceM = 0.0
-        incrementalMovingMs = 0L
-        stopAnchor = null
-        stopCountedForAnchor = false
-        incrementalStopsCount = 0
         stillness.finish()
         runtimeState = initialRuntime
         hydratedTripId = tripId
@@ -342,97 +295,89 @@ class TripTrackingService : LifecycleService() {
 
     private suspend fun stopAndFinalize(discard: Boolean) = sampleMutex.withLock {
         stopLocationUpdates()
-        val db = app.container.db
-        val session = db.tripDao().getActiveSession()
-        if (session == null || session.tripId == null) {
-            clearCachedSessionState()
-            stopUnlessStartedAgain()
-            return@withLock
-        }
-        val tripId = session.tripId
-        if (discard) {
-            db.withTransaction {
-                db.tripDao().updateSession(session.copy(status = "ENDED", lastCheckpointMs = System.currentTimeMillis()))
-                db.tripDao().deleteById(tripId)
-            }
-            clearCachedSessionState()
-            stopUnlessStartedAgain()
-            return@withLock
-        }
-
-        recordEndOfStop(session)
-        val pts = db.tripDao().getPoints(tripId).filter { it.accepted == 1 }.map {
-            GpsSample(
-                epochMs = it.capturedMs,
-                elapsedMs = (it.elapsedNanos ?: (it.capturedMs * 1_000_000L)) / 1_000_000L,
-                lat = it.latitude,
-                lon = it.longitude,
-                accuracyM = it.accuracyM,
-                speedMps = it.speedMps,
-                altitudeM = it.altitudeM,
-                segment = it.segmentNo,
-            )
-        }
-        val stats = TripMath.stats(pts)
-        val now = System.currentTimeMillis()
-        val trip = db.tripDao().getById(tripId)
-        if (trip != null) {
-            val zone = ZoneId.of(trip.zone)
-            val endLocal = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
-            val startDt = runCatching { LocalDateTime.parse(trip.startLocal) }.getOrNull()
-            val schedules = db.tripDao().getWorkSchedules().filter { it.active == 1 && (it.vehicleId == null || it.vehicleId == trip.vehicleId) }
-            val matchedCategory = if (startDt != null) {
-                schedules.firstOrNull { ws ->
-                    WorkRule(WorkRule.daysOf(ws.dayMask), ws.startMinute, ws.endMinute).isWork(startDt)
-                }?.categoryId
-            } else null
-
-            val distanceM = round(stats.distanceM).toLong()
-            val stations = db.stationDao().getAll().filter { it.latitude != null && it.longitude != null }
-            fun resolvePlaceLabel(lat: Double, lon: Double): String? {
-                val pt = GeoPoint(lat, lon)
-                val nearestStation = stations
-                    .map { st -> st to Geo.haversine(pt, GeoPoint(st.latitude!!, st.longitude!!)) }
-                    .filter { it.second <= 250.0 }
-                    .minByOrNull { it.second }
-                    ?.first
-                return nearestStation?.let { "Near ${it.name}" }
-            }
-            val autoStartLabel = trip.startLabel ?: pts.firstOrNull()?.let { resolvePlaceLabel(it.lat, it.lon) }
-            val autoEndLabel = trip.endLabel ?: pts.lastOrNull()?.let { resolvePlaceLabel(it.lat, it.lon) }
-
-            db.withTransaction {
-                db.tripDao().upsert(
-                    trip.copy(
-                        status = "SAVED",
-                        endMs = now,
-                        endLocal = endLocal,
-                        distanceM = distanceM,
-                        activeDurationMs = stats.activeMs,
-                        movingDurationMs = stats.movingMs,
-                        maxSpeedMps = stats.maxSpeedMps,
-                        startLabel = autoStartLabel,
-                        endLabel = autoEndLabel,
-                        categoryId = matchedCategory ?: trip.categoryId,
-                        classificationSource = if (matchedCategory != null) "WORK_RULE" else trip.classificationSource,
-                        updatedMs = now,
-                    )
-                )
-                db.tripDao().deleteStops(tripId)
-                db.tripDao().insertStops(
-                    stats.stops.map { st ->
-                        TripStopEntity(UUID.randomUUID().toString(), tripId, st.startEpochMs, st.endEpochMs, st.lat, st.lon, "DWELL_RADIUS")
-                    }
-                )
-                db.tripDao().updateSession(session.copy(status = "ENDED", lastCheckpointMs = now))
-            }
-            if (distanceM > 0L && app.container.prefs.current().autoOdoOnTrip) {
-                app.container.repo.approveTripOdometerProposal(tripId)
-            }
+        val session = app.container.db.tripDao().getActiveSession()
+        val tripId = session?.tripId
+        if (session != null && tripId != null) {
+            if (discard) discardTrip(session, tripId) else saveTrip(session, tripId)
         }
         clearCachedSessionState()
         stopUnlessStartedAgain()
     }
+
+    private suspend fun discardTrip(session: TrackingSessionEntity, tripId: String) {
+        val db = app.container.db
+        db.withTransaction {
+            db.tripDao().updateSession(session.copy(status = "ENDED", lastCheckpointMs = System.currentTimeMillis()))
+            db.tripDao().deleteById(tripId)
+        }
+    }
+
+    private suspend fun saveTrip(session: TrackingSessionEntity, tripId: String) {
+        val db = app.container.db
+        recordEndOfStop(session)
+        val samples = db.tripDao().getPoints(tripId).filter { it.accepted == 1 }.map { it.toGpsSample() }
+        val stats = TripMath.stats(samples)
+        val now = System.currentTimeMillis()
+        val trip = db.tripDao().getById(tripId) ?: return
+        val workCategoryId = workCategoryFor(trip)
+        val distanceM = round(stats.distanceM).toLong()
+        val startLabel = trip.startLabel ?: samples.firstOrNull()?.let { nearbyStationLabel(it) }
+        val endLabel = trip.endLabel ?: samples.lastOrNull()?.let { nearbyStationLabel(it) }
+
+        db.withTransaction {
+            db.tripDao().upsert(
+                trip.copy(
+                    status = "SAVED",
+                    endMs = now,
+                    endLocal = localIso(now, ZoneId.of(trip.zone)),
+                    distanceM = distanceM,
+                    activeDurationMs = stats.activeMs,
+                    movingDurationMs = stats.movingMs,
+                    maxSpeedMps = stats.maxSpeedMps,
+                    startLabel = startLabel,
+                    endLabel = endLabel,
+                    categoryId = workCategoryId ?: trip.categoryId,
+                    classificationSource = if (workCategoryId != null) "WORK_RULE" else trip.classificationSource,
+                    updatedMs = now,
+                )
+            )
+            db.tripDao().deleteStops(tripId)
+            db.tripDao().insertStops(
+                stats.stops.map {
+                    TripStopEntity(UUID.randomUUID().toString(), tripId, it.startEpochMs, it.endEpochMs, it.lat, it.lon, "DWELL_RADIUS")
+                }
+            )
+            db.tripDao().updateSession(session.copy(status = "ENDED", lastCheckpointMs = now))
+        }
+        if (distanceM > 0L && app.container.prefs.current().autoOdoOnTrip) {
+            app.container.repo.approveTripOdometerProposal(tripId)
+        }
+    }
+
+    /** The category of the first active work schedule the trip started in. */
+    private suspend fun workCategoryFor(trip: TripEntity): String? {
+        val start = runCatching { LocalDateTime.parse(trip.startLocal) }.getOrNull() ?: return null
+        return app.container.db.tripDao().getWorkSchedules()
+            .filter { it.active == 1 && (it.vehicleId == null || it.vehicleId == trip.vehicleId) }
+            .firstOrNull { WorkRule(WorkRule.daysOf(it.dayMask), it.startMinute, it.endMinute).isWork(start) }
+            ?.categoryId
+    }
+
+    private suspend fun nearbyStationLabel(sample: GpsSample): String? {
+        val here = GeoPoint(sample.lat, sample.lon)
+        return app.container.db.stationDao().getAll()
+            .mapNotNull { station ->
+                val lat = station.latitude ?: return@mapNotNull null
+                val lon = station.longitude ?: return@mapNotNull null
+                station.name to Geo.haversine(here, GeoPoint(lat, lon))
+            }
+            .filter { (_, distanceM) -> distanceM <= STATION_LABEL_RADIUS_M }
+            .minByOrNull { (_, distanceM) -> distanceM }
+            ?.let { (name, _) -> "Near $name" }
+    }
+
+    private fun localIso(epochMs: Long, zone: ZoneId): String =
+        LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), zone).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
     /** A trip that was asked for while the last one was being saved must not be stopped along with it. */
     private fun stopUnlessStartedAgain() = synchronized(startsLock) {
@@ -446,22 +391,15 @@ class TripTrackingService : LifecycleService() {
     private fun clearCachedSessionState() {
         sessionContext = null
         hydratedTripId = null
-        acceptedSamples.clear()
+        totals.clear()
         seqCounter = 0
-        incrementalDistanceM = 0.0
-        incrementalMovingMs = 0L
-        stopAnchor = null
-        stopCountedForAnchor = false
-        incrementalStopsCount = 0
         stillness.finish()
         runtimeState = TrackingSessionRuntimeState()
         lastNotifUpdateElapsedMs = 0L
     }
 
     private fun beginLocationUpdates() {
-        val fine = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) return
+        if (!isGranted(Manifest.permission.ACCESS_FINE_LOCATION) && !isGranted(Manifest.permission.ACCESS_COARSE_LOCATION)) return
         try {
             locationUpdates.start()
         } catch (_: SecurityException) {
@@ -510,13 +448,13 @@ class TripTrackingService : LifecycleService() {
         val tripId = s.tripId ?: return
         val db = app.container.db
         val filterCfg = FilterConfig()
-        val prevSample = acceptedSamples.lastOrNull()
+        val prevSample = totals.lastSample
         var d = TripMath.filterSample(prevSample, sample, filterCfg)
-        wrongStart.onDecision(acceptedSamples, d)?.let { trueStart ->
+        wrongStart.onDecision(totals.samples, d)?.let { trueStart ->
             replaceWrongStart(tripId, trueStart.dropLast(1), filterCfg)
             d = SampleDecision(sample, accepted = true, reason = null)
         }
-        val instantSpeedMps = if (d.accepted) accept(sample, filterCfg) else null
+        val instantSpeedMps = if (d.accepted) totals.add(sample, filterCfg) else null
         val seq = seqCounter++
         db.tripDao().insertPoints(
             listOf(
@@ -537,20 +475,19 @@ class TripTrackingService : LifecycleService() {
             )
         )
 
-        val movingAvg = if (incrementalMovingMs > 0L) incrementalDistanceM / (incrementalMovingMs / 1000.0) else null
         val now = System.currentTimeMillis()
         runtimeState = runtimeState.copy(
-            distanceM = round(incrementalDistanceM).toLong(),
+            distanceM = round(totals.distanceM).toLong(),
             currentSpeedMps = if (d.accepted) instantSpeedMps else runtimeState.currentSpeedMps,
-            movingAvgSpeedMps = movingAvg,
+            movingAvgSpeedMps = totals.movingAvgSpeedMps,
             maxSpeedMps = listOfNotNull(
                 runtimeState.maxSpeedMps,
                 if (d.accepted) instantSpeedMps else null,
             ).maxOrNull(),
-            movingMs = incrementalMovingMs,
-            stopsCount = incrementalStopsCount,
+            movingMs = totals.movingMs,
+            stopsCount = totals.stops,
             lastAccuracyM = sample.accuracyM ?: runtimeState.lastAccuracyM,
-            acceptedPoints = acceptedSamples.size,
+            acceptedPoints = totals.samples.size,
         )
         db.tripDao().updateSession(
             s.copy(
@@ -558,43 +495,14 @@ class TripTrackingService : LifecycleService() {
                 stateJson = LiveTripNotification.encodeRuntimeState(runtimeState),
             )
         )
-        notifyLive(sessionStartedMs = s.startedMs, paused = false, force = acceptedSamples.size <= 1)
-    }
-
-    /** Adds [sample] to the running totals and returns the speed there, if known. */
-    private fun accept(sample: GpsSample, cfg: FilterConfig): Double? {
-        var speedMps = sample.speedMps?.toDouble()
-        val previous = acceptedSamples.lastOrNull()
-        if (previous != null && previous.segment == sample.segment) {
-            val dt = sample.elapsedMs - previous.elapsedMs
-            if (dt in 1L..cfg.gapMs) {
-                val distance = Geo.haversine(GeoPoint(previous.lat, previous.lon), GeoPoint(sample.lat, sample.lon))
-                incrementalDistanceM += distance
-                val v = distance / (dt / 1000.0)
-                if (speedMps == null) speedMps = v
-                if (v >= cfg.movingSpeedMps) incrementalMovingMs += dt
-            }
-        }
-        val anchor = stopAnchor
-        if (anchor == null ||
-            sample.segment != anchor.segment ||
-            Geo.haversine(GeoPoint(anchor.lat, anchor.lon), GeoPoint(sample.lat, sample.lon)) > cfg.stopRadiusM
-        ) {
-            stopAnchor = sample
-            stopCountedForAnchor = false
-        } else if (!stopCountedForAnchor && (sample.elapsedMs - anchor.elapsedMs) >= cfg.stopMinMs) {
-            incrementalStopsCount++
-            stopCountedForAnchor = true
-        }
-        acceptedSamples += sample
-        return speedMps
+        notifyLive(sessionStartedMs = s.startedMs, paused = false, force = totals.samples.size <= 1)
     }
 
     /** Drops the segment's only accepted sample, which was wrong, and takes [trueStart] instead. */
     private suspend fun replaceWrongStart(tripId: String, trueStart: List<GpsSample>, cfg: FilterConfig) {
-        val wrong = acceptedSamples.removeAt(acceptedSamples.lastIndex)
-        if (acceptedSamples.isEmpty()) runtimeState = runtimeState.copy(maxSpeedMps = null)
-        trueStart.forEach { accept(it, cfg) }
+        val wrong = totals.removeLastSample()
+        if (totals.samples.isEmpty()) runtimeState = runtimeState.copy(maxSpeedMps = null)
+        trueStart.forEach { totals.add(it, cfg) }
         app.container.db.withTransaction {
             val dao = app.container.db.tripDao()
             dao.reviewPoint(tripId, wrong.segment, wrong.elapsedMs * 1_000_000L, accepted = 0, reason = "WRONG_START")
@@ -602,17 +510,10 @@ class TripTrackingService : LifecycleService() {
         }
     }
 
-    private fun hasLocationPermission(): Boolean =
-        ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private fun hasLocationPermission(): Boolean = isGranted(Manifest.permission.ACCESS_FINE_LOCATION)
 
-    private fun ensureChannel() {
-        val nm = getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Trip Recording", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
-    }
+    private fun isGranted(permission: String) =
+        ActivityCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
     private suspend fun notifyLive(sessionStartedMs: Long, paused: Boolean, force: Boolean) {
         val ctx = sessionContext ?: return
@@ -630,106 +531,11 @@ class TripTrackingService : LifecycleService() {
             sessionStartedMs = sessionStartedMs,
             privacyMode = privacyMode,
         )
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, buildLiveNotification(model))
-    }
-
-    private fun buildLiveNotification(model: LiveTripNotificationModel): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).apply { data = Uri.parse("pvl://live-trip") },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val stopAction = NotificationCompat.Action(
-            R.drawable.ic_notif_stop,
-            "Stop",
-            PendingIntent.getService(this, 3, Intent(this, TripTrackingService::class.java).setAction(ACTION_STOP), flags),
-        )
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notif_trip)
-            .setContentTitle(model.title)
-            .setContentText(model.collapsedText)
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText(model.expandedText)
-                    .setBigContentTitle(model.title)
-            )
-            .setContentIntent(openIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            .setVisibility(if (model.privacyMode) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC)
-            .setUsesChronometer(model.usesChronometer)
-            .setShowWhen(model.usesChronometer)
-            .setWhen(model.chronometerBaseEpochMs)
-
-        if (model.paused) {
-            val resumeAction = NotificationCompat.Action(
-                R.drawable.ic_notif_play,
-                "Resume",
-                PendingIntent.getService(this, 1, Intent(this, TripTrackingService::class.java).setAction(ACTION_RESUME), flags),
-            )
-            val discardAction = NotificationCompat.Action(
-                R.drawable.ic_notif_discard,
-                "Discard",
-                PendingIntent.getService(this, 4, Intent(this, TripTrackingService::class.java).setAction(ACTION_DISCARD), flags),
-            )
-            builder.addAction(resumeAction).addAction(stopAction).addAction(discardAction)
-        } else {
-            val pauseAction = NotificationCompat.Action(
-                R.drawable.ic_notif_pause,
-                "Pause",
-                PendingIntent.getService(this, 2, Intent(this, TripTrackingService::class.java).setAction(ACTION_PAUSE), flags),
-            )
-            builder.addAction(pauseAction).addAction(stopAction)
-        }
-        return builder.build()
-    }
-
-    private fun buildBootstrapNotification(text: String, paused: Boolean): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).apply { data = Uri.parse("pvl://live-trip") },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val toggleAction = if (paused) {
-            NotificationCompat.Action(
-                R.drawable.ic_notif_play,
-                "Resume",
-                PendingIntent.getService(this, 1, Intent(this, TripTrackingService::class.java).setAction(ACTION_RESUME), flags),
-            )
-        } else {
-            NotificationCompat.Action(
-                R.drawable.ic_notif_pause,
-                "Pause",
-                PendingIntent.getService(this, 2, Intent(this, TripTrackingService::class.java).setAction(ACTION_PAUSE), flags),
-            )
-        }
-        val stopAction = NotificationCompat.Action(
-            R.drawable.ic_notif_stop,
-            "Stop",
-            PendingIntent.getService(this, 3, Intent(this, TripTrackingService::class.java).setAction(ACTION_STOP), flags),
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notif_trip)
-            .setContentTitle("MotoLedger")
-            .setContentText(text)
-            .setContentIntent(openIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(toggleAction)
-            .addAction(stopAction)
-            .build()
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notifications.live(model))
     }
 
     override fun onDestroy() {
-        btDisconnectJob?.cancel()
-        btDisconnectJob = null
+        cancelBluetoothStop()
         stopLocationUpdates()
         super.onDestroy()
     }
@@ -748,6 +554,7 @@ class TripTrackingService : LifecycleService() {
         const val EXTRA_TRIGGER = "trigger"
         const val EXTRA_DISCONNECT_POLICY = "disconnect_policy"
         const val EXTRA_GRACE_SECONDS = "grace_seconds"
+        private const val STATION_LABEL_RADIUS_M = 250.0
 
         fun startIntent(context: Context, vehicleId: String, trigger: String = "MANUAL") =
             Intent(context, TripTrackingService::class.java).apply {
