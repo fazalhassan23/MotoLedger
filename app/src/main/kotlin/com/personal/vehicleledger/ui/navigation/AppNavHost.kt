@@ -1,5 +1,6 @@
 package com.personal.vehicleledger.ui.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,7 +28,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.personal.vehicleledger.R
-import kotlinx.coroutines.flow.collectLatest
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.explore.ExploreScreen
 import com.personal.vehicleledger.ui.home.HomeScreen
@@ -40,6 +40,7 @@ import com.personal.vehicleledger.ui.trips.TripDetailScreen
 import com.personal.vehicleledger.ui.trips.TripFormScreen
 import com.personal.vehicleledger.ui.trips.TripsScreen
 import com.personal.vehicleledger.ui.vehicle.VehicleFormScreen
+import kotlinx.coroutines.flow.collectLatest
 
 private const val BACKUP_SNOOZE_DAYS = 14L
 private val optionalId = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })
@@ -105,7 +106,7 @@ fun AppNavHost(vm: MainViewModel, initialDeepLink: String?, onDeepLinkHandled: (
     }
 
     LaunchedEffect(initialDeepLink) {
-        val host = initialDeepLink?.let { android.net.Uri.parse(it).host }
+        val host = initialDeepLink?.let { Uri.parse(it).host }
         when (host) {
             "add-fuel" -> { navController.navigate("fuel_form"); onDeepLinkHandled() }
             "add-cost" -> { navController.navigate("cost_form"); onDeepLinkHandled() }

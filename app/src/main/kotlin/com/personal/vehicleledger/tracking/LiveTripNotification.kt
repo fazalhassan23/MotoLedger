@@ -1,6 +1,7 @@
 package com.personal.vehicleledger.tracking
 
 import com.personal.vehicleledger.data.db.VehicleLedgerDatabase
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.DomainResult
@@ -114,7 +115,7 @@ internal object LiveTripNotification {
         val tanks = db.vehicleDao().getTanks(vehicleId)
         val tank = tanks.firstOrNull { it.active == 1 } ?: tanks.firstOrNull()
 
-        val distanceUnit = runCatching { DistanceUnit.valueOf(vehicle.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+        val distanceUnit = vehicle.distanceUnitOrKm()
         val canonicalQuantityUnit = tank?.canonicalUnit
             ?.let { runCatching { QuantityUnit.valueOf(it) }.getOrNull() }
             ?: QuantityUnit.L

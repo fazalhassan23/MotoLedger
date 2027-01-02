@@ -41,6 +41,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.personal.vehicleledger.data.db.FuelEntryEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.data.db.WeatherObservationEntity
+import com.personal.vehicleledger.data.displayQuantityUnit
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.fuelFamilyOrPetrol
 import com.personal.vehicleledger.providers.OcrScanResult
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.ui.MainUiState
@@ -80,6 +83,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 private val DETAIL_FIELDS = setOf(FuelField.DISCOUNT, FuelField.EXCLUDED)
+
 private const val MAX_QUICK_STATIONS = 5
 
 @Composable
@@ -296,18 +300,9 @@ private fun FuelForm(
     scan.receipt?.let { result ->
         ScannedReceiptDialog(
             result = result,
+            unit = unit,
             onUse = {
-                val found = result.candidates
-                edit(
-                    input.copy(
-                        quantity = found.quantity?.plain() ?: input.quantity,
-                        unitPrice = found.unitPrice?.plain() ?: input.unitPrice,
-                        unitPriceTyped = input.unitPriceTyped || found.unitPrice != null,
-                        paid = found.total?.plain() ?: input.paid,
-                        station = input.station.ifBlank { found.stationLine.orEmpty() },
-                        odometer = input.odometer.ifBlank { found.odometer?.plain().orEmpty() },
-                    )
-                )
+                edit(input.withReceipt(result.candidates, unit))
                 scan.receipt = null
             },
             onDismiss = { scan.receipt = null },
@@ -543,12 +538,20 @@ private fun WeatherRow(
 }
 
 @Composable
-private fun ScannedReceiptDialog(result: OcrScanResult, onUse: () -> Unit, onDismiss: () -> Unit) {
+private fun ScannedReceiptDialog(result: OcrScanResult, unit: QuantityUnit, onUse: () -> Unit, onDismiss: () -> Unit) {
     val found = result.candidates
+    val amount = receiptAmountIn(unit, found)
+    val printed = found.unit?.toQuantityUnit(vehicleUnit = unit)
     val lines = listOfNotNull(
         found.stationLine?.let { "Station: $it" },
-        found.quantity?.let { "Amount: ${it.plain()}" },
-        found.unitPrice?.let { "Price: ${it.plain()}" },
+        found.quantity?.let { read ->
+            when {
+                printed == null || printed == unit -> "Amount: ${read.plain()} ${unit.label}"
+                amount == null -> "Amount: ${read.plain()} ${printed.label}. Not filled in, because this tank is in ${unit.label}."
+                else -> "Amount: ${read.plain()} ${printed.label} = ${amount.quantity?.plain()} ${unit.label}"
+            }
+        },
+        amount?.unitPrice?.let { "Price: ${it.plain()} per ${unit.label}" },
         found.total?.let { "Total: ${it.plain()}" },
         found.odometer?.let { "Odometer: ${it.plain()}" },
     )

@@ -18,6 +18,7 @@ import com.personal.vehicleledger.data.RegionDefaults
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.data.db.*
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.importexport.ApprovedImportPlan
 import com.personal.vehicleledger.importexport.ImportPreview
 import com.personal.vehicleledger.importexport.ReconciliationReport
@@ -153,7 +154,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             repo.observeConsumption(vehicleId).distinctUntilChanged(),
             repo.observeCosts(vehicleId).distinctUntilChanged(),
             repo.observeTemplates(vehicleId).distinctUntilChanged(),
-        ) { tanks, fuels, segs, costs, tmpls -> Tuple5(tanks, fuels, segs, costs, tmpls) }
+        ) { tanks, fuels, segments, costs, templates ->
+            MainUiState(tanks = tanks, fuels = fuels, segments = segments, costs = costs, templates = templates)
+        }
 
         val odometer = db.odometerDao().observeObservations(vehicleId).distinctUntilChanged().map { observations ->
             val valid = observations.filter { it.valid == 1 }.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) }
@@ -172,22 +175,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             repo.observeFavorites(vehicleId).distinctUntilChanged(),
             repo.observeBluetoothBindings(vehicleId).distinctUntilChanged(),
             heroPhoto,
-        ) { rems, trips, favs, bt, heroPath -> Tuple5(rems, trips, favs, bt, heroPath) }
+        ) { reminders, trips, favorites, bluetooth, heroPath ->
+            MainUiState(
+                reminders = reminders, trips = trips, favorites = favorites, bluetoothBindings = bluetooth, activeHeroPhotoPath = heroPath,
+            )
+        }
 
-        return combine(shared, entries, extras, odometer) { base, en, ex, (observations, latestOdoM) ->
+        return combine(shared, entries, extras, odometer) { base, entries, extras, (observations, latestOdoM) ->
             VehicleRecords(
                 vehicleId,
                 base.copy(
-                    tanks = en.first,
-                    fuels = en.second,
-                    segments = en.third,
-                    costs = en.fourth,
-                    templates = en.fifth,
-                    reminders = ex.first,
-                    trips = ex.second,
-                    favorites = ex.third,
-                    bluetoothBindings = ex.fourth,
-                    activeHeroPhotoPath = ex.fifth,
+                    tanks = entries.tanks,
+                    fuels = entries.fuels,
+                    segments = entries.segments,
+                    costs = entries.costs,
+                    templates = entries.templates,
+                    reminders = extras.reminders,
+                    trips = extras.trips,
+                    favorites = extras.favorites,
+                    bluetoothBindings = extras.bluetoothBindings,
+                    activeHeroPhotoPath = extras.activeHeroPhotoPath,
                     odoObservations = observations,
                     latestOdoM = latestOdoM,
                 ),
@@ -299,12 +306,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addSecondTank(vehicleId: String, name: String, fuelFamily: FuelFamily, capacity: BigDecimal?, reserve: BigDecimal?) = viewModelScope.launch {
         val existing = db.vehicleDao().getTanks(vehicleId)
         val nextSlot = (existing.maxOfOrNull { it.slot } ?: 1) + 1
-        val qUnit = when (fuelFamily.dimension) {
-            Dimension.VOLUME -> QuantityUnit.L
-            Dimension.MASS -> QuantityUnit.KG
-            Dimension.GAS_VOLUME -> QuantityUnit.M3
-            Dimension.ENERGY -> QuantityUnit.KWH
-        }
+        val qUnit = QuantityUnit.defaultFor(fuelFamily.dimension)
         db.vehicleDao().upsertTank(
             TankEntity(
                 id = UUID.randomUUID().toString(),
@@ -325,18 +327,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun saveFuel(cmd: SaveFuelCommand, attachUri: Uri?): DomainResult<String> {
         val res = repo.saveFuelEntry(cmd)
-        if (res is DomainResult.Ok && attachUri != null) {
-            val fuelId = res.value
-            val media = container.mediaStore.importFromUri(attachUri, "Fuel receipt")
-            if (media != null) {
-                db.mediaDao().upsertMedia(media)
-                db.mediaDao().upsertAttachment(
-                    AttachmentEntity(UUID.randomUUID().toString(), media.id, fuelId = fuelId, role = "RECEIPT")
-                )
-            }
+        if (res is DomainResult.Ok) {
+            if (attachUri != null) attachReceipt(attachUri, "Fuel receipt", fuelId = res.value)
+            refreshWidgets()
         }
-        if (res is DomainResult.Ok) refreshWidgets()
         return res
+    }
+
+    private suspend fun attachReceipt(uri: Uri, note: String, fuelId: String? = null, costId: String? = null) {
+        val media = container.mediaStore.importFromUri(uri, note) ?: return
+        db.mediaDao().upsertMedia(media)
+        db.mediaDao().upsertAttachment(
+            AttachmentEntity(UUID.randomUUID().toString(), media.id, fuelId = fuelId, costId = costId, role = "RECEIPT")
+        )
     }
 
     fun deleteFuel(fuelId: String) = viewModelScope.launch {
@@ -347,15 +350,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun saveCost(cmd: SaveCostCommand, attachUri: Uri?): DomainResult<String> {
         val res = repo.saveCostEntry(cmd)
-        if (res is DomainResult.Ok && attachUri != null) {
-            val media = container.mediaStore.importFromUri(attachUri, "Cost receipt")
-            if (media != null) {
-                db.mediaDao().upsertMedia(media)
-                db.mediaDao().upsertAttachment(
-                    AttachmentEntity(UUID.randomUUID().toString(), media.id, costId = res.value, role = "RECEIPT")
-                )
-            }
-        }
+        if (res is DomainResult.Ok && attachUri != null) attachReceipt(attachUri, "Cost receipt", costId = res.value)
         return res
     }
 
@@ -641,7 +636,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notes: String?,
     ) = viewModelScope.launch {
         val v = db.vehicleDao().getById(vehicleId) ?: return@launch
-        val distUnit = runCatching { DistanceUnit.valueOf(v.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+        val distUnit = v.distanceUnitOrKm()
         val now = System.currentTimeMillis()
         val est = ratePerKm?.let { computeTripRateEstimate(distanceM, it, distUnit) }
         db.tripDao().upsert(
@@ -683,7 +678,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notes: String?,
     ) = viewModelScope.launch {
         val v = db.vehicleDao().getById(existing.vehicleId)
-        val distUnit = v?.let { runCatching { DistanceUnit.valueOf(it.distanceUnit) }.getOrNull() } ?: DistanceUnit.KM
+        val distUnit = v?.distanceUnitOrKm() ?: DistanceUnit.KM
         val est = if (ratePerKm != null && distanceM != null) {
             computeTripRateEstimate(distanceM, ratePerKm, distUnit)
         } else null
@@ -903,19 +898,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         )
         if (fuel != null && price != null) {
-            val u = when (fuel.dimension) {
-                Dimension.VOLUME -> QuantityUnit.L
-                Dimension.MASS -> QuantityUnit.KG
-                Dimension.GAS_VOLUME -> QuantityUnit.M3
-                Dimension.ENERGY -> QuantityUnit.KWH
-            }
+            val unit = QuantityUnit.defaultFor(fuel.dimension)
             db.stationDao().upsertPrice(
                 StationPriceEntity(
                     id = UUID.randomUUID().toString(),
                     stationId = stId,
                     fuelType = fuel.name,
                     dimension = fuel.dimension.name,
-                    unit = u.name,
+                    unit = unit.name,
                     priceDecimal = price.plain(),
                     currency = currency,
                     observedMs = now,
@@ -1025,6 +1015,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun handleOAuthRedirect(uriString: String) = viewModelScope.launch {
         val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return@launch
+        if (!container.cloudBackup.isAnswerToSignIn(parsed.getQueryParameter("state"))) return@launch
         val error = parsed.getQueryParameter("error")
         if (!error.isNullOrBlank()) {
             notify("Cloud sign-in declined: $error")
@@ -1130,12 +1121,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.wipeAllData()
         container.backupEngine.deleteRecoveryCopy()
         container.creds.clearAll()
+        container.crashReports.clearLastCrash()
         container.prefs.resetToDefaults()
         refreshWidgets()
         notify("All data deleted")
     }
-
-    private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 }
 
 internal fun isValidWorkWindow(dayMask: Int, startMinute: Int, endMinute: Int): Boolean =

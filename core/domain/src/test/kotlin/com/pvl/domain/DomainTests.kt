@@ -1,9 +1,11 @@
 package com.pvl.domain
 
+import com.pvl.domain.csv.CsvException
 import com.pvl.domain.csv.CsvParser
 import com.pvl.domain.fuelio.FuelioMapper
 import com.pvl.domain.fuelio.MappingOptions
 import com.pvl.domain.fuelio.RowStatus
+import com.pvl.domain.fuelio.TimePrecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,9 +13,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.util.zip.ZipInputStream
 
 class RemindersTest {
@@ -88,7 +92,7 @@ class CsvTest {
         assertEquals("-5", CsvParser.quote("-5", spreadsheetSafe = true))
     }
 
-    @Test(expected = com.pvl.domain.csv.CsvException::class)
+    @Test(expected = CsvException::class)
     fun `unterminated quote rejected`() { CsvParser().parseAll("\"abc,1\n") }
 }
 
@@ -125,7 +129,7 @@ class FuelioMapperTest {
             FillInput(x.sourceKey, x.localDateTime.toString(), x.recordNo, x.odoUnit.toMetres(x.odoRaw), x.quantityUnit.canonical(x.quantity), x.fillKind, x.missed, x.excludedM, paid = x.paid)
         })
         assertEquals(500_000L, segs.single().distanceM)
-        assertEquals(0, BigDecimal("12.5").compareTo(segs.single().economy(EconomyUnit.KM_PER_L)!!.setScale(1, java.math.RoundingMode.HALF_EVEN)))
+        assertEquals(0, BigDecimal("12.5").compareTo(segs.single().economy(EconomyUnit.KM_PER_L)!!.setScale(1, RoundingMode.HALF_EVEN)))
         // unmapped fuel code is flagged, not silently assumed
         assertTrue(f.outcomes.first { it.targetKind == "FUEL" }.warnings.any { it.startsWith("FUEL_CODE_UNCONFIRMED:110") })
     }
@@ -158,7 +162,7 @@ class FuelioMapperTest {
         val fu = f.fuels.single()
         assertEquals(DistanceUnit.MI, fu.odoUnit); assertEquals(QuantityUnit.US_GAL, fu.quantityUnit)
         assertEquals(0, BigDecimal("1000.5").compareTo(fu.odoRaw)); assertEquals(0, BigDecimal("10.25").compareTo(fu.quantity))
-        assertEquals(com.pvl.domain.fuelio.TimePrecision.SECOND, fu.precision)
+        assertEquals(TimePrecision.SECOND, fu.precision)
     }
 
     @Test fun `repeat mapping produces identical source keys for idempotent reimport`() {
@@ -227,7 +231,7 @@ class CalculatorAndPlannerTest {
         // usable 40 L = 400 km -> s2 at 380 km; then 400 km more reaches 780 > 700
         assertEquals(listOf("s2"), p.stops.map { it.candidate.stationId })
         assertTrue(p.gaps.isEmpty())
-        assertEquals(0, BigDecimal(7).compareTo(p.stops[0].arriveLevel.setScale(6, java.math.RoundingMode.HALF_EVEN)))
+        assertEquals(0, BigDecimal(7).compareTo(p.stops[0].arriveLevel.setScale(6, RoundingMode.HALF_EVEN)))
         val gap = StopPlanner.plan(900_000.0, perKm, BigDecimal(20), BigDecimal(45), BigDecimal(5), cands, 2000.0, null)
         assertEquals(1, gap.gaps.size)
     }
@@ -267,6 +271,30 @@ class ReceiptParserTest {
         assertFalse(c.consistent); assertNull(c.quantity); assertNull(c.unitPrice)
     }
 
+    @Test fun `the printed unit is read beside the amount, in the price or along the line`() {
+        fun unitOf(vararg lines: String) = ReceiptParser.parse(lines.joinToString("\n")).also { assertTrue(lines.first(), it.consistent) }.unit
+        assertEquals(ReceiptParser.PrintedUnit.LITRE, unitOf("Octane 12.50 L", "Rate 125.00 /L", "TOTAL 1562.50"))
+        assertEquals(ReceiptParser.PrintedUnit.LITRE, unitOf("Diesel 40,00 litres", "Price 1,50", "Total 60,00"))
+        assertEquals(ReceiptParser.PrintedUnit.LITRE, unitOf("৪০.০০ লিটার", "দর ১২৫.০০ টাকা", "মোট ৫০০০.০০ টাকা"))
+        assertEquals(ReceiptParser.PrintedUnit.GALLON, unitOf("GALLONS: 10.000", "PRICE 3.499/GAL", "TOTAL 34.99"))
+        assertEquals(ReceiptParser.PrintedUnit.US_GALLON, unitOf("10.000 US gal", "PRICE 3.499", "TOTAL 34.99"))
+        assertEquals(ReceiptParser.PrintedUnit.M3, unitOf("12.5 m³", "Rate 43.00", "Total 537.50"))
+        assertEquals(ReceiptParser.PrintedUnit.KG, unitOf("8 kg", "Rate 60.00", "Total 480.00"))
+        assertNull(unitOf("Petrol 10.00", "Rate 120.00", "Total 1200.00"))
+    }
+
+    @Test fun `a bare gallon follows the vehicle`() {
+        val gallon = ReceiptParser.PrintedUnit.GALLON
+        assertEquals(QuantityUnit.UK_GAL, gallon.toQuantityUnit(QuantityUnit.UK_GAL))
+        assertEquals(QuantityUnit.US_GAL, gallon.toQuantityUnit(QuantityUnit.US_GAL))
+        assertEquals(QuantityUnit.US_GAL, gallon.toQuantityUnit(QuantityUnit.L))
+    }
+
+    @Test fun `a price printed with its unit keeps its decimals`() {
+        val c = ReceiptParser.parse("Octane 12.50 L\nRate 125.50/L\nTOTAL 1568.75")
+        assertEquals(0, BigDecimal("125.5").compareTo(c.unitPrice))
+    }
+
     @Test fun `bilingual Bengali numerals, CNG m3 receipt, and odometer OCR parsing`() {
         val bnReceipt = """
             পদ্মা ফিলিং স্টেশন
@@ -299,7 +327,7 @@ class ReceiptParserTest {
 
 class AnalyticsTest {
     @Test fun `TC-FR-15-AC1-01 currency separated and unknown counted`() {
-        val m = java.time.YearMonth.of(2026, 1)
+        val m = YearMonth.of(2026, 1)
         val res = Analytics.byCurrencyMonth(
             listOf(FuelRecord(m, "BDT", BigDecimal(4000), BigDecimal(40), QuantityUnit.L, null), FuelRecord(m, "BDT", null, BigDecimal(5), QuantityUnit.L, null), FuelRecord(m, "INR", BigDecimal(900), BigDecimal(9), QuantityUnit.L, null)),
             listOf(CostRecord(m, "BDT", BigDecimal(500), Direction.EXPENSE, "Service"), CostRecord(m, "BDT", BigDecimal(200), Direction.INCOME, "Refund")))
@@ -331,13 +359,13 @@ class AnalyticsTest {
         assertNull(Analytics.detectConsumptionAnomaly(segs.take(3), EconomyUnit.KM_PER_L))
 
         val eta = Analytics.predictServiceEta(
-            listOf(java.time.LocalDate.of(2026, 1, 1) to 10_000_000L, java.time.LocalDate.of(2026, 1, 11) to 10_500_000L),
+            listOf(LocalDate.of(2026, 1, 1) to 10_000_000L, LocalDate.of(2026, 1, 11) to 10_500_000L),
             12_000_000L,
-            java.time.LocalDate.of(2026, 1, 11),
+            LocalDate.of(2026, 1, 11),
         )
         assertNotNull(eta)
         assertEquals(30L, eta!!.daysRemaining)
-        assertEquals(java.time.LocalDate.of(2026, 2, 10), eta.estimatedDate)
+        assertEquals(LocalDate.of(2026, 2, 10), eta.estimatedDate)
 
         val tax = Analytics.summarizeTripsByClass(
             listOf(

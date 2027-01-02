@@ -1,11 +1,14 @@
 package com.personal.vehicleledger
 
+import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.util.TableInfo
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.personal.vehicleledger.data.db.TrackingSessionEntity
 import com.personal.vehicleledger.data.db.VehicleLedgerDatabase
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -16,9 +19,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
-@org.robolectric.annotation.Config(application = android.app.Application::class)
+@Config(application = Application::class)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
 class MigrationCompatibilityTest {
@@ -95,14 +99,14 @@ class MigrationCompatibilityTest {
             assertEquals("legacy-session", db.tripDao().getActiveSession()!!.id)
             var duplicateRejected = false
             try {
-                db.tripDao().insertSession(com.personal.vehicleledger.data.db.TrackingSessionEntity(
+                db.tripDao().insertSession(TrackingSessionEntity(
                     "second-session", "legacy", null, 1, "RECORDING", 2000L, 2000L, 0, "MANUAL",
                 ))
-            } catch (_: android.database.sqlite.SQLiteConstraintException) {
+            } catch (_: SQLiteConstraintException) {
                 duplicateRejected = true
             }
             assertTrue("Migrated partial index must still reject a second active session", duplicateRejected)
-            db.tripDao().insertSession(com.personal.vehicleledger.data.db.TrackingSessionEntity(
+            db.tripDao().insertSession(TrackingSessionEntity(
                 "ended-session", "legacy", null, 1, "ENDED", 2000L, 2000L, 0, "MANUAL",
             ))
             assertEquals("legacy-session", db.tripDao().getActiveSession()!!.id)

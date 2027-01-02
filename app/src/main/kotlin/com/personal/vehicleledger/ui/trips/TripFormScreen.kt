@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.data.db.TripEntity
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChipPicker
@@ -30,7 +31,6 @@ import com.personal.vehicleledger.ui.components.FormSaveBar
 import com.personal.vehicleledger.ui.components.LedgerTopBar
 import com.personal.vehicleledger.ui.components.NumberField
 import com.personal.vehicleledger.ui.logs.FormUnavailable
-import com.personal.vehicleledger.ui.logs.distanceUnitOrKm
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.plain
 import com.pvl.domain.toDecimalOrNull

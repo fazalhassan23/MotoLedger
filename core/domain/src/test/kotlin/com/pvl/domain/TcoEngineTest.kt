@@ -1,7 +1,9 @@
 package com.pvl.domain
 
 import com.pvl.domain.report.ReportBuilder
+import com.pvl.domain.report.ReportCostItem
 import com.pvl.domain.report.ReportDataset
+import com.pvl.domain.report.ReportTankEfficiency
 import com.pvl.domain.report.ReportType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -208,11 +210,11 @@ class TcoEngineTest {
             fuels = emptyList(),
             segments = listOf(seg1, seg2),
             costs = listOf(
-                com.pvl.domain.report.ReportCostItem("2026-03-01", "Oil Change", "Service", BigDecimal("1200"), "BDT", Direction.EXPENSE, "1000 km", null),
-                com.pvl.domain.report.ReportCostItem("2026-03-02", "Mall Parking", "Parking", BigDecimal("100"), "BDT", Direction.EXPENSE, null, null),
-                com.pvl.domain.report.ReportCostItem("2026-03-03", "Bridge Toll", "Toll", BigDecimal("200"), "BDT", Direction.EXPENSE, null, null),
-                com.pvl.domain.report.ReportCostItem("2026-03-04", "Road Tax", "Tax", BigDecimal("3000"), "BDT", Direction.EXPENSE, null, null),
-                com.pvl.domain.report.ReportCostItem("2026-03-05", "Cashback", "Service", BigDecimal("500"), "BDT", Direction.INCOME, null, null),
+                ReportCostItem("2026-03-01", "Oil Change", "Service", BigDecimal("1200"), "BDT", Direction.EXPENSE, "1000 km", null),
+                ReportCostItem("2026-03-02", "Mall Parking", "Parking", BigDecimal("100"), "BDT", Direction.EXPENSE, null, null),
+                ReportCostItem("2026-03-03", "Bridge Toll", "Toll", BigDecimal("200"), "BDT", Direction.EXPENSE, null, null),
+                ReportCostItem("2026-03-04", "Road Tax", "Tax", BigDecimal("3000"), "BDT", Direction.EXPENSE, null, null),
+                ReportCostItem("2026-03-05", "Cashback", "Service", BigDecimal("500"), "BDT", Direction.INCOME, null, null),
             ),
             trips = emptyList(),
             fuelRecordsForAnalytics = listOf(
@@ -220,8 +222,8 @@ class TcoEngineTest {
             ),
             costRecordsForAnalytics = emptyList(),
             tankSegments = listOf(
-                com.pvl.domain.report.ReportTankEfficiency("Petrol Tank", "PETROL", EconomyUnit.KM_PER_L, "L", listOf(seg1)),
-                com.pvl.domain.report.ReportTankEfficiency("CNG Cylinder", "CNG", EconomyUnit.KM_PER_M3, "M3", listOf(seg2)),
+                ReportTankEfficiency("Petrol Tank", "PETROL", EconomyUnit.KM_PER_L, "L", listOf(seg1)),
+                ReportTankEfficiency("CNG Cylinder", "CNG", EconomyUnit.KM_PER_M3, "M3", listOf(seg2)),
             ),
             fuelDatesById = mapOf("f1" to "2026-03-01", "f2" to "2026-03-10", "f3" to "2026-03-12", "f4" to "2026-03-20"),
         )

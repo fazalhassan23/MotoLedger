@@ -1,10 +1,17 @@
 package com.personal.vehicleledger
 
+import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.data.*
 import com.personal.vehicleledger.data.db.*
+import com.personal.vehicleledger.importexport.NativeBackupEngine
+import com.personal.vehicleledger.tracking.selectAutoBackupFilesToPrune
+import com.personal.vehicleledger.ui.computeTripRateEstimate
+import com.personal.vehicleledger.ui.isValidWorkWindow
+import com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill
 import com.pvl.domain.*
+import com.pvl.domain.backup.NativeArchiveCodec
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -13,11 +20,16 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-@org.robolectric.annotation.Config(application = android.app.Application::class)
+@Config(application = Application::class)
 @RunWith(RobolectricTestRunner::class)
 class AuditFixTests {
     private lateinit var db: VehicleLedgerDatabase
@@ -303,7 +315,7 @@ class AuditFixTests {
             )
         ) as DomainResult.Ok).value
         val saved1 = db.fuelDao().getById(id1)!!
-        val prefilled = com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(saved1, listOf(saved1), galTank.id, QuantityUnit.US_GAL)
+        val prefilled = fuelUnitPricePrefill(saved1, listOf(saved1), galTank.id, QuantityUnit.US_GAL)
         assertEquals(0, BigDecimal(prefilled).compareTo(BigDecimal("4")))
 
         // Correct tank capacity from 15 to 16 -> subsequent fill must NOT be invalidated by CAPACITY_CHANGED
@@ -327,17 +339,17 @@ class AuditFixTests {
     fun b2_preRestoreRecoveryCopyRestoresAllTables() = runBlocking {
         val c = ApplicationProvider.getApplicationContext<Context>()
         val ms = MediaStoreManager(c)
-        val eng = com.personal.vehicleledger.importexport.NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
+        val eng = NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
 
         val vOrig = veh()
         db.reminderDao().upsert(ReminderEntity(id = "r_orig", vehicleId = vOrig, title = "Chain Lube", status = "ACTIVE", createdMs = 1, updatedMs = 1))
         db.tripDao().upsert(TripEntity(id = "tr_orig", vehicleId = vOrig, source = "GPS", status = "SAVED", startLocal = "2026-03-01T09:00:00", zone = "Asia/Dhaka", distanceM = 5_000, createdMs = 1, updatedMs = 1))
 
         // Build a second empty-ish backup to restore over original
-        val secondOut = java.io.ByteArrayOutputStream()
+        val secondOut = ByteArrayOutputStream()
         val tempDb = VehicleLedgerDatabase.create(c, inMemory = true)
         val tempRepo = LedgerRepository(tempDb, ms) { 1_700_000_000_000L }
-        val tempEng = com.personal.vehicleledger.importexport.NativeBackupEngine(c, tempRepo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
+        val tempEng = NativeBackupEngine(c, tempRepo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
         tempRepo.createVehicleWithDefaultTank("Replacement Car")
         tempEng.exportToStream(secondOut, null)
         tempDb.close()
@@ -348,7 +360,7 @@ class AuditFixTests {
         assertEquals(1, (insp as DomainResult.Ok).value.counts["vehicles"])
 
         // Restore saves recovery copy automatically, then replaces with Replacement Car
-        val restored = eng.restoreFromStream(java.io.ByteArrayInputStream(secondOut.toByteArray()), null)
+        val restored = eng.restoreFromStream(ByteArrayInputStream(secondOut.toByteArray()), null)
         assertTrue(restored is DomainResult.Ok)
         assertTrue(eng.hasRecoveryCopy())
         assertEquals(listOf("Replacement Car"), db.vehicleDao().getAll().map { it.name })
@@ -372,7 +384,7 @@ class AuditFixTests {
             "user_file" to "my-personal-notes.zip",
             "other_backup" to "vehicle-ledger-manual.pvl.zip",
         )
-        val toPrune = com.personal.vehicleledger.tracking.selectAutoBackupFilesToPrune(files, "motoledger-auto-", retainCount = 2)
+        val toPrune = selectAutoBackupFilesToPrune(files, "motoledger-auto-", retainCount = 2)
         assertEquals(listOf("id2", "id1"), toPrune)
     }
 
@@ -380,7 +392,7 @@ class AuditFixTests {
     fun b4_bluetoothBindingsBackedUpAndOlderBackupsWithoutThemStillRestore() = runBlocking {
         val c = ApplicationProvider.getApplicationContext<Context>()
         val ms = MediaStoreManager(c)
-        val eng = com.personal.vehicleledger.importexport.NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
+        val eng = NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
 
         val v = veh()
         db.vehicleDao().upsertBluetoothBinding(
@@ -390,20 +402,20 @@ class AuditFixTests {
             )
         )
 
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         assertTrue(eng.exportToStream(out, null) is DomainResult.Ok)
         val archiveBytes = out.toByteArray()
 
         // Wipe and restore -> bluetooth binding is restored
         repo.wipeAllData()
         assertTrue(db.vehicleDao().getAllBluetoothBindings().isEmpty())
-        assertTrue(eng.restoreFromStream(java.io.ByteArrayInputStream(archiveBytes), null, saveRecoveryCopy = false) is DomainResult.Ok)
+        assertTrue(eng.restoreFromStream(ByteArrayInputStream(archiveBytes), null, saveRecoveryCopy = false) is DomainResult.Ok)
         val restored = db.vehicleDao().getAllBluetoothBindings()
         assertEquals(1, restored.size)
         assertEquals("AA:BB:CC:DD:EE:FF", restored.first().associationKey)
 
         // Older backup without data/bluetooth_bindings.jsonl still restores cleanly
-        val ok = (com.pvl.domain.backup.NativeArchiveCodec.read(java.io.ByteArrayInputStream(archiveBytes), null) as DomainResult.Ok).value
+        val ok = (NativeArchiveCodec.read(ByteArrayInputStream(archiveBytes), null) as DomainResult.Ok).value
         val legacy = ok.copy(files = ok.files - "data/bluetooth_bindings.jsonl")
         assertTrue(eng.applyRestore(legacy) is DomainResult.Ok)
         assertTrue(db.vehicleDao().getAllBluetoothBindings().isEmpty())
@@ -411,10 +423,10 @@ class AuditFixTests {
 
     @Test
     fun c6_overnightWorkWindowAllowedAndEvaluatesAcrossMidnight() {
-        val mondayMask = WorkRule.maskOf(setOf(java.time.DayOfWeek.MONDAY))
-        assertTrue(com.personal.vehicleledger.ui.isValidWorkWindow(mondayMask, 22 * 60, 6 * 60))
-        assertFalse(com.personal.vehicleledger.ui.isValidWorkWindow(mondayMask, 9 * 60, 9 * 60))
-        assertFalse(com.personal.vehicleledger.ui.isValidWorkWindow(0, 22 * 60, 6 * 60))
+        val mondayMask = WorkRule.maskOf(setOf(DayOfWeek.MONDAY))
+        assertTrue(isValidWorkWindow(mondayMask, 22 * 60, 6 * 60))
+        assertFalse(isValidWorkWindow(mondayMask, 9 * 60, 9 * 60))
+        assertFalse(isValidWorkWindow(0, 22 * 60, 6 * 60))
 
         val rule = WorkRule(WorkRule.daysOf(mondayMask), 22 * 60, 6 * 60)
         assertTrue(rule.isWork(LocalDateTime.of(2026, 3, 2, 22, 30))) // Monday 22:30
@@ -426,8 +438,8 @@ class AuditFixTests {
     @Test
     fun c7_tripRateEstimateUsesVehicleMilesUnit() {
         val tenMilesM = DistanceUnit.MI.toMetres(BigDecimal("10"))
-        val est = com.personal.vehicleledger.ui.computeTripRateEstimate(tenMilesM, BigDecimal("0.50"), DistanceUnit.MI)
-        assertEquals(0, est.setScale(2, java.math.RoundingMode.HALF_EVEN).compareTo(BigDecimal("5.00")))
+        val est = computeTripRateEstimate(tenMilesM, BigDecimal("0.50"), DistanceUnit.MI)
+        assertEquals(0, est.setScale(2, RoundingMode.HALF_EVEN).compareTo(BigDecimal("5.00")))
     }
 
     @Test

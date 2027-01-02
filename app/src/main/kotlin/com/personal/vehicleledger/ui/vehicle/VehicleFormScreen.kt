@@ -34,7 +34,6 @@ import com.personal.vehicleledger.ui.components.LedgerTopBar
 import com.personal.vehicleledger.ui.components.MoreDetailsToggle
 import com.personal.vehicleledger.ui.components.NumberField
 import com.personal.vehicleledger.ui.components.humanizeCode
-import com.pvl.domain.Dimension
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.DomainResult
 import com.pvl.domain.FuelFamily
@@ -44,9 +43,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private val VEHICLE_KINDS = listOf("CAR", "MOTORCYCLE", "SCOOTER")
+
 private val COMMON_FUELS = listOf(
     FuelFamily.PETROL, FuelFamily.OCTANE, FuelFamily.DIESEL, FuelFamily.CNG, FuelFamily.LPG, FuelFamily.ELECTRIC,
 )
+
 private val DETAIL_FIELDS = setOf(
     VehicleField.CAPACITY, VehicleField.RESERVE, VehicleField.YEAR,
     VehicleField.PURCHASE_PRICE, VehicleField.PURCHASE_DATE, VehicleField.RESALE,
@@ -198,12 +199,8 @@ private fun TankFields(
     errors: Map<VehicleField, String>,
     onEdit: (VehicleFormInput) -> Unit,
 ) {
-    val unit = when (input.fuelFamily.dimension) {
-        Dimension.VOLUME -> runCatching { QuantityUnit.valueOf(defaultVolumeUnit) }.getOrDefault(QuantityUnit.L)
-        Dimension.MASS -> QuantityUnit.KG
-        Dimension.GAS_VOLUME -> QuantityUnit.M3
-        Dimension.ENERGY -> QuantityUnit.KWH
-    }.label
+    val volumeUnit = runCatching { QuantityUnit.valueOf(defaultVolumeUnit) }.getOrDefault(QuantityUnit.L)
+    val unit = QuantityUnit.defaultFor(input.fuelFamily.dimension, volumeUnit).label
     val container = if (input.fuelFamily == FuelFamily.ELECTRIC) "Battery" else "Tank"
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         NumberField(

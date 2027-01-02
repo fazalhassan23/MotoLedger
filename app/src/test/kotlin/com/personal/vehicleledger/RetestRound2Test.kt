@@ -1,5 +1,7 @@
 package com.personal.vehicleledger
 
+import android.Manifest
+import android.content.Intent
 import android.location.Location
 import android.location.LocationManager
 import android.os.Looper
@@ -10,12 +12,13 @@ import com.personal.vehicleledger.data.db.*
 import com.personal.vehicleledger.tracking.*
 import com.personal.vehicleledger.ui.MainViewModel
 import com.pvl.domain.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.*
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.math.BigDecimal
 import java.time.*
@@ -68,7 +71,7 @@ class RetestRound2Test {
         assertEquals(before, dates(v))
     }
     @Test fun restoreStopsWhenRecoveryCopyFails() = runBlocking {
-        val v = veh(); val out = java.io.ByteArrayOutputStream(); c.backupEngine.exportToStream(out, null)
+        val v = veh(); val out = ByteArrayOutputStream(); c.backupEngine.exportToStream(out, null)
         fuel(v, LocalDateTime.of(2026, 2, 11, 9, 0), "5000")
         File(app.filesDir, "pre_restore_recovery.pvl.zip.tmp").mkdirs() // makes the copy fail to write
         assertTrue(c.backupEngine.savePreRestoreRecoveryCopy() is DomainResult.Err)
@@ -76,7 +79,7 @@ class RetestRound2Test {
         assertTrue("restore went ahead; fills left=${c.db.fuelDao().getByVehicle(v).size}", r is DomainResult.Err)
     }
     @Test fun restoreKeepsThisPhonesAppLock() = runBlocking {
-        veh(); val out = java.io.ByteArrayOutputStream(); c.backupEngine.exportToStream(out, null)
+        veh(); val out = ByteArrayOutputStream(); c.backupEngine.exportToStream(out, null)
         for (locked in listOf(true, false)) {
             c.prefs.update { it.copy(biometricLock = locked) }
             assertTrue(c.backupEngine.restoreFromStream(out.toByteArray().inputStream(), null) is DomainResult.Ok)
@@ -92,7 +95,7 @@ class RetestRound2Test {
     }
     private fun loc(lat: Double, t: Long) = Location(LocationManager.GPS_PROVIDER).apply { latitude = lat; longitude = 90.4; accuracy = 5f; time = 1_700_000_000_000L + t; elapsedRealtimeNanos = 100_000_000_000L + t * 1_000_000 }
     private suspend fun svc(v: String): TripTrackingService {
-        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         val s = Robolectric.buildService(TripTrackingService::class.java, TripTrackingService.startIntent(app, v, "MANUAL")).create().startCommand(0, 1).get()
         s.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll(); return s
     }
@@ -120,7 +123,7 @@ class RetestRound2Test {
         assertEquals("only two points for the whole stop", 22, c.db.tripDao().getPoints(sess.tripId!!).size)
         // Another stop, and recording ends before the phone moves again.
         repeat(38) { s.processLocationSample(loc(lat, t)); t += 5000 }
-        s.onStartCommand(android.content.Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP), 0, 2)
+        s.onStartCommand(Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP), 0, 2)
         s.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
         assertEquals(2, c.db.tripDao().observeStops(sess.tripId!!).first().size)
     }
@@ -149,7 +152,7 @@ class RetestRound2Test {
         repeat(25) { i ->
             val s = svc(v); val j = launch(Dispatchers.IO) { repeat(40) { k -> s.processLocationSample(loc(23.8 + k * 0.0005, i * 1_000_000L + k * 5000L)) } }
             delay((5L..40L).random())
-            s.onStartCommand(android.content.Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP), 0, 2)
+            s.onStartCommand(Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP), 0, 2)
             j.join(); s.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
             c.db.tripDao().getActiveSession()?.let { ghosts++; c.db.tripDao().updateSession(it.copy(status = "ENDED")) }
         }

@@ -4,6 +4,7 @@ import com.pvl.domain.DomainError
 import com.pvl.domain.DomainResult
 import com.pvl.domain.Geo
 import com.pvl.domain.GeoPoint
+import com.pvl.domain.archive.readUpTo
 import com.pvl.domain.csv.CsvParser
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -40,12 +41,15 @@ data class GpxTrack(
  */
 object GpxCodec {
     private const val MAX_GPX_BYTES = 50 * 1024 * 1024 // 50 MB
+    private val declaredEncoding = Regex("""<\?xml[^>]*?encoding\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+    /** Encodings that write "<!DOCTYPE" as plain letters. Others, such as UTF-7, could hide it. */
+    private val asciiCompatible = Regex("(UTF-?(8|16|32)|(US-)?ASCII|ISO-?8859|windows-125).*", RegexOption.IGNORE_CASE)
 
     fun parse(input: InputStream, maxBytes: Int = MAX_GPX_BYTES): DomainResult<GpxTrack> {
-        val raw = input.readNBytes(maxBytes + 1)
+        val raw = input.readUpTo(maxBytes + 1)
         if (raw.size > maxBytes) return DomainResult.Err(DomainError.CorruptArchive("GPX exceeds maximum size"))
-        val headCheck = raw.toString(Charsets.UTF_8)
-        if (headCheck.contains("<!DOCTYPE", ignoreCase = true) || headCheck.contains("<!ENTITY", ignoreCase = true)) {
+        if (declaresEntities(raw)) {
             return DomainResult.Err(DomainError.CorruptArchive("GPX contains forbidden DOCTYPE or ENTITY declaration"))
         }
 
@@ -127,6 +131,17 @@ object GpxCodec {
                 hasMissingTimestamps = missingTimes,
             )
         )
+    }
+
+    /**
+     * Android's XML parser has no switch to refuse a DOCTYPE, and expanding its entities can use up all memory.
+     * The NUL bytes are dropped because UTF-16 and UTF-32 put them between the letters, which would hide it.
+     */
+    private fun declaresEntities(raw: ByteArray): Boolean {
+        val text = raw.toString(Charsets.ISO_8859_1).replace("\u0000", "")
+        val encoding = declaredEncoding.find(text.take(200))?.groupValues?.get(1)
+        if (encoding != null && !asciiCompatible.matches(encoding)) return true
+        return text.contains("<!DOCTYPE", ignoreCase = true) || text.contains("<!ENTITY", ignoreCase = true)
     }
 
     fun write(name: String, points: List<GpxPoint>, writer: Writer) {

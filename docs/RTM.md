@@ -22,10 +22,10 @@
 ## Functional Requirements (`FR-01` – `FR-25`)
 | FR | Title | Key Implementation Files | Verification Tests | Status |
 |---|---|---|---|---|
-| FR-01 | Garage (vehicles, tanks, glovebox vault, archive) | `LedgerRepository.kt`, `MoreScreens.kt` (`GarageScreen`, `VehicleGloveboxDialog`) | `DatabaseAndLedgerTest` (incl. Glovebox deduplication & GC) | Implemented & Tested |
+| FR-01 | Garage (vehicles, tanks, glovebox vault, archive) | `LedgerRepository.kt`, `GarageScreen.kt`, `VehicleGloveboxDialog.kt` | `DatabaseAndLedgerTest` (incl. Glovebox deduplication & GC) | Implemented & Tested |
 | FR-02 | Tanks, bi-fuel switcher, dimensional unit isolation | `Units.kt`, `Entities.kt`, `HomeScreen.kt`, `GarageScreen` | `UnitsTest`, `GpxAndArchiveTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-03 | Odometer stream, chronology, reset segments | `Odometer.kt`, `LedgerRepository.kt` | `OdometerTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
-| FR-04 | Dashboard & unified timeline | `HomeScreen.kt`, `LogsAndForms.kt` | `EndToEndInstrumentationTest` (`e2e_01`, `e2e_02`) | Implemented & Emulator-Tested |
+| FR-04 | Dashboard & unified timeline | `HomeScreen.kt`, `LogsScreen.kt` | `EndToEndInstrumentationTest` (`e2e_01`, `e2e_02`) | Implemented & Emulator-Tested |
 | FR-05 | Fuel entry, price triangle, full/partial/virtual/missed | `Consumption.kt`, `FuelFormScreen` | `ConsumptionEngineTest`, `PriceMathTest`, `e2e_01` | Implemented & Emulator-Tested |
 | FR-06 | Fuel log, middle-edit/delete recalculation | `LedgerRepository.kt`, `LogsScreen` | `DatabaseAndLedgerTest`, `e2e_01` | Implemented & Emulator-Tested |
 | FR-07 | CameraX scanner & offline bilingual receipt/odometer OCR | `CameraScannerDialog.kt`, `ReceiptParser`, `ReceiptOcrEngine.kt` | `ReceiptParserTest` (EN/BN/CNG/Odo) | Implemented & Tested (Parser); Camera Optics Pending Physical Device |
@@ -33,7 +33,7 @@
 | FR-09 | Expense & income log, custom categories, receipts | `LedgerRepository.kt`, `CostFormScreen` | `AnalyticsTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-10 | Recurring costs, Jan 31 clamping, idempotency | `Recurrence`, `RecurringCostWorker`, `RemindersScreen` | `RecurrenceTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
 | FR-11 | Reminders (date OR odo), predictive ETA, completion + undo | `Reminders`, `Analytics.predictServiceEta`, `ReminderCheckWorker` | `RemindersTest`, `AnalyticsTest`, `DatabaseAndLedgerTest` | Implemented & Tested |
-| FR-12 | GPS trip recording FGS, Quick Settings Tile & recovery | `TripTrackingService.kt`, `GpsUpdates.kt`, `DeviceServices.kt` (per version), `QuickTripTileService.kt`, `StartTripActivity.kt`, `TripsScreens.kt` | `DatabaseAndLedgerTest` (partial unique index), `TripStartTest` | Implemented & Compiled (Live Device Run Pending) |
+| FR-12 | GPS trip recording FGS, Quick Settings Tile & recovery | `TripTrackingService.kt`, `GpsUpdates.kt`, `DeviceServices.kt` (per version), `QuickTripTileService.kt`, `StartTripActivity.kt`, `TripsScreen.kt`, `TripDetailScreen.kt` | `DatabaseAndLedgerTest` (partial unique index), `TripStartTest` | Implemented & Compiled (Live Device Run Pending) |
 | FR-13 | Bluetooth car automation, work schedules & fallback prompt | `BluetoothTripReceiver.kt`, `TripAutomationDialog`, `BluetoothBindingEntity` | `DatabaseAndLedgerTest` (BT + WorkRule), `TripStartTest` | Implemented & Tested (Adapter/DB); Physical Car Pending |
 | FR-14 | Trip log, stop markers, scrubber, editor, work rules, GPX | `Trips.kt`, `GpxCodec.kt`, `TripDetailScreen`, `OnlineTripMap` | `TripMathTest`, `StillnessFilterTest`, `GpxAndArchiveTest`, `TripMapGeometryTest`, `OnlineTripMapStateTest`, `LiveTrackerLandscapeTest`, `OnlineMapConsentTest`, `e2e_04` | Implemented & Emulator-Tested |
 | FR-15 | Deep Analytics (ranges, leaderboard, anomaly, tax mileage) | `Analytics.kt`, `AnalyticsScreen`, `HomeScreen.kt` | `ConsumptionEngineTest`, `AnalyticsTest`, `e2e_02` | Implemented & Emulator-Tested |

@@ -5,6 +5,7 @@ import com.personal.vehicleledger.data.db.CostEntryEntity
 import com.personal.vehicleledger.data.db.CostTemplateEntity
 import com.personal.vehicleledger.data.db.OdoObservationEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.pvl.domain.Direction
 import com.pvl.domain.toDecimalOrNull
 import java.io.Serializable

@@ -12,10 +12,12 @@ import com.personal.vehicleledger.importexport.FuelioImportEngine
 import com.personal.vehicleledger.importexport.NativeBackupEngine
 import com.pvl.domain.DomainError
 import com.pvl.domain.DomainResult
+import com.pvl.domain.backup.NativeArchiveCodec
 import com.pvl.domain.fuelio.MappingOptions
 import com.pvl.domain.fuelio.RowStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -24,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -55,8 +58,8 @@ class ImportAndBackupIntegrationTest {
 
     private fun readRootFixture(relativePath: String): ByteArray {
         val candidates = listOf(
-            java.io.File("spec/fixtures/$relativePath"),
-            java.io.File("../spec/fixtures/$relativePath"),
+            File("spec/fixtures/$relativePath"),
+            File("../spec/fixtures/$relativePath"),
         )
         return candidates.first { it.exists() }.readBytes()
     }
@@ -235,7 +238,7 @@ class ImportAndBackupIntegrationTest {
         )
         for (password in listOf(null, "synthetic-test-password")) {
             val archive = ByteArrayOutputStream()
-            val manifest = com.pvl.domain.backup.NativeArchiveCodec.write(
+            val manifest = NativeArchiveCodec.write(
                 output = archive, appVersion = "1.0.0", exportedAt = "2026-01-01T00:00:00Z",
                 algorithmVersion = 1, counts = mapOf("vehicles" to 1, "tanks" to 1),
                 files = files, password = password,
@@ -248,9 +251,9 @@ class ImportAndBackupIntegrationTest {
             assertEquals("legacy", vehicle.id)
             assertEquals("Legacy car", vehicle.name)
             assertEquals(1000L, vehicle.createdMs)
-            org.junit.Assert.assertNull(vehicle.purchasePriceDecimal)
-            org.junit.Assert.assertNull(vehicle.purchaseDate)
-            org.junit.Assert.assertNull(vehicle.resaleValueDecimal)
+            Assert.assertNull(vehicle.purchasePriceDecimal)
+            Assert.assertNull(vehicle.purchaseDate)
+            Assert.assertNull(vehicle.resaleValueDecimal)
             assertEquals("legacy-tank", db.vehicleDao().getTanks(vehicle.id).single().id)
             db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { assertTrue(!it.moveToFirst()) }
         }

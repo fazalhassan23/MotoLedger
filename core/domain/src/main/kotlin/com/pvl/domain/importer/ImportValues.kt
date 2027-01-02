@@ -195,14 +195,6 @@ object ImportValues {
         }
     }
 
-    /** The unit a fuel is sold in: [volume] for liquids, and the usual one for gas and electricity. */
-    fun unitFor(family: FuelFamily, volume: QuantityUnit): QuantityUnit = when (family.dimension) {
-        Dimension.VOLUME -> volume
-        Dimension.GAS_VOLUME -> QuantityUnit.M3
-        Dimension.MASS -> QuantityUnit.KG
-        Dimension.ENERGY -> QuantityUnit.KWH
-    }
-
     /** The app's own category for a cost type named by another app, or null when none fits. */
     fun costCategory(raw: String?): String? {
         val t = text(raw)?.let(::fold) ?: return null

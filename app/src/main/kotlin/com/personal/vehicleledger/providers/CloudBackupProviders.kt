@@ -59,11 +59,26 @@ class CloudBackupManager internal constructor(
     }
 
     fun generatePkceVerifierAndChallenge(): Pair<String, String> {
-        val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(raw)
+        val verifier = randomToken()
         val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
         return verifier to challenge
+    }
+
+    private fun randomToken(): String {
+        val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw)
+    }
+
+    /**
+     * True once for the answer to the sign-in that was started last. Any web page or app can open the
+     * redirect address, and this [state] is what such a link can't know.
+     */
+    fun isAnswerToSignIn(state: String?): Boolean {
+        val expected = creds.get(SecureCredentialStore.KEY_OAUTH_STATE) ?: return false
+        if (state != expected) return false
+        creds.put(SecureCredentialStore.KEY_OAUTH_STATE, null)
+        return true
     }
 
     /** Initiates an OAuth2 Authorization Code + PKCE browser flow using user-supplied Client ID. */
@@ -72,8 +87,12 @@ class CloudBackupManager internal constructor(
         val clientKey = if (provider == "DRIVE") SecureCredentialStore.KEY_DRIVE_CLIENT_ID else SecureCredentialStore.KEY_DROPBOX_CLIENT_ID
         creds.put(clientKey, cleanClient)
         val (verifier, challenge) = generatePkceVerifierAndChallenge()
-        creds.put(SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER, verifier)
-        creds.put(SecureCredentialStore.KEY_OAUTH_PKCE_PROVIDER, provider)
+        val state = randomToken()
+        creds.putAll(
+            SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER to verifier,
+            SecureCredentialStore.KEY_OAUTH_PKCE_PROVIDER to provider,
+            SecureCredentialStore.KEY_OAUTH_STATE to state,
+        )
         return if (provider == "DRIVE") {
             Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
                 .appendQueryParameter("client_id", cleanClient)
@@ -82,6 +101,7 @@ class CloudBackupManager internal constructor(
                 .appendQueryParameter("scope", "https://www.googleapis.com/auth/drive.appdata")
                 .appendQueryParameter("code_challenge", challenge)
                 .appendQueryParameter("code_challenge_method", "S256")
+                .appendQueryParameter("state", state)
                 .appendQueryParameter("access_type", "offline")
                 .appendQueryParameter("prompt", "consent")
                 .build()
@@ -90,6 +110,7 @@ class CloudBackupManager internal constructor(
                 .appendQueryParameter("client_id", cleanClient)
                 .appendQueryParameter("redirect_uri", REDIRECT_URI)
                 .appendQueryParameter("response_type", "code")
+                .appendQueryParameter("state", state)
                 .appendQueryParameter("token_access_type", "offline")
                 .appendQueryParameter("code_challenge", challenge)
                 .appendQueryParameter("code_challenge_method", "S256")

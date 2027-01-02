@@ -5,11 +5,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 private fun bd(s: String) = BigDecimal(s)
 private fun assertDec(expected: String, actual: BigDecimal?, scale: Int = 6) {
     requireNotNull(actual) { "expected $expected but was null" }
-    assertEquals(0, bd(expected).setScale(scale, java.math.RoundingMode.HALF_EVEN).compareTo(actual.setScale(scale, java.math.RoundingMode.HALF_EVEN)))
+    assertEquals(0, bd(expected).setScale(scale, RoundingMode.HALF_EVEN).compareTo(actual.setScale(scale, RoundingMode.HALF_EVEN)))
 }
 
 class ConsumptionEngineTest {

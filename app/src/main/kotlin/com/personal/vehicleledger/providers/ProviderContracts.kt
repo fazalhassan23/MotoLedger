@@ -7,7 +7,6 @@ import com.pvl.domain.DomainError
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -95,10 +94,4 @@ object ProviderHttp {
         }
         return ProviderResult.Err(DomainError.Internal("Unreachable retry loop"))
     }
-
-    fun responseBodyOrError(resp: Response): ProviderResult<String> =
-        if (resp.isSuccessful) ProviderResult.Ok(resp.body?.string().orEmpty())
-        else if (resp.code == 401 || resp.code == 403) ProviderResult.Err(DomainError.PermissionDenied)
-        else if (resp.code == 429) ProviderResult.Err(DomainError.RateLimited(resp.header("Retry-After")?.toLongOrNull()))
-        else ProviderResult.Err(DomainError.ProviderError(resp.code, resp.message))
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ChipPicker
@@ -44,7 +45,6 @@ import com.personal.vehicleledger.ui.components.FormSaveBar
 import com.personal.vehicleledger.ui.components.LedgerTopBar
 import com.personal.vehicleledger.ui.components.NumberField
 import com.personal.vehicleledger.ui.logs.FormUnavailable
-import com.personal.vehicleledger.ui.logs.distanceUnitOrKm
 import com.pvl.domain.Direction
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.toDecimalOrNull
@@ -336,5 +336,7 @@ internal fun Context.canNotify(): Boolean =
 private fun String.metres(unit: DistanceUnit): Long? = toDecimalOrNull()?.let(unit::toMetres)
 
 private const val FALLBACK_CATEGORY = "cat_other"
+
 private const val ALERT_DAYS_BEFORE = 7
+
 private const val ALERT_METRES_BEFORE = 500_000L

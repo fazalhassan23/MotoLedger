@@ -1,9 +1,9 @@
 package com.personal.vehicleledger.ui.explore
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,26 +19,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
+import com.personal.vehicleledger.data.db.StationEntity
+import com.personal.vehicleledger.data.fuelFamilyOrPetrol
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
 import com.personal.vehicleledger.providers.RouteOptions
+import com.personal.vehicleledger.ui.MainUiState
+import com.personal.vehicleledger.ui.MainViewModel
+import com.personal.vehicleledger.ui.components.ConfirmDialog
+import com.personal.vehicleledger.ui.components.EmptyStateCard
+import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.LedgerTabRow
 import com.personal.vehicleledger.ui.components.OverflowAction
 import com.personal.vehicleledger.ui.components.OverflowMenu
-import com.personal.vehicleledger.ui.components.ScreenHeader
-import com.personal.vehicleledger.ui.components.formatMoney
-import com.personal.vehicleledger.ui.components.PrimaryButton
-import com.personal.vehicleledger.ui.components.SecondaryButton
-import com.personal.vehicleledger.ui.MainUiState
-import com.personal.vehicleledger.ui.MainViewModel
-import com.personal.vehicleledger.ui.components.EmptyStateCard
-import com.personal.vehicleledger.ui.components.IconSquircle
 import com.personal.vehicleledger.ui.components.PremiumCard
+import com.personal.vehicleledger.ui.components.PrimaryButton
+import com.personal.vehicleledger.ui.components.ScreenHeader
+import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.components.StatusPill
+import com.personal.vehicleledger.ui.components.formatMoney
 import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.pvl.domain.*
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.doubleOrNull
@@ -71,9 +75,9 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     val currency = active?.currency ?: state.prefs.defaultCurrency
     var sortByPrice by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var editStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
-    var priceStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
-    var deleteStation by remember { mutableStateOf<com.personal.vehicleledger.data.db.StationEntity?>(null) }
+    var editStation by remember { mutableStateOf<StationEntity?>(null) }
+    var priceStation by remember { mutableStateOf<StationEntity?>(null) }
+    var deleteStation by remember { mutableStateOf<StationEntity?>(null) }
     var search by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -87,7 +91,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     }
     val activeTank = state.tanks.firstOrNull()
     val targetFuel = remember(activeTank) {
-        activeTank?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL
+        activeTank.fuelFamilyOrPetrol()
     }
     val targetUnit = remember(activeTank, targetFuel) {
         activeTank?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() }
@@ -263,7 +267,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
         var address by remember { mutableStateOf("") }
         var latText by remember { mutableStateOf("") }
         var lonText by remember { mutableStateOf("") }
-        var fuelFamily by remember { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
+        var fuelFamily by remember { mutableStateOf(state.tanks.firstOrNull().fuelFamilyOrPetrol()) }
         var priceText by remember { mutableStateOf("") }
         val defaultUnit = QuantityUnit.forDimension(fuelFamily.dimension).first()
         InputDialog(
@@ -322,7 +326,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     }
 
     priceStation?.let { st ->
-        var fuelFamily by remember(st) { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
+        var fuelFamily by remember(st) { mutableStateOf(state.tanks.firstOrNull().fuelFamilyOrPetrol()) }
         val units = QuantityUnit.forDimension(fuelFamily.dimension)
         var unit by remember(fuelFamily) { mutableStateOf(units.first()) }
         var priceText by remember(st, fuelFamily) { mutableStateOf("") }
@@ -367,7 +371,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     }
 
     deleteStation?.let { st ->
-        com.personal.vehicleledger.ui.components.ConfirmDialog(
+        ConfirmDialog(
             title = "Delete Station?",
             body = "Delete '${st.name}'? Past fuel entries will keep their station name.",
             confirmText = "Delete",
@@ -390,7 +394,7 @@ private fun RoutePlannerTab(vm: MainViewModel, state: MainUiState) {
     val scope = rememberCoroutineScope()
 
     val savedPlans by remember(active?.id) {
-        if (active == null) kotlinx.coroutines.flow.flowOf(emptyList()) else vm.observeRoutePlans(active.id)
+        if (active == null) flowOf(emptyList()) else vm.observeRoutePlans(active.id)
     }.collectAsState(initial = emptyList())
 
     var planTitle by remember { mutableStateOf("") }

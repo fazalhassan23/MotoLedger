@@ -148,12 +148,7 @@ class LedgerRepository(
         val vehicleId = UUID.randomUUID().toString()
         val tankId = UUID.randomUUID().toString()
         val segId = UUID.randomUUID().toString()
-        val qUnit = when (fuelFamily.dimension) {
-            Dimension.VOLUME -> volumeUnit
-            Dimension.MASS -> QuantityUnit.KG
-            Dimension.GAS_VOLUME -> QuantityUnit.M3
-            Dimension.ENERGY -> QuantityUnit.KWH
-        }
+        val qUnit = QuantityUnit.defaultFor(fuelFamily.dimension, volumeUnit)
         val econUnit = if (fuelFamily.dimension == Dimension.VOLUME) volumeEconomyUnit else EconomyUnit.defaultFor(fuelFamily.dimension)
 
         db.withTransaction {
@@ -244,13 +239,17 @@ class LedgerRepository(
     )
 
     suspend fun deleteVehicleAndCleanupMedia(vehicleId: String) {
-        val orphans = db.withTransaction {
-            vehicleDao.deleteById(vehicleId)
-            val dead = mediaDao.findUnreferencedMedia()
-            dead.forEach { mediaDao.deleteMediaById(it.id) }
-            dead
+        withMediaCleanup { vehicleDao.deleteById(vehicleId) }
+    }
+
+    /** Runs [block], then removes the pictures nothing belongs to any more. Files go last, because they can't be rolled back. */
+    private suspend fun <T> withMediaCleanup(block: suspend () -> T): T {
+        val (result, unused) = db.withTransaction {
+            val result = block()
+            result to mediaDao.findUnreferencedMedia().onEach { mediaDao.deleteMediaById(it.id) }
         }
-        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+        unused.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+        return result
     }
 
     private suspend fun resolveAndUpsertOdometerInTx(
@@ -273,31 +272,12 @@ class LedgerRepository(
             return DomainResult.Err(DomainError.Validation("odometer", "NEGATIVE", "Odometer cannot be negative"))
         }
         val rawM = odoUnit.toMetres(odoRaw)
-        val segments = odoDao.getSegments(vehicleId)
-        val baseSeg = segments.firstOrNull() ?: OdoSegmentEntity(
-            id = UUID.randomUUID().toString(),
-            vehicleId = vehicleId,
-            startMs = eventMs ?: now,
-            rawStartM = 0L,
-            offsetM = 0L,
-            reason = "INITIAL",
-            createdMs = now,
-        ).also { odoDao.upsertSegment(it) }
+        val segments = odometerSegmentsInTx(vehicleId, startMs = eventMs ?: now)
+        val segment = segments.activeAt(localIso, zone)
+        var chosenSegId = (segment ?: segments.first()).id
+        var logicalM = rawM + (segment?.offsetM ?: 0L)
 
-        val effectiveSegments = if (segments.isEmpty()) listOf(baseSeg) else segments
-        val segDefs = effectiveSegments.map {
-            val startLocal = it.startMs?.let { ms ->
-                runCatching { LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.of(zone)).toString() }.getOrNull()
-            } ?: ""
-            OdoSegmentDef(it.id, startLocal, it.offsetM)
-        }
-        val matchedSeg = segDefs.filter { it.startLocal <= localIso }.maxByOrNull { it.startLocal }
-        var chosenSegId = matchedSeg?.id ?: baseSeg.id
-        var logicalM = rawM + (matchedSeg?.offsetM ?: 0L)
-
-        val obsStream = odoDao.getValidObservations(vehicleId).map {
-            OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM)
-        }
+        val obsStream = odometerPoints(vehicleId)
         val check = Odometer.check(obsStream, localIso, sourceOrdinal, logicalM, excludeId = existingOdoId)
         if (check is Odometer.Check.LowerThanPrevious) {
             if (!approveReset) {
@@ -368,6 +348,34 @@ class LedgerRepository(
         return DomainResult.Ok(odoId)
     }
 
+    /** An odometer that is replaced or reset starts a new segment. Every vehicle has at least one. */
+    private suspend fun odometerSegmentsInTx(vehicleId: String, startMs: Long): List<OdoSegmentEntity> =
+        odoDao.getSegments(vehicleId).ifEmpty {
+            val first = OdoSegmentEntity(
+                id = UUID.randomUUID().toString(),
+                vehicleId = vehicleId,
+                startMs = startMs,
+                rawStartM = 0L,
+                offsetM = 0L,
+                reason = "INITIAL",
+                createdMs = clockMillis(),
+            )
+            odoDao.upsertSegment(first)
+            listOf(first)
+        }
+
+    /** The segment in use at a local time, or null before the first one. A segment without a start counts as always there. */
+    private fun List<OdoSegmentEntity>.activeAt(localIso: String, zone: String): OdoSegmentEntity? {
+        fun startLocal(segment: OdoSegmentEntity) = segment.startMs
+            ?.let { ms -> runCatching { LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.of(zone)).toString() }.getOrNull() }
+            .orEmpty()
+        return filter { startLocal(it) <= localIso }.maxByOrNull(::startLocal)
+    }
+
+    private suspend fun odometerPoints(vehicleId: String): List<OdoPoint> = odoDao.getValidObservations(vehicleId).map {
+        OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM)
+    }
+
     private suspend fun schedulePendingDistanceRemindersInTx(vehicleId: String, logicalOdoM: Long, now: Long) {
         val pending = reminderDao.getActiveReminders().filter {
             it.vehicleId == vehicleId && it.repeatDistanceM != null && it.dueOdoM == null
@@ -386,13 +394,17 @@ class LedgerRepository(
     suspend fun saveFuelEntry(cmd: SaveFuelCommand): DomainResult<String> {
         if (cmd.odoRaw.signum() < 0) return DomainResult.Err(DomainError.Validation("odometer", "NEGATIVE", "Odometer cannot be negative"))
         if (cmd.quantity.signum() <= 0) return DomainResult.Err(DomainError.Validation("quantity", "MUST_BE_POSITIVE", "Fuel quantity must be positive"))
-        if (cmd.unitPrice != null && cmd.unitPrice.signum() < 0) return DomainResult.Err(DomainError.Validation("unitPrice", "NEGATIVE", "Unit price cannot be negative"))
-        if (cmd.paid != null && cmd.paid.signum() < 0) return DomainResult.Err(DomainError.Validation("paid", "NEGATIVE", "Paid amount cannot be negative"))
-        if (cmd.gross != null && cmd.gross.signum() < 0) return DomainResult.Err(DomainError.Validation("gross", "NEGATIVE", "Gross amount cannot be negative"))
-        if (cmd.discount != null && cmd.discount.signum() < 0) return DomainResult.Err(DomainError.Validation("discount", "NEGATIVE", "Discount cannot be negative"))
-        if (cmd.discountInput != null && cmd.discountInput.signum() < 0) return DomainResult.Err(DomainError.Validation("discount", "NEGATIVE", "Discount cannot be negative"))
-        if (cmd.beforeLevel != null && cmd.beforeLevel.signum() < 0) return DomainResult.Err(DomainError.Validation("beforeLevel", "NEGATIVE", "Tank level cannot be negative"))
-        if (cmd.afterLevel != null && cmd.afterLevel.signum() < 0) return DomainResult.Err(DomainError.Validation("afterLevel", "NEGATIVE", "Tank level cannot be negative"))
+        listOf(
+            Triple(cmd.unitPrice, "unitPrice", "Unit price"),
+            Triple(cmd.paid, "paid", "Paid amount"),
+            Triple(cmd.gross, "gross", "Gross amount"),
+            Triple(cmd.discount, "discount", "Discount"),
+            Triple(cmd.discountInput, "discount", "Discount"),
+            Triple(cmd.beforeLevel, "beforeLevel", "Tank level"),
+            Triple(cmd.afterLevel, "afterLevel", "Tank level"),
+        ).firstOrNull { (value) -> value != null && value.signum() < 0 }?.let { (_, field, label) ->
+            return DomainResult.Err(DomainError.Validation(field, "NEGATIVE", "$label cannot be negative"))
+        }
         if (cmd.excludedDistanceM < 0) return DomainResult.Err(DomainError.Validation("excluded", "NEGATIVE"))
         if ((cmd.latitude == null) != (cmd.longitude == null)) return DomainResult.Err(DomainError.Validation("location", "INCOMPLETE_COORDS"))
         if (cmd.latitude != null && (cmd.latitude !in -90.0..90.0 || cmd.longitude!! !in -180.0..180.0)) {
@@ -484,18 +496,14 @@ class LedgerRepository(
     }
 
     suspend fun deleteFuelEntry(fuelId: String) {
-        val orphans = db.withTransaction {
-            val entry = fuelDao.getById(fuelId) ?: return@withTransaction emptyList()
+        withMediaCleanup {
+            val entry = fuelDao.getById(fuelId) ?: return@withMediaCleanup
             val tank = vehicleDao.getTanks(entry.vehicleId).firstOrNull { it.id == entry.tankId }
             importDao.markTombstoneByTargetId(fuelId)
             fuelDao.deleteById(fuelId)
             odoDao.deleteObservation(entry.odoId)
             if (tank != null) rebuildConsumptionSegmentsInTx(entry.vehicleId, tank)
-            val dead = mediaDao.findUnreferencedMedia()
-            dead.forEach { mediaDao.deleteMediaById(it.id) }
-            dead
         }
-        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
     }
 
     suspend fun updateTank(
@@ -661,16 +669,16 @@ class LedgerRepository(
     }
 
     suspend fun deleteCostEntry(costId: String) {
-        val orphans = db.withTransaction {
-            val c = costDao.getById(costId) ?: return@withTransaction emptyList()
+        withMediaCleanup {
+            val c = costDao.getById(costId) ?: return@withMediaCleanup
             val tplId = c.templateId
             val occDateStr = c.occurrenceDate
             if (tplId != null && occDateStr != null) {
                 val tpl = costDao.getTemplateById(tplId)
-                val occDate = runCatching { LocalDate.parse(occDateStr) }.getOrNull()
-                val anchor = tpl?.let { runCatching { LocalDate.parse(it.anchorDate) }.getOrNull() }
+                val occDate = occDateStr.toLocalDateOrNull()
+                val anchor = tpl?.anchorDate?.toLocalDateOrNull()
                 if (tpl != null && occDate != null && anchor != null) {
-                    val curNext = tpl.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    val curNext = tpl.nextDate?.toLocalDateOrNull()
                     if (curNext == null || !curNext.isAfter(occDate)) {
                         val next = Recurrence.nextAfter(anchor, tpl.intervalMonths, tpl.intervalDays, occDate)
                         costDao.upsertTemplate(tpl.copy(nextDate = next?.toString(), updatedMs = clockMillis()))
@@ -680,21 +688,17 @@ class LedgerRepository(
             importDao.markTombstoneByTargetId(costId)
             costDao.deleteById(costId)
             c.odoId?.let { odoDao.deleteObservation(it) }
-            val dead = mediaDao.findUnreferencedMedia()
-            dead.forEach { mediaDao.deleteMediaById(it.id) }
-            dead
         }
-        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
     }
 
     suspend fun postTemplateOccurrence(template: CostTemplateEntity, occurrenceDate: LocalDate, asDraft: Boolean = false): String? {
         val dateStr = occurrenceDate.toString()
         return db.withTransaction {
             val now = clockMillis()
-            val anchor = runCatching { LocalDate.parse(template.anchorDate) }.getOrNull() ?: occurrenceDate
+            val anchor = template.anchorDate.toLocalDateOrNull() ?: occurrenceDate
             val next = Recurrence.nextAfter(anchor, template.intervalMonths, template.intervalDays, occurrenceDate)
             if (costDao.countTemplateOccurrence(template.id, dateStr) > 0) {
-                val currentNext = template.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                val currentNext = template.nextDate?.toLocalDateOrNull()
                 if (next != null && (currentNext == null || next.isAfter(currentNext))) {
                     costDao.upsertTemplate(template.copy(nextDate = next.toString(), updatedMs = now))
                 }
@@ -732,17 +736,17 @@ class LedgerRepository(
         val templates = costDao.getAllTemplates().filter { it.status == "ACTIVE" }
         var postedCount = 0
         for (initial in templates) {
-            val anchor = runCatching { LocalDate.parse(initial.anchorDate) }.getOrNull() ?: continue
+            val anchor = initial.anchorDate.toLocalDateOrNull() ?: continue
             var current = initial
             var iterations = 0
             while (iterations < maxPerTemplate) {
-                val next = current.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: anchor
+                val next = current.nextDate?.toLocalDateOrNull() ?: anchor
                 if (next.isAfter(today)) break
                 val postedId = postTemplateOccurrence(current, next, asDraft = (current.autoPost == 0))
                 if (postedId != null) postedCount++
                 iterations++
                 val refreshed = costDao.getTemplateById(current.id) ?: break
-                val refreshedNext = refreshed.nextDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                val refreshedNext = refreshed.nextDate?.toLocalDateOrNull()
                 if (refreshedNext == null || !refreshedNext.isAfter(next)) break
                 current = refreshed
             }
@@ -853,9 +857,9 @@ class LedgerRepository(
     }
 
     suspend fun undoLastReminderCompletion(reminderId: String, deleteLinkedCost: Boolean = false): Boolean {
-        val orphans = db.withTransaction {
-            val r = reminderDao.getById(reminderId) ?: return@withTransaction null
-            val comp = reminderDao.getCompletion(reminderId, r.occurrence) ?: return@withTransaction null
+        return withMediaCleanup {
+            val r = reminderDao.getById(reminderId) ?: return@withMediaCleanup false
+            val comp = reminderDao.getCompletion(reminderId, r.occurrence) ?: return@withMediaCleanup false
             val prevOcc = (r.occurrence - 1).coerceAtLeast(0)
             val prevComp = if (prevOcc > 0) reminderDao.getCompletion(reminderId, prevOcc) else null
             val restoredAnchor: Pair<String?, Long?> = comp.notes
@@ -871,15 +875,12 @@ class LedgerRepository(
                 }
                 ?: (prevComp?.completedDate to prevComp?.completedOdoM)
             reminderDao.deleteCompletion(comp.id)
-            var deadMedia: List<MediaEntity> = emptyList()
             if (deleteLinkedCost && comp.linkedCostId != null) {
                 val linked = costDao.getById(comp.linkedCostId)
                 if (linked != null) {
                     importDao.markTombstoneByTargetId(linked.id)
                     costDao.deleteById(linked.id)
                     linked.odoId?.let { odoDao.deleteObservation(it) }
-                    deadMedia = mediaDao.findUnreferencedMedia()
-                    deadMedia.forEach { mediaDao.deleteMediaById(it.id) }
                 }
             }
             reminderDao.upsert(
@@ -893,18 +894,11 @@ class LedgerRepository(
                     updatedMs = clockMillis(),
                 )
             )
-            deadMedia
-        } ?: return false
-        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
-        return true
+            true
+        }
     }
 
-    suspend fun latestValidOdoM(vehicleId: String): Long? {
-        val list = odoDao.getValidObservations(vehicleId).map {
-            OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM)
-        }
-        return Odometer.latest(list)?.logicalM
-    }
+    suspend fun latestValidOdoM(vehicleId: String): Long? = Odometer.latest(odometerPoints(vehicleId))?.logicalM
 
     suspend fun approveTripOdometerProposal(tripId: String): DomainResult<Long> {
         return db.withTransaction {
@@ -912,18 +906,17 @@ class LedgerRepository(
             if (trip.odoId != null) return@withTransaction DomainResult.Err(DomainError.Conflict("trip", "Trip already updated odometer"))
             val dist = trip.distanceM ?: return@withTransaction DomainResult.Err(DomainError.Validation("distance", "UNKNOWN"))
             val v = vehicleDao.getById(trip.vehicleId) ?: return@withTransaction DomainResult.Err(DomainError.Validation("vehicle", "NOT_FOUND"))
+            val du = v.distanceUnitOrKm()
             val tripTime = trip.endLocal ?: trip.startLocal
-            val validObs = odoDao.getValidObservations(trip.vehicleId)
-            val points = validObs.map { OdoPoint(it.id, it.localDatetime, it.sourceOrdinal, it.logicalM) }
+            val points = odometerPoints(trip.vehicleId)
             val prior = points.filter { it.localDateTime <= tripTime }
                 .maxWithOrNull(compareBy({ it.localDateTime }, { it.ordinal }))
             val baseLogical = prior?.logicalM ?: 0L
             val newLogical = baseLogical + dist
             when (val check = Odometer.check(points, tripTime, 0, newLogical)) {
                 is Odometer.Check.HigherThanNext -> {
-                    val du = runCatching { DistanceUnit.valueOf(v.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-                    val propDisp = du.fromMetres(newLogical).setScale(1, java.math.RoundingMode.HALF_EVEN).plain()
-                    val nextDisp = du.fromMetres(check.next.logicalM).setScale(1, java.math.RoundingMode.HALF_EVEN).plain()
+                    val propDisp = du.fromMetres(newLogical).setScale(1, RoundingMode.HALF_EVEN).plain()
+                    val nextDisp = du.fromMetres(check.next.logicalM).setScale(1, RoundingMode.HALF_EVEN).plain()
                     return@withTransaction DomainResult.Err(
                         DomainError.Validation(
                             "odometer",
@@ -939,33 +932,15 @@ class LedgerRepository(
                 }
                 Odometer.Check.Ok -> Unit
             }
-            val segments = odoDao.getSegments(trip.vehicleId)
-            val baseSeg = segments.firstOrNull() ?: OdoSegmentEntity(
-                id = UUID.randomUUID().toString(),
-                vehicleId = trip.vehicleId,
-                startMs = trip.endMs ?: clockMillis(),
-                rawStartM = 0L,
-                offsetM = 0L,
-                reason = "INITIAL",
-                createdMs = clockMillis(),
-            ).also { odoDao.upsertSegment(it) }
-            val segDefs = (if (segments.isEmpty()) listOf(baseSeg) else segments).map {
-                val startLocal = it.startMs?.let { ms ->
-                    runCatching { LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.of(trip.zone)).toString() }.getOrNull()
-                } ?: ""
-                OdoSegmentDef(it.id, startLocal, it.offsetM)
-            }
-            val matchedSeg = segDefs.filter { it.startLocal <= tripTime }.maxByOrNull { it.startLocal }
-            val chosenSegId = matchedSeg?.id ?: baseSeg.id
-            val chosenOffset = matchedSeg?.offsetM ?: baseSeg.offsetM
+            val segments = odometerSegmentsInTx(trip.vehicleId, startMs = trip.endMs ?: clockMillis())
+            val segment = segments.activeAt(tripTime, trip.zone) ?: segments.first()
             val odoId = UUID.randomUUID().toString()
-            val du = runCatching { DistanceUnit.valueOf(v.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-            val rawM = (newLogical - chosenOffset).coerceAtLeast(0L)
+            val rawM = (newLogical - segment.offsetM).coerceAtLeast(0L)
             odoDao.upsertObservation(
                 OdoObservationEntity(
                     id = odoId,
                     vehicleId = trip.vehicleId,
-                    segmentId = chosenSegId,
+                    segmentId = segment.id,
                     eventMs = trip.endMs,
                     localDatetime = tripTime,
                     zone = trip.zone,
@@ -1012,15 +987,7 @@ class LedgerRepository(
         role: String,
         caption: String?,
     ): AttachmentEntity = db.withTransaction {
-        val sha = SafeZip.sha256(bytes)
-        val existing = mediaDao.findBySha256(sha)?.takeIf { mediaStore.resolveFile(it.relativePath).exists() }
-        val media = existing ?: mediaStore.writeMediaBytes(
-            bytes = bytes,
-            mimeType = mimeType,
-            originalFilename = originalFilename,
-            note = caption ?: role,
-            nowMs = clockMillis(),
-        ).also { mediaDao.upsertMedia(it) }
+        val media = storeMediaInTx(bytes, mimeType, originalFilename, note = caption ?: role)
         val att = AttachmentEntity(
             id = UUID.randomUUID().toString(),
             mediaId = media.id,
@@ -1030,6 +997,18 @@ class LedgerRepository(
         )
         mediaDao.upsertAttachment(att)
         att
+    }
+
+    /** Keeps one copy of a picture, however many records it is attached to. */
+    private suspend fun storeMediaInTx(bytes: ByteArray, mimeType: String, originalFilename: String?, note: String): MediaEntity {
+        val existing = mediaDao.findBySha256(SafeZip.sha256(bytes))?.takeIf { mediaStore.resolveFile(it.relativePath).exists() }
+        return existing ?: mediaStore.writeMediaBytes(
+            bytes = bytes,
+            mimeType = mimeType,
+            originalFilename = originalFilename,
+            note = note,
+            nowMs = clockMillis(),
+        ).also { mediaDao.upsertMedia(it) }
     }
 
     suspend fun attachMediaToVehicle(
@@ -1046,13 +1025,7 @@ class LedgerRepository(
     }
 
     suspend fun deleteAttachmentAndCleanupMedia(attachmentId: String) {
-        val orphans = db.withTransaction {
-            mediaDao.deleteAttachment(attachmentId)
-            val dead = mediaDao.findUnreferencedMedia()
-            dead.forEach { mediaDao.deleteMediaById(it.id) }
-            dead
-        }
-        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+        withMediaCleanup { mediaDao.deleteAttachment(attachmentId) }
     }
 
     suspend fun replaceVehicleHeroPhoto(
@@ -1060,47 +1033,24 @@ class LedgerRepository(
         bytes: ByteArray,
         mimeType: String,
         originalFilename: String?,
-    ): AttachmentEntity {
-        val sha = SafeZip.sha256(bytes)
-        val (att, orphans) = db.withTransaction {
-            val existing = mediaDao.findBySha256(sha)?.takeIf { mediaStore.resolveFile(it.relativePath).exists() }
-            val media = existing ?: mediaStore.writeMediaBytes(
-                bytes = bytes,
-                mimeType = mimeType,
-                originalFilename = originalFilename,
-                note = ROLE_HERO_PHOTO,
-                nowMs = clockMillis(),
-            ).also { mediaDao.upsertMedia(it) }
+    ): AttachmentEntity = withMediaCleanup {
+        val media = storeMediaInTx(bytes, mimeType, originalFilename, note = ROLE_HERO_PHOTO)
+        detachHeroPhotoInTx(vehicleId)
+        AttachmentEntity(
+            id = UUID.randomUUID().toString(),
+            mediaId = media.id,
+            vehicleId = vehicleId,
+            role = ROLE_HERO_PHOTO,
+            caption = "Vehicle photo",
+        ).also { mediaDao.upsertAttachment(it) }
+    }
 
-            val oldHeroAtts = mediaDao.getForVehicle(vehicleId).filter { it.role == ROLE_HERO_PHOTO }
-            oldHeroAtts.forEach { mediaDao.deleteAttachment(it.id) }
-
-            val newAtt = AttachmentEntity(
-                id = UUID.randomUUID().toString(),
-                mediaId = media.id,
-                vehicleId = vehicleId,
-                role = ROLE_HERO_PHOTO,
-                caption = "Vehicle photo",
-            )
-            mediaDao.upsertAttachment(newAtt)
-
-            val dead = mediaDao.findUnreferencedMedia()
-            dead.forEach { mediaDao.deleteMediaById(it.id) }
-            newAtt to dead
-        }
-        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
-        return att
+    private suspend fun detachHeroPhotoInTx(vehicleId: String) {
+        mediaDao.getForVehicle(vehicleId).filter { it.role == ROLE_HERO_PHOTO }.forEach { mediaDao.deleteAttachment(it.id) }
     }
 
     suspend fun removeVehicleHeroPhoto(vehicleId: String) {
-        val orphans = db.withTransaction {
-            val oldHeroAtts = mediaDao.getForVehicle(vehicleId).filter { it.role == ROLE_HERO_PHOTO }
-            oldHeroAtts.forEach { mediaDao.deleteAttachment(it.id) }
-            val dead = mediaDao.findUnreferencedMedia()
-            dead.forEach { mediaDao.deleteMediaById(it.id) }
-            dead
-        }
-        orphans.forEach { mediaStore.deleteFileIfExists(it.relativePath) }
+        withMediaCleanup { detachHeroPhotoInTx(vehicleId) }
     }
 
     companion object {
@@ -1117,6 +1067,6 @@ class LedgerRepository(
         }
         mediaStore.mediaDir.listFiles()?.forEach { it.delete() }
         mediaStore.thumbDir.listFiles()?.forEach { it.delete() }
-        mediaStore.stagingDir.listFiles()?.forEach { it.delete() }
+        mediaStore.deleteTemporaryFiles()
     }
 }

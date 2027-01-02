@@ -5,11 +5,14 @@ import com.personal.vehicleledger.data.db.FuelEntryEntity
 import com.personal.vehicleledger.data.db.OdoObservationEntity
 import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
-import com.pvl.domain.DistanceUnit
+import com.personal.vehicleledger.data.displayQuantityUnit
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.fuelFamilyOrPetrol
 import com.pvl.domain.FillKind
 import com.pvl.domain.FuelFamily
 import com.pvl.domain.PriceMath
 import com.pvl.domain.QuantityUnit
+import com.pvl.domain.ReceiptParser
 import com.pvl.domain.plain
 import com.pvl.domain.toDecimalOrNull
 import java.io.Serializable
@@ -91,6 +94,19 @@ data class FuelFormInput(
             unitPrice = if (unitPriceTyped) unitPrice else initial.unitPrice,
         )
         return typed != initial
+    }
+
+    /** Takes over what was read from a receipt, in the tank's [unit]. What is missing stays as typed. */
+    fun withReceipt(found: ReceiptParser.Candidates, unit: QuantityUnit): FuelFormInput {
+        val amount = receiptAmountIn(unit, found)
+        return copy(
+            quantity = amount?.quantity?.plain() ?: quantity,
+            unitPrice = amount?.unitPrice?.plain() ?: unitPrice,
+            unitPriceTyped = unitPriceTyped || amount?.unitPrice != null,
+            paid = found.total?.plain() ?: paid,
+            station = station.ifBlank { found.stationLine.orEmpty() },
+            odometer = odometer.ifBlank { found.odometer?.plain().orEmpty() },
+        )
     }
 
     /** Call only when [errors] is empty. */
@@ -182,18 +198,29 @@ data class FuelFormInput(
     }
 }
 
+internal data class ReceiptAmount(val quantity: BigDecimal?, val unitPrice: BigDecimal?)
+
+/**
+ * Amount and price of a receipt in the tank's [unit]. Null when they can't be converted, such as
+ * kilograms for a tank in litres. Without a printed unit the numbers are taken as they are.
+ */
+internal fun receiptAmountIn(unit: QuantityUnit, found: ReceiptParser.Candidates): ReceiptAmount? {
+    val printed = found.unit?.toQuantityUnit(vehicleUnit = unit) ?: unit
+    return when {
+        printed == unit -> ReceiptAmount(found.quantity, found.unitPrice)
+        printed.dimension != unit.dimension -> null
+        else -> ReceiptAmount(
+            quantity = found.quantity?.let { unit.fromCanonical(printed.canonical(it)).roundedTo(4) },
+            unitPrice = found.unitPrice?.let { unit.priceFromCanonical(printed.pricePerCanonical(it)).roundedTo(4) },
+        )
+    }
+}
+
 internal const val OWNER_CONFIRMED_RESET = "OWNER_CONFIRMED_RESET"
 
-internal fun VehicleEntity.distanceUnitOrKm(): DistanceUnit =
-    runCatching { DistanceUnit.valueOf(distanceUnit) }.getOrDefault(DistanceUnit.KM)
+private fun BigDecimal.roundedTo(decimals: Int): BigDecimal = setScale(decimals, RoundingMode.HALF_EVEN).stripTrailingZeros()
 
-internal fun TankEntity?.displayQuantityUnit(): QuantityUnit =
-    this?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
-
-internal fun TankEntity?.fuelFamilyOrPetrol(): FuelFamily =
-    this?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL
-
-private fun BigDecimal.rounded(decimals: Int = 4): String = setScale(decimals, RoundingMode.HALF_EVEN).stripTrailingZeros().plain()
+private fun BigDecimal.rounded(decimals: Int = 4): String = roundedTo(decimals).plain()
 
 /** Price to start the form with: the entry's own when editing, otherwise the tank's most recent one. */
 internal fun fuelUnitPricePrefill(

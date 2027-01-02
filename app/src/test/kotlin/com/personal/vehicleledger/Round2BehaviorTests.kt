@@ -1,9 +1,12 @@
 package com.personal.vehicleledger
 
+import android.Manifest
 import android.content.Intent
+import android.os.Looper
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.tracking.TripTrackingService
+import com.personal.vehicleledger.ui.MainViewModel
 import com.pvl.domain.DomainResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -18,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
+import java.math.BigDecimal
 
 @RunWith(RobolectricTestRunner::class)
 class Round2BehaviorTests {
@@ -39,8 +43,8 @@ class Round2BehaviorTests {
     private suspend fun startService(): Pair<String, TripTrackingService> {
         val v = (c.repo.createVehicleWithDefaultTank("Bike") as DomainResult.Ok).value
         Shadows.shadowOf(app).grantPermissions(
-            android.Manifest.permission.ACCESS_FINE_LOCATION,
-            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
         )
         val s = Robolectric.buildService(
             TripTrackingService::class.java,
@@ -112,16 +116,16 @@ class Round2BehaviorTests {
     fun r11_routePlanWithEmptyCoordinatesSavesEmptyJsonNotZeroZero() = runBlocking {
         val v = (c.repo.createVehicleWithDefaultTank("Bike") as DomainResult.Ok).value
         val tank = c.db.vehicleDao().getTanks(v).first().id
-        val vm = com.personal.vehicleledger.ui.MainViewModel(app)
+        val vm = MainViewModel(app)
         vm.saveRoutePlan(
             vehicleId = v, tankId = tank, title = "Offline Distance Plan",
             oLat = null, oLon = null, dLat = null, dLon = null,
-            km = 150.0, fuelNeeded = java.math.BigDecimal("12"), estCost = java.math.BigDecimal("1500"),
+            km = 150.0, fuelNeeded = BigDecimal("12"), estCost = BigDecimal("1500"),
             stops = emptyList(), provider = null, etaSeconds = null,
         )
         val deadline = System.nanoTime() + 1_500_000_000L
         while (System.nanoTime() < deadline && c.db.routeDao().getAllPlans().isEmpty()) {
-            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
         }
         val saved = c.db.routeDao().getAllPlans().single()

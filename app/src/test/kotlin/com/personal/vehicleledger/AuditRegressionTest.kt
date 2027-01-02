@@ -4,14 +4,17 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.data.*
 import com.personal.vehicleledger.data.db.*
+import com.personal.vehicleledger.importexport.NativeBackupEngine
 import com.pvl.domain.*
+import com.pvl.domain.backup.NativeArchiveCodec
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -130,12 +133,12 @@ class AuditRegressionTest {
     // B1
     @Test fun b1_failedRestoreKeepsLivePhotos() = runBlocking {
         val c = ApplicationProvider.getApplicationContext<Context>(); val ms = MediaStoreManager(c)
-        val eng = com.personal.vehicleledger.importexport.NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
+        val eng = NativeBackupEngine(c, repo, PreferencesRepository(c), ms) { 1_700_000_000_000L }
         val v = veh()
         repo.attachMediaBytesToVehicle(v, ByteArray(500) { it.toByte() }, "image/jpeg", "a.jpg", "PHOTO", null)
         val path = db.openHelper.readableDatabase.query("select relative_path from media").use { it.moveToFirst(); it.getString(0) }
-        val out = java.io.ByteArrayOutputStream(); eng.exportToStream(out, null)
-        val ok = (com.pvl.domain.backup.NativeArchiveCodec.read(out.toByteArray().inputStream(), null) as DomainResult.Ok).value
+        val out = ByteArrayOutputStream(); eng.exportToStream(out, null)
+        val ok = (NativeArchiveCodec.read(out.toByteArray().inputStream(), null) as DomainResult.Ok).value
         val bad = ok.copy(files = ok.files + ("data/tanks.jsonl" to String(ok.files["data/tanks.jsonl"]!!).replace(v, "missing-vehicle").toByteArray()))
         assertTrue(ms.resolveFile(path).exists())
         assertTrue(eng.applyRestore(bad) is DomainResult.Err)

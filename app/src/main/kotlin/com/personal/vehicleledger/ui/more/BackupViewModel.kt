@@ -37,6 +37,11 @@ class BackupViewModel(app: Application) : AndroidViewModel(app) {
     var hasRecoveryCopy by mutableStateOf(container.backupEngine.hasRecoveryCopy())
         private set
 
+    /** Replacing the garage by an import also leaves a copy of the earlier records, which this view model isn't told about. */
+    fun refreshRecoveryCopy() {
+        hasRecoveryCopy = container.backupEngine.hasRecoveryCopy()
+    }
+
     val passwordOrNull: String? get() = password.ifEmpty { null }
 
     /**
@@ -110,7 +115,7 @@ class BackupViewModel(app: Application) : AndroidViewModel(app) {
             withContext(NonCancellable) {
                 when (val result = replace()) {
                     is DomainResult.Ok -> {
-                        hasRecoveryCopy = container.backupEngine.hasRecoveryCopy()
+                        refreshRecoveryCopy()
                         onRestored()
                         status = done
                     }

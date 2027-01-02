@@ -20,6 +20,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
@@ -144,7 +145,7 @@ class NativeBackupEngine(
 
         for (m in media) {
             val f = mediaStore.resolveFile(m.relativePath)
-            if (f.exists()) {
+            if (f.isFile) {
                 files["media/${m.relativePath}"] = f.readBytes()
             }
         }
@@ -198,11 +199,11 @@ class NativeBackupEngine(
         }
     }
 
-    private val recoveryBackupFile: java.io.File
-        get() = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip")
+    private val recoveryBackupFile: File
+        get() = File(context.filesDir, "pre_restore_recovery.pvl.zip")
 
-    private val recoveryBackupTmpFile: java.io.File
-        get() = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
+    private val recoveryBackupTmpFile: File
+        get() = File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
 
     fun hasRecoveryCopy(): Boolean = recoveryBackupFile.exists() && recoveryBackupFile.length() > 0L
 
@@ -214,9 +215,9 @@ class NativeBackupEngine(
     fun recoveryCopyTimestampMs(): Long? =
         recoveryBackupFile.takeIf { it.exists() && it.length() > 0L }?.lastModified()
 
-    suspend fun savePreRestoreRecoveryCopy(): DomainResult<java.io.File> {
+    suspend fun savePreRestoreRecoveryCopy(): DomainResult<File> {
         return try {
-            val tmp = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
+            val tmp = recoveryBackupTmpFile
             val baos = ByteArrayOutputStream()
             val exp = exportToStream(baos, password = null)
             if (exp is DomainResult.Err) return exp
@@ -261,8 +262,8 @@ class NativeBackupEngine(
     suspend fun applyRestore(contents: NativeArchiveContents): DomainResult<NativeManifest> {
         val now = clockMillis()
         val journalId = UUID.randomUUID().toString()
-        val tempMediaDir = java.io.File(mediaStore.stagingDir, "restore_$journalId")
-        val stagedFiles = mutableListOf<Pair<java.io.File, String>>()
+        val tempMediaDir = File(mediaStore.stagingDir, "restore_$journalId")
+        val stagedFiles = mutableListOf<Pair<File, String>>()
         var dbCommitted = false
         var postCommitStage = "finishing restore"
 
@@ -303,7 +304,7 @@ class NativeBackupEngine(
                     tempMediaDir.deleteRecursively()
                     return DomainResult.Err(DomainError.CorruptArchive("Media checksum mismatch for ${m.relativePath}"))
                 }
-                val tmpFile = java.io.File(tempMediaDir, m.relativePath)
+                val tmpFile = File(tempMediaDir, m.relativePath)
                 tmpFile.parentFile?.mkdirs()
                 tmpFile.writeBytes(mBytes)
                 stagedFiles += tmpFile to m.relativePath

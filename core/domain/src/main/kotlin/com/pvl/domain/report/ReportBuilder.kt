@@ -9,6 +9,7 @@ import com.pvl.domain.DistanceUnit
 import com.pvl.domain.EconomyUnit
 import com.pvl.domain.FuelRecord
 import com.pvl.domain.MC
+import com.pvl.domain.MoneyBucket
 import com.pvl.domain.QuantityUnit
 import com.pvl.domain.TcoCapitalProfile
 import com.pvl.domain.TcoEngine
@@ -327,7 +328,7 @@ object ReportBuilder {
             ReportType.ANNUAL_SUMMARY -> {
                 val byYear = moneyByMonth.entries.groupBy { it.key.year }
                 val rows = byYear.toSortedMap().map { (year, entries) ->
-                    val b = entries.fold(com.pvl.domain.MoneyBucket.ZERO) { acc, e -> acc + e.value }
+                    val b = entries.fold(MoneyBucket.ZERO) { acc, e -> acc + e.value }
                     listOf(year.toString(), b.fuel.plain(), b.expense.plain(), b.income.plain(), b.net.plain(), b.unknownCount.toString())
                 }
                 sections += ReportSection(

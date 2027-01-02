@@ -6,6 +6,8 @@ import com.personal.vehicleledger.data.db.VehicleEntity
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.DomainError
 import com.pvl.domain.FuelFamily
+import com.pvl.domain.QuantityUnit
+import com.pvl.domain.ReceiptParser
 import com.pvl.domain.describe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +43,32 @@ class EntryFormInputTest {
         val entry = fuel.copy(quantity = "10", unitPrice = "100", paid = "1200")
         assertEquals(0, BigDecimal("120").compareTo(entry.resolvePrice("BDT").unitPrice))
         assertTrue(entry.copy(unitPriceTyped = true).resolvePrice("BDT").conflict)
+    }
+
+    @Test
+    fun receiptInLitresIsConvertedForATankInGallons() {
+        val receipt = ReceiptParser.parse("Octane 12.50 L\nRate 125.00 /L\nTOTAL 1562.50")
+        val filled = fuel.withReceipt(receipt, QuantityUnit.US_GAL)
+        assertEquals("3.3022", filled.quantity)
+        assertEquals("473.1765", filled.unitPrice)
+        assertEquals("1562.5", filled.paid)
+        assertFalse(filled.resolvePrice("BDT").conflict)
+        assertEquals("12.5", fuel.withReceipt(receipt, QuantityUnit.L).quantity)
+    }
+
+    @Test
+    fun receiptInGallonsFollowsAGallonTankAndConvertsForALitreTank() {
+        val receipt = ReceiptParser.parse("GALLONS: 10.000\nPRICE 3.499/GAL\nTOTAL 34.99")
+        assertEquals("10", fuel.withReceipt(receipt, QuantityUnit.UK_GAL).quantity)
+        assertEquals("37.8541", fuel.withReceipt(receipt, QuantityUnit.L).quantity)
+    }
+
+    @Test
+    fun receiptInAUnitTheTankCannotUseKeepsWhatWasTyped() {
+        val receipt = ReceiptParser.parse("8 kg\nRate 60.00\nTotal 480.00")
+        val filled = fuel.copy(quantity = "7").withReceipt(receipt, QuantityUnit.L)
+        assertEquals("7", filled.quantity)
+        assertEquals("480", filled.paid)
     }
 
     @Test

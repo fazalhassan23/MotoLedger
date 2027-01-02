@@ -6,6 +6,7 @@ import com.personal.vehicleledger.ui.components.chartLineIndices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Random
 
 class ChartAxisTest {
     @Test
@@ -40,7 +41,7 @@ class ChartAxisTest {
 
     @Test
     fun `a long line keeps its ends and every column's lowest and highest value`() {
-        val random = java.util.Random(7)
+        val random = Random(7)
         val values = List(5_400) { random.nextGaussian() }
         val kept = chartLineIndices(values, columns = 400)
         assertTrue("kept ${kept.size}", kept.size <= 802)
