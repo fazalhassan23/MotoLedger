@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.StationEntity
+import com.personal.vehicleledger.data.fuelFamilyOrPetrol
 import com.personal.vehicleledger.providers.ProviderCapability
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.providers.RouteAlternative
@@ -90,7 +91,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     }
     val activeTank = state.tanks.firstOrNull()
     val targetFuel = remember(activeTank) {
-        activeTank?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL
+        activeTank.fuelFamilyOrPetrol()
     }
     val targetUnit = remember(activeTank, targetFuel) {
         activeTank?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() }
@@ -266,7 +267,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
         var address by remember { mutableStateOf("") }
         var latText by remember { mutableStateOf("") }
         var lonText by remember { mutableStateOf("") }
-        var fuelFamily by remember { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
+        var fuelFamily by remember { mutableStateOf(state.tanks.firstOrNull().fuelFamilyOrPetrol()) }
         var priceText by remember { mutableStateOf("") }
         val defaultUnit = QuantityUnit.forDimension(fuelFamily.dimension).first()
         InputDialog(
@@ -325,7 +326,7 @@ private fun StationsTab(vm: MainViewModel, state: MainUiState) {
     }
 
     priceStation?.let { st ->
-        var fuelFamily by remember(st) { mutableStateOf(state.tanks.firstOrNull()?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL) }
+        var fuelFamily by remember(st) { mutableStateOf(state.tanks.firstOrNull().fuelFamilyOrPetrol()) }
         val units = QuantityUnit.forDimension(fuelFamily.dimension)
         var unit by remember(fuelFamily) { mutableStateOf(units.first()) }
         var priceText by remember(st, fuelFamily) { mutableStateOf("") }

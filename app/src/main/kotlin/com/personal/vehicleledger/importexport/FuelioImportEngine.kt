@@ -5,6 +5,7 @@ import android.os.StatFs
 import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.MediaStoreManager
 import com.personal.vehicleledger.data.db.*
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.pvl.domain.*
 import com.pvl.domain.archive.SafeZip
 import com.pvl.domain.fuelio.*
@@ -125,7 +126,7 @@ class FuelioImportEngine(
      * record can stand for one row only, so two equal costs in a file need two equal costs in the ledger.
      */
     private suspend fun findRecorded(file: FuelioFile, vehicleId: String, options: MappingOptions): Map<String, String> {
-        val vehicleUnit = db.vehicleDao().getById(vehicleId)?.let { runCatching { DistanceUnit.valueOf(it.distanceUnit) }.getOrNull() } ?: DistanceUnit.KM
+        val vehicleUnit = db.vehicleDao().getById(vehicleId)?.distanceUnitOrKm() ?: DistanceUnit.KM
         val odometers = db.odometerDao().getValidObservations(vehicleId).associate { it.id to it.rawM }
         fun quantityKey(value: BigDecimal) = value.setScale(2, RoundingMode.HALF_EVEN).plain()
         fun toWholeUnit(metres: Long?) = metres?.let { Math.round(it / 1000.0) }

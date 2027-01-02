@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.personal.vehicleledger.R
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.tracking.LiveTripNotification
 import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
 import com.personal.vehicleledger.tracking.TripTrackingService
@@ -46,7 +47,6 @@ import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.humanizeCode
 import com.personal.vehicleledger.ui.components.humanizeStatus
 import com.personal.vehicleledger.ui.theme.LedgerTheme
-import com.pvl.domain.DistanceUnit
 import com.pvl.domain.plain
 import com.pvl.domain.toDecimalOrNull
 import kotlinx.coroutines.delay
@@ -106,7 +106,7 @@ fun TripsScreen(
         return
     }
 
-    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+    val distUnit = active.distanceUnitOrKm()
     val catById = remember(state.tripCategories) { state.tripCategories.associateBy { it.id } }
     var tripLimit by remember(active.id) { mutableIntStateOf(100) }
 

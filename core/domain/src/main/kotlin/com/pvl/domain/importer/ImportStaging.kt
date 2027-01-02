@@ -251,7 +251,7 @@ class VehicleStaging(private val context: ImportContext, val name: String?, priv
         }.ifEmpty {
             val family = context.options.defaultFuelFamily
             val capacity = tankCapacity?.takeIf { it.signum() > 0 }
-            listOf(StagedTank(1, null, family, capacity, ImportValues.unitFor(family, volume), capacity?.toPlainString()))
+            listOf(StagedTank(1, null, family, capacity, QuantityUnit.defaultFor(family.dimension, volume), capacity?.toPlainString()))
         }
         val distance = distanceUnit ?: placed.firstOrNull()?.odoUnit ?: costs.firstOrNull()?.odoUnit ?: DistanceUnit.KM
         val vehicle = StagedVehicle(

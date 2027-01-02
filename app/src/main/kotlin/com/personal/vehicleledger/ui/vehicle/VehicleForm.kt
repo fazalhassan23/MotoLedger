@@ -2,6 +2,8 @@ package com.personal.vehicleledger.ui.vehicle
 
 import com.personal.vehicleledger.data.AppPreferences
 import com.personal.vehicleledger.data.db.VehicleEntity
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.toLocalDateOrNull
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.FuelFamily
 import com.pvl.domain.toDecimalOrNull
@@ -102,7 +104,7 @@ data class VehicleFormInput(
         resaleValue = resaleValue.toDecimalOrNull(),
     )
 
-    private fun parsedPurchaseDate(): LocalDate? = runCatching { LocalDate.parse(purchaseDate.trim()) }.getOrNull()
+    private fun parsedPurchaseDate(): LocalDate? = purchaseDate.trim().toLocalDateOrNull()
 
     companion object {
         private const val serialVersionUID = 1L
@@ -117,7 +119,7 @@ data class VehicleFormInput(
             name = vehicle.name,
             kind = vehicle.kind,
             currency = vehicle.currency,
-            distanceUnit = runCatching { DistanceUnit.valueOf(vehicle.distanceUnit) }.getOrDefault(DistanceUnit.KM),
+            distanceUnit = vehicle.distanceUnitOrKm(),
             make = vehicle.make.orEmpty(),
             model = vehicle.model.orEmpty(),
             year = vehicle.modelYear?.toString().orEmpty(),

@@ -107,7 +107,7 @@ internal val drivvoReader = AppExportReader { records, delimiter, out ->
                         val charged = fuel == firstFuel && r[t.column("charging type", "charge type", "tipo de recarga")] != null
                         val family = if (charged) FuelFamily.ELECTRIC else ImportValues.fuelFamily(r[fuel]) ?: common.family
                         return common.copy(
-                            quantity = ImportValues.number(r[qty], style), unit = ImportValues.unitFor(family, liquid), family = family,
+                            quantity = ImportValues.number(r[qty], style), unit = QuantityUnit.defaultFor(family.dimension, liquid), family = family,
                             paid = ImportValues.number(r[sum], style), unitPrice = ImportValues.number(r[price], style),
                             fill = if (ImportValues.flag(r[filled]) == false) FillKind.PARTIAL else FillKind.FULL,
                         )
@@ -421,7 +421,7 @@ internal val spritmonitorReader = AppExportReader { records, delimiter, out ->
             t, r,
             FuelDraft(
                 at = at, odometer = odometer, odometerUnit = DistanceUnit.KM,
-                quantity = ImportValues.number(r[t.column("quantity")], style), unit = ImportValues.unitFor(family, QuantityUnit.L), family = family,
+                quantity = ImportValues.number(r[t.column("quantity")], style), unit = QuantityUnit.defaultFor(family.dimension), family = family,
                 paid = price.takeIf { currency == main },
                 // 0 marks a fueling the site leaves out of its averages, so it must not anchor one here either.
                 fill = when (type) { 2 -> FillKind.PARTIAL; 0 -> FillKind.UNKNOWN; else -> FillKind.FULL },
@@ -560,7 +560,7 @@ internal val genericReader = AppExportReader { records, delimiter, out ->
             FuelDraft(
                 at = if (day != null && time != null) day.first.toLocalDate().atTime(time.first) to time.second else day,
                 odometer = ImportValues.number(r[odoColumn], style), odometerUnit = distance,
-                quantity = ImportValues.number(r[quantityColumn], style), unit = if (electric) volume else ImportValues.unitFor(family, volume), family = family,
+                quantity = ImportValues.number(r[quantityColumn], style), unit = if (electric) volume else QuantityUnit.defaultFor(family.dimension, volume), family = family,
                 paid = ImportValues.number(r[totalColumn], style) ?: price?.takeIf { priceIsTotal },
                 unitPrice = ImportValues.number(r[unitPriceColumn], style) ?: price?.takeIf { !priceIsTotal },
                 fill = if (partial) FillKind.PARTIAL else FillKind.FULL,

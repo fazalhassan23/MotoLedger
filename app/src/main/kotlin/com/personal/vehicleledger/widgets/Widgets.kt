@@ -30,9 +30,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.personal.vehicleledger.MainActivity
 import com.personal.vehicleledger.VehicleLedgerApp
-import com.pvl.domain.ConsumptionEngine
+import com.personal.vehicleledger.data.economyUnitOrKmPerL
 import com.pvl.domain.Economy
-import com.pvl.domain.EconomyUnit
 import com.pvl.domain.SegmentQuality
 import com.pvl.domain.plain
 import com.pvl.domain.toDecimalOrNull
@@ -54,7 +53,7 @@ class DashboardWidget : GlanceAppWidget() {
                 subtitle = "Privacy mode active"
             } else {
                 val tanks = app.container.db.vehicleDao().getTanks(vehicle.id)
-                val unit = tanks.firstOrNull()?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+                val unit = tanks.firstOrNull().economyUnitOrKmPerL()
                 val segs = app.container.db.fuelDao().getSegments(vehicle.id)
                 val latest = segs.lastOrNull { it.quality == SegmentQuality.MEASURED.name }
                 val dist = latest?.distanceM ?: 0L

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.personal.vehicleledger.R
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.tracking.LiveTripNotification
 import com.personal.vehicleledger.tracking.LiveTripSessionContext
 import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
@@ -125,7 +126,7 @@ fun LiveTripTrackerScreen(
         }
     }
 
-    val distUnit = runCatching { DistanceUnit.valueOf(sessionVehicle?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+    val distUnit = (sessionVehicle?.distanceUnitOrKm() ?: DistanceUnit.KM)
     val activeMs = if (sess != null) {
         (rt ?: TrackingSessionRuntimeState()).activeElapsedMs(
             nowMs = nowMs,

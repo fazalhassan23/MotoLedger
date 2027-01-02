@@ -25,7 +25,7 @@ object BackupReminder {
         today: LocalDate = LocalDate.now(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): Status {
-        val snoozedUntil = prefs.backupReminderSnoozedUntil?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val snoozedUntil = prefs.backupReminderSnoozedUntil?.toLocalDateOrNull()
         if (entryCount < MIN_ENTRIES || (snoozedUntil != null && today < snoozedUntil)) return Status.NotNeeded
         val latest = listOfNotNull(prefs.lastManualBackupAt, prefs.lastLocalAutoBackupAt, prefs.lastCloudAutoBackupAt)
             .mapNotNull { runCatching { Instant.parse(it).atZone(zone).toLocalDate() }.getOrNull() }

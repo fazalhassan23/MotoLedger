@@ -41,6 +41,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.personal.vehicleledger.data.db.FuelEntryEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.data.db.WeatherObservationEntity
+import com.personal.vehicleledger.data.displayQuantityUnit
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.fuelFamilyOrPetrol
 import com.personal.vehicleledger.providers.OcrScanResult
 import com.personal.vehicleledger.providers.ProviderResult
 import com.personal.vehicleledger.ui.MainUiState
@@ -80,6 +83,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 private val DETAIL_FIELDS = setOf(FuelField.DISCOUNT, FuelField.EXCLUDED)
+
 private const val MAX_QUICK_STATIONS = 5
 
 @Composable

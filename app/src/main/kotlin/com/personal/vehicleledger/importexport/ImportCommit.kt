@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.personal.vehicleledger.data.LedgerRepository
 import com.personal.vehicleledger.data.MediaStoreManager
 import com.personal.vehicleledger.data.db.*
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.pvl.domain.*
 import com.pvl.domain.archive.StagedGpxCandidate
 import com.pvl.domain.fuelio.*
@@ -94,7 +95,7 @@ internal class ImportCommit(
         val segment: OdoSegmentEntity,
         val tanks: MutableList<TankEntity>,
     ) {
-        val distanceUnit = runCatching { DistanceUnit.valueOf(vehicle.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+        val distanceUnit = vehicle.distanceUnitOrKm()
         val costCategoryIds = HashMap<String, String>()
         val tripCategoryIds = HashMap<String, String>()
         val stationIds = HashMap<String, String>()

@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.data.toLocalDateOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -94,7 +95,7 @@ fun DatePickerField(
     modifier: Modifier = Modifier,
 ) {
     var showPicker by remember { mutableStateOf(false) }
-    val parsed = remember(value) { runCatching { LocalDate.parse(value.trim()) }.getOrNull() }
+    val parsed = remember(value) { value.trim().toLocalDateOrNull() }
     val isError = value.isNotBlank() && parsed == null
 
     OutlinedTextField(

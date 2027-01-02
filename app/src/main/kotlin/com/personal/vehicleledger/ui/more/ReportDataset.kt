@@ -5,6 +5,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.personal.vehicleledger.data.db.VehicleEntity
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.economyUnitOrKmPerL
+import com.personal.vehicleledger.data.toLocalDateOrNull
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.components.formatDistancePlain
 import com.pvl.domain.*
@@ -29,8 +32,8 @@ internal fun buildReportDataset(
     selectedRange: ReportRangePreset,
     today: LocalDate = LocalDate.now(),
 ): ReportDataset {
-    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-    val econUnit = state.tanks.firstOrNull()?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+    val distUnit = active.distanceUnitOrKm()
+    val econUnit = state.tanks.firstOrNull().economyUnitOrKmPerL()
     val odoById = state.odoObservations.associateBy { it.id }
     val catById = state.costCategories.associateBy { it.id }
     val tripCatById = state.tripCategories.associateBy { it.id }
@@ -50,7 +53,7 @@ internal fun buildReportDataset(
 
     fun inRange(isoDatePrefix: String): Boolean {
         val start = rangeStart ?: return true
-        val d = runCatching { LocalDate.parse(isoDatePrefix.take(10)) }.getOrNull() ?: return false
+        val d = isoDatePrefix.take(10).toLocalDateOrNull() ?: return false
         return d in start..today
     }
     val filteredFuels = state.fuels.filter { inRange(it.localDatetime) }
@@ -103,7 +106,7 @@ internal fun buildReportDataset(
             )
         },
         trips = filteredTrips.map { t ->
-            val d = runCatching { LocalDate.parse(t.startLocal.take(10)) }.getOrNull()
+            val d = t.startLocal.take(10).toLocalDateOrNull()
             val wk = d?.let { "${it.get(wf.weekBasedYear())}-W${"%02d".format(it.get(wf.weekOfWeekBasedYear()))}" } ?: "Unknown"
             ReportTripItem(
                 date = t.startLocal.take(10),
@@ -132,11 +135,11 @@ internal fun buildReportDataset(
         periodEnd = today,
         capital = TcoCapitalProfile(
             purchasePrice = active.purchasePriceDecimal?.toDecimalOrNull(),
-            purchaseDate = active.purchaseDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            purchaseDate = active.purchaseDate?.toLocalDateOrNull(),
             currentResaleValue = active.resaleValueDecimal?.toDecimalOrNull(),
         ),
         tankSegments = state.tanks.map { t ->
-            val tEcon = runCatching { EconomyUnit.valueOf(t.economyUnit) }.getOrDefault(EconomyUnit.KM_PER_L)
+            val tEcon = t.economyUnitOrKmPerL()
             val tSegs = filteredSegments.filter { it.tankId == t.id }.map { s ->
                 ConsumptionSegment(s.startFuelId, s.endFuelId, 0, s.distanceM, s.distanceM, s.consumedDecimal?.toDecimalOrNull(), SegmentQuality.valueOf(s.quality), s.reason, s.costEstimateDecimal?.toDecimalOrNull(), s.currency, s.priceModel)
             }

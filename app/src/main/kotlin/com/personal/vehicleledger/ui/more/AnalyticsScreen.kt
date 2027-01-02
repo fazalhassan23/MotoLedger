@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.economyUnitOrKmPerL
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.components.ChartPoint
 import com.personal.vehicleledger.ui.components.ChartWithTableToggle
@@ -68,8 +70,8 @@ fun AnalyticsScreen(state: MainUiState, onSelectVehicle: (String) -> Unit = {}, 
         var selectedRange by remember { mutableStateOf(AnalyticsRange.ALL) }
         var selectedTankId by remember(active.id, state.tanks) { mutableStateOf(state.tanks.firstOrNull()?.id) }
         val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
-        val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
-        val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+        val econUnit = tank.economyUnitOrKmPerL()
+        val distUnit = active.distanceUnitOrKm()
 
         val today = LocalDate.now()
         val cutoffDate: LocalDate? = remember(selectedRange, today) {

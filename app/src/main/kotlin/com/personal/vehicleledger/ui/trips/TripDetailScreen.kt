@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.importexport.SelectiveExporter
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
@@ -58,7 +59,7 @@ fun TripDetailScreen(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Trip not found") }
         return
     }
-    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+    val distUnit = active.distanceUnitOrKm()
     val speedFactor = if (distUnit == DistanceUnit.MI) 2.23693629 else 3.6
     val speedUnitLabel = if (distUnit == DistanceUnit.MI) "mph" else "km/h"
     val acceptedPts = remember(points) { points.filter { it.accepted == 1 } }

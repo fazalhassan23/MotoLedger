@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.personal.vehicleledger.data.displayQuantityUnit
+import com.personal.vehicleledger.data.economyUnitOrKmPerL
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.components.ChipPicker
 import com.personal.vehicleledger.ui.components.LedgerTopBar
@@ -62,8 +64,8 @@ private data class CalculatorDefaults(
 
 private fun MainUiState.calculatorDefaults(): CalculatorDefaults {
     val tank = tanks.firstOrNull()
-    val quantityUnit = tank?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
-    val economyUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+    val quantityUnit = tank.displayQuantityUnit()
+    val economyUnit = tank.economyUnitOrKmPerL()
     val measured = segments.filter { it.tankId == tank?.id && it.quality == SegmentQuality.MEASURED.name }.map {
         ConsumptionSegment(it.startFuelId, it.endFuelId, 0, it.distanceM, it.distanceM, it.consumedDecimal?.toDecimalOrNull(), SegmentQuality.MEASURED)
     }

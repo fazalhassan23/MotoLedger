@@ -26,10 +26,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -39,11 +37,15 @@ import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.db.VehicleEntity
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.economyUnitOrKmPerL
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.components.*
 import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.personal.vehicleledger.ui.theme.LedgerTone
 import com.pvl.domain.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -136,7 +138,7 @@ fun HomeScreen(
     }
 
     val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
-    val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+    val econUnit = tank.economyUnitOrKmPerL()
     val economy = remember(state.segments, tank?.id, econUnit) { economySummary(state.segments, tank?.id, econUnit) }
     val lastFuel = remember(state.fuels, tank?.id) { state.fuels.firstOrNull { tank == null || it.tankId == tank.id } }
     val fillCount = remember(state.fuels, tank?.id) { state.fuels.count { tank == null || it.tankId == tank.id } }
@@ -179,7 +181,7 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+        val distUnit = active.distanceUnitOrKm()
         item {
             ActiveVehicleHeroCard(
                 vehicle = active,
@@ -440,8 +442,8 @@ private fun GarageHomeContent(
     onChangePhotoClick: () -> Unit,
 ) {
     val tank = state.tanks.firstOrNull { it.id == selectedTankId } ?: state.tanks.firstOrNull()
-    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-    val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+    val distUnit = active.distanceUnitOrKm()
+    val econUnit = tank.economyUnitOrKmPerL()
     val economy = remember(state.segments, tank?.id, econUnit) { economySummary(state.segments, tank?.id, econUnit) }
     val latestEcon = economy.latest
     val weightedEcon = economy.weighted

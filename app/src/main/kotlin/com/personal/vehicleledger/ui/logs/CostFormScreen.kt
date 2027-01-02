@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,14 +41,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.personal.vehicleledger.data.db.CostEntryEntity
 import com.personal.vehicleledger.data.db.CostTemplateEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
+import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
-import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.CameraScannerDialog
 import com.personal.vehicleledger.ui.components.ChipPicker
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.DateTimeSelectorRow
 import com.personal.vehicleledger.ui.components.FormSaveBar
+import com.personal.vehicleledger.ui.components.InputDialog
 import com.personal.vehicleledger.ui.components.LedgerTopBar
 import com.personal.vehicleledger.ui.components.NumberField
 import com.personal.vehicleledger.ui.components.PrimaryButton

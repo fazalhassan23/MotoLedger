@@ -8,7 +8,9 @@ import java.math.RoundingMode
 val MC: MathContext = MathContext.DECIMAL128
 
 private val INTL_GROUPED_REGEX = Regex("^\\d{1,3}(,\\d{3})+$")
+
 private val SOUTH_ASIAN_GROUPED_REGEX = Regex("^\\d{1,2}(,\\d{2})*,\\d{3}$")
+
 private val PLAIN_DECIMAL_REGEX = Regex("^(\\d+(\\.\\d+)?|\\.\\d+)$")
 
 /**
@@ -50,7 +52,9 @@ fun String.toDecimalOrNull(): BigDecimal? {
         null
     }
 }
+
 fun BigDecimal.isPositive() = signum() > 0
+
 fun BigDecimal.plain(): String = stripTrailingZeros().toPlainString().let { if (it == "-0") "0" else it }
 
 enum class DistanceUnit(val metres: BigDecimal, val label: String) {
@@ -81,6 +85,14 @@ enum class QuantityUnit(val dimension: Dimension, val toCanonical: BigDecimal, v
 
     companion object {
         fun forDimension(d: Dimension) = entries.filter { it.dimension == d }
+
+        /** The unit a fuel is sold in: [volume] for liquids, and the usual one for gas and electricity. */
+        fun defaultFor(d: Dimension, volume: QuantityUnit = L) = when (d) {
+            Dimension.VOLUME -> volume
+            Dimension.MASS -> KG
+            Dimension.GAS_VOLUME -> M3
+            Dimension.ENERGY -> KWH
+        }
     }
 }
 

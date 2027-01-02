@@ -5,7 +5,9 @@ import com.personal.vehicleledger.data.db.FuelEntryEntity
 import com.personal.vehicleledger.data.db.OdoObservationEntity
 import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
-import com.pvl.domain.DistanceUnit
+import com.personal.vehicleledger.data.displayQuantityUnit
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.fuelFamilyOrPetrol
 import com.pvl.domain.FillKind
 import com.pvl.domain.FuelFamily
 import com.pvl.domain.PriceMath
@@ -183,15 +185,6 @@ data class FuelFormInput(
 }
 
 internal const val OWNER_CONFIRMED_RESET = "OWNER_CONFIRMED_RESET"
-
-internal fun VehicleEntity.distanceUnitOrKm(): DistanceUnit =
-    runCatching { DistanceUnit.valueOf(distanceUnit) }.getOrDefault(DistanceUnit.KM)
-
-internal fun TankEntity?.displayQuantityUnit(): QuantityUnit =
-    this?.let { runCatching { QuantityUnit.valueOf(it.displayUnit) }.getOrNull() } ?: QuantityUnit.L
-
-internal fun TankEntity?.fuelFamilyOrPetrol(): FuelFamily =
-    this?.let { runCatching { FuelFamily.valueOf(it.fuelFamily) }.getOrNull() } ?: FuelFamily.PETROL
 
 private fun BigDecimal.rounded(decimals: Int = 4): String = setScale(decimals, RoundingMode.HALF_EVEN).stripTrailingZeros().plain()
 

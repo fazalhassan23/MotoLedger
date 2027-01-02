@@ -25,27 +25,29 @@ import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.db.AttachmentEntity
 import com.personal.vehicleledger.data.db.MediaEntity
-import com.personal.vehicleledger.ui.components.LedgerTabRow
-import com.personal.vehicleledger.ui.components.ScreenHeader
-import com.personal.vehicleledger.ui.components.currentLocale
-import com.personal.vehicleledger.ui.components.formatDay
-import com.personal.vehicleledger.ui.components.formatDayTime
-import com.personal.vehicleledger.ui.components.humanizeFillKind
-import com.personal.vehicleledger.ui.components.humanizeFuel
-import com.personal.vehicleledger.ui.components.SecondaryButton
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.economyUnitOrKmPerL
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
 import com.personal.vehicleledger.ui.components.EmptyStateCard
-import com.personal.vehicleledger.ui.components.NoVehicleState
 import com.personal.vehicleledger.ui.components.IconSquircle
+import com.personal.vehicleledger.ui.components.LedgerTabRow
 import com.personal.vehicleledger.ui.components.MediaLightboxDialog
+import com.personal.vehicleledger.ui.components.NoVehicleState
 import com.personal.vehicleledger.ui.components.PremiumCard
+import com.personal.vehicleledger.ui.components.ScreenHeader
+import com.personal.vehicleledger.ui.components.SecondaryButton
 import com.personal.vehicleledger.ui.components.StatusPill
 import com.personal.vehicleledger.ui.components.VehicleSwitcherBar
+import com.personal.vehicleledger.ui.components.currentLocale
+import com.personal.vehicleledger.ui.components.formatDay
+import com.personal.vehicleledger.ui.components.formatDayTime
 import com.personal.vehicleledger.ui.components.formatDistance
 import com.personal.vehicleledger.ui.components.formatMoney
 import com.personal.vehicleledger.ui.components.formatQuantity
+import com.personal.vehicleledger.ui.components.humanizeFillKind
+import com.personal.vehicleledger.ui.components.humanizeFuel
 import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.personal.vehicleledger.ui.theme.LedgerTone
 import com.pvl.domain.*
@@ -88,7 +90,7 @@ fun LogsScreen(
     val segByEndId = remember(state.segments) { state.segments.associateBy { it.endFuelId } }
     val tankById = remember(state.tanks) { state.tanks.associateBy { it.id } }
     val catById = remember(state.costCategories) { state.costCategories.associateBy { it.id } }
-    val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+    val distUnit = active.distanceUnitOrKm()
 
     val filteredFuels = remember(state.fuels, query) {
         if (query.isBlank()) state.fuels
@@ -160,7 +162,7 @@ fun LogsScreen(
                                 val odo = odoById[f.odoId]
                                 val seg = segByEndId[f.id]
                                 val tank = tankById[f.tankId]
-                                val econUnit = tank?.let { runCatching { EconomyUnit.valueOf(it.economyUnit) }.getOrNull() } ?: EconomyUnit.KM_PER_L
+                                val econUnit = tank.economyUnitOrKmPerL()
                                 val econ = if (seg != null && seg.quality != SegmentQuality.INVALID.name && seg.consumedDecimal != null) {
                                     Economy.compute(seg.distanceM, BigDecimal(seg.consumedDecimal), econUnit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain()
                                 } else null
@@ -350,8 +352,11 @@ fun LogsScreen(
 }
 
 private const val TIMELINE_FUEL = 0
+
 private const val TIMELINE_COST = 1
+
 private const val TIMELINE_INCOME = 2
+
 private const val TIMELINE_TRIP = 3
 
 /**

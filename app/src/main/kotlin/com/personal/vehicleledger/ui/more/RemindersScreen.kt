@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.data.db.CostTemplateEntity
 import com.personal.vehicleledger.data.db.ReminderEntity
+import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.data.toLocalDateOrNull
 import com.personal.vehicleledger.ui.MainUiState
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.components.ConfirmDialog
@@ -111,7 +113,7 @@ fun RemindersScreen(
             Box(Modifier.padding(pad).fillMaxSize().padding(16.dp)) { NoVehicleState(onAddVehicle) }
             return@Scaffold
         }
-        val distUnit = runCatching { DistanceUnit.valueOf(active.distanceUnit) }.getOrDefault(DistanceUnit.KM)
+        val distUnit = active.distanceUnitOrKm()
 
         Column(modifier = Modifier.padding(pad).fillMaxSize()) {
             LedgerTabRow(
@@ -352,7 +354,7 @@ fun RemindersScreen(
     }
 
     completeOnlyReminder?.let { rem ->
-        val du = runCatching { DistanceUnit.valueOf(active?.distanceUnit ?: "KM") }.getOrDefault(DistanceUnit.KM)
+        val du = (active?.distanceUnitOrKm() ?: DistanceUnit.KM)
         val initOdo = state.latestOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
         var dateText by remember(rem) { mutableStateOf(today.toString()) }
         var odoText by remember(rem) { mutableStateOf(initOdo) }
@@ -363,7 +365,7 @@ fun RemindersScreen(
             onDismissRequest = { completeOnlyReminder = null },
             confirmButton = {
                 PrimaryButton(onClick = {
-                    val parsedDate = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+                    val parsedDate = dateText.trim().toLocalDateOrNull()
                     if (parsedDate == null) {
                         dialogErr = "Enter a valid date (YYYY-MM-DD)."
                         return@PrimaryButton
