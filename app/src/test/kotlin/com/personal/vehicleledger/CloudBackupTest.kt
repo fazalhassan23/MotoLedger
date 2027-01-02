@@ -15,6 +15,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,6 +75,19 @@ class CloudBackupTest {
                 assertEquals("fresh", creds.get(access))
                 assertEquals(if (provider == "DROPBOX") "rotated" else "original", creds.get(refresh))
             }
+        }
+    }
+
+    @Test
+    fun onlyTheAnswerToTheLastSignInIsAccepted() {
+        for (provider in listOf("DRIVE", "DROPBOX")) {
+            val manager = manager { error("No request expected") }
+            val earlier = manager.startPkceAuthorization(provider, "client").getQueryParameter("state")
+            val state = manager.startPkceAuthorization(provider, "client").getQueryParameter("state")
+            assertFalse(manager.isAnswerToSignIn(null))
+            assertFalse(manager.isAnswerToSignIn(earlier))
+            assertTrue(manager.isAnswerToSignIn(state))
+            assertFalse("an answer counts once", manager.isAnswerToSignIn(state))
         }
     }
 

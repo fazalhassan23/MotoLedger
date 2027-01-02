@@ -87,6 +87,7 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
     var passwordExpected by rememberSaveable { mutableStateOf(false) }
     var showCloud by rememberSaveable { mutableStateOf(state.prefs.cloudProvider != "NONE") }
     var showRecoveryConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { backup.refreshRecoveryCopy() }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) backup.saveTo(uri, passwordExpected)
@@ -132,8 +133,8 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Undo the last restore", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        Text("Goes back to the records you had before it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Undo the last restore or replacement", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("Goes back to the records you had before you restored a backup or replaced your garage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SecondaryButton(onClick = { showRecoveryConfirm = true }) { Text("Undo") }
                 }
@@ -358,9 +359,9 @@ private fun NativeBackupTab(vm: MainViewModel, state: MainUiState) {
 
     if (showRecoveryConfirm) {
         ConfirmDialog(
-            title = "Undo the last restore?",
-            body = "This brings back the records you had just before it. Anything added since then is lost.",
-            confirmText = "Undo restore",
+            title = "Go back to your earlier records?",
+            body = "This brings back the records you had just before the last restore or replacement. Anything added since then is lost.",
+            confirmText = "Go back",
             destructive = true,
             onConfirm = {
                 showRecoveryConfirm = false

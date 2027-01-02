@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased (`staging`)
+- **Security (app lock)**: "Reset settings" keeps app lock on. Before, it switched it off. The lock screen offers "Turn off app lock" only when the phone has no screen lock left.
+- **Security (replace my garage)**: Importing with "Replace my garage" now saves the safety copy it promises, and replaces nothing if the copy fails. Before, the copy was made but not kept. Undo it on the Backup page.
+- **Security (files from others)**: Password backups that ask for far too much memory are refused. ZIP files inside ZIP files share one size limit. GPX files can't hide forbidden XML in another text encoding.
+- **Security (password backups)**: Guessing the password of a new backup takes five times as much work. Older backups still open.
+- **Security (cloud sign-in)**: Only the answer to a sign-in you started is accepted.
+- **Security (leftovers)**: "Delete all data" also removes shared reports, scanned pictures and the last crash report. Such temporary files are otherwise removed after a day.
+- **Security (libraries)**: Bouncy Castle 1.87 replaces 1.78.1, which had known flaws.
+- **Fixed (settings)**: Two settings changed at the same moment are both kept.
 - **Smaller download**: The app is about half the size to download, with one file for all phones. Android unpacks it when installing, so it takes about the same space on the phone as before.
 - **Fixed (fuel price)**: Tapping a price or fuel economy that the app filled in selects it, so typing replaces it. Before, typing 3.2 over a price of 3 could save 33.2.
 - **Fixed (Quick Trip widget)**: It shows when a trip is recording, paused or interrupted, however the trip was started. Before, it could keep saying "Start / Manage Trip".

@@ -17,7 +17,6 @@ import com.pvl.domain.importer.VehicleStaging
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -255,9 +254,9 @@ class FuelioImportEngine(
         val importDao = db.importBackupDao()
 
         if (plan.mode == ImportMode.REPLACE && nativeBackupEngine != null) {
-            // Mandatory pre-import verified backup before destructive replace
-            val safetyOut = ByteArrayOutputStream()
-            nativeBackupEngine.exportToStream(safetyOut, password = null)
+            // The person was told that a safety copy comes first, so without one nothing is replaced.
+            val copy = nativeBackupEngine.savePreRestoreRecoveryCopy()
+            if (copy is DomainResult.Err) return copy
         }
 
         // Stage media before DB transaction and record in recovery journal

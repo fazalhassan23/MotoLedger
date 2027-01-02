@@ -144,7 +144,7 @@ class NativeBackupEngine(
 
         for (m in media) {
             val f = mediaStore.resolveFile(m.relativePath)
-            if (f.exists()) {
+            if (f.isFile) {
                 files["media/${m.relativePath}"] = f.readBytes()
             }
         }
@@ -216,7 +216,7 @@ class NativeBackupEngine(
 
     suspend fun savePreRestoreRecoveryCopy(): DomainResult<java.io.File> {
         return try {
-            val tmp = java.io.File(context.filesDir, "pre_restore_recovery.pvl.zip.tmp")
+            val tmp = recoveryBackupTmpFile
             val baos = ByteArrayOutputStream()
             val exp = exportToStream(baos, password = null)
             if (exp is DomainResult.Err) return exp

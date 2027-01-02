@@ -107,6 +107,7 @@ class SecureCredentialStore(context: Context) {
         const val KEY_DROPBOX_ACCESS_TOKEN = "dropbox_access_token"
         const val KEY_DROPBOX_REFRESH_TOKEN = "dropbox_refresh_token"
         const val KEY_OAUTH_PKCE_VERIFIER = "oauth_pkce_verifier"
+        const val KEY_OAUTH_STATE = "oauth_state"
         const val KEY_OAUTH_PKCE_PROVIDER = "oauth_pkce_provider"
     }
 }

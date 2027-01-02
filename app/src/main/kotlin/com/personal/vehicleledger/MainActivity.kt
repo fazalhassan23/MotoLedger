@@ -1,5 +1,6 @@
 package com.personal.vehicleledger
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -141,7 +142,8 @@ class MainActivity : FragmentActivity() {
                                 ) {
                                     Text("Unlock")
                                 }
-                                if (lockError != null) {
+                                // Only for a phone that has no screen lock left. Otherwise this would open the app to anyone.
+                                if (lockError != null && !hasScreenLock()) {
                                     Spacer(Modifier.height(8.dp))
                                     androidx.compose.material3.OutlinedButton(
                                         onClick = {
@@ -227,12 +229,18 @@ class MainActivity : FragmentActivity() {
         deepLinkUri = intent.data?.toString()
     }
 
+    private fun hasScreenLock() = getSystemService(KeyguardManager::class.java).isDeviceSecure
+
     private fun promptBiometric(onSuccess: () -> Unit, onUnavailable: (String) -> Unit) {
         val manager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             onUnavailable(
-                "This phone has no screen lock. Set one in the phone's settings, or turn off app lock."
+                if (hasScreenLock()) {
+                    "Couldn't check that it's you. Try again."
+                } else {
+                    "This phone has no screen lock. Set one in the phone's settings, or turn off app lock."
+                }
             )
             return
         }

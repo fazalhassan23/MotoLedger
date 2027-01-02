@@ -1025,6 +1025,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun handleOAuthRedirect(uriString: String) = viewModelScope.launch {
         val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return@launch
+        if (!container.cloudBackup.isAnswerToSignIn(parsed.getQueryParameter("state"))) return@launch
         val error = parsed.getQueryParameter("error")
         if (!error.isNullOrBlank()) {
             notify("Cloud sign-in declined: $error")
@@ -1130,6 +1131,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.wipeAllData()
         container.backupEngine.deleteRecoveryCopy()
         container.creds.clearAll()
+        container.crashReports.clearLastCrash()
         container.prefs.resetToDefaults()
         refreshWidgets()
         notify("All data deleted")

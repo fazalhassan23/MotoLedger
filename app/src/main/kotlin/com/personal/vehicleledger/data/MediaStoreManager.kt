@@ -19,6 +19,9 @@ class MediaStoreManager(private val context: Context) {
     val mediaDir: File = File(context.filesDir, "media").apply { mkdirs() }
     val thumbDir: File = File(context.filesDir, "thumbs").apply { mkdirs() }
     val stagingDir: File = File(context.filesDir, "staging").apply { mkdirs() }
+
+    /** Copies handed to other apps when the person shares a report or a picture. */
+    val sharedDir: File = File(context.cacheDir, SHARED_DIR)
     private val thumbCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -82,9 +85,22 @@ class MediaStoreManager(private val context: Context) {
         return BitmapFactory.decodeFile(file.absolutePath, loadOpts)?.also { thumbCache.put(cacheKey, it) }
     }
 
+    /** Scanned pictures and shared copies are only needed for a moment, but hold the same details as the records. */
+    fun deleteTemporaryFiles(olderThanMs: Long = 0L) {
+        val cutoff = System.currentTimeMillis() - olderThanMs
+        listOf(stagingDir, sharedDir).flatMap { it.listFiles().orEmpty().toList() }
+            .filter { it.lastModified() <= cutoff }
+            .forEach { it.deleteRecursively() }
+    }
+
     fun deleteFileIfExists(relativePath: String) {
         thumbCache.snapshot().keys.filter { it.startsWith("$relativePath@") }.forEach { thumbCache.remove(it) }
         val f = resolveFile(relativePath)
         if (f.exists()) f.delete()
+    }
+
+    companion object {
+        /** Also named in res/xml/file_paths.xml. */
+        const val SHARED_DIR = "shared"
     }
 }

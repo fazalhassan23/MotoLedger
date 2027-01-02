@@ -43,7 +43,7 @@ data class NativeManifest(
 
 /**
  * Authenticated encryption envelope for `.pvl.zip` backups (NFR-14 / SRS §7).
- * Uses BouncyCastle SCrypt (N=16384, r=8, p=1, dkLen=32) + JCA AES-256-GCM with random
+ * Uses BouncyCastle SCrypt (N=16384, r=8, p=5, dkLen=32) + JCA AES-256-GCM with random
  * 16-byte salt and 12-byte IV; the 36-byte header is bound as GCM AAD.
  */
 object BackupCrypto {
@@ -53,7 +53,8 @@ object BackupCrypto {
     private const val HEADER_LEN = 5 + SALT_LEN + IV_LEN + 3 // 36 bytes
     private const val SCRYPT_N = 16384
     private const val SCRYPT_R = 8
-    private const val SCRYPT_P = 1
+    private const val SCRYPT_P = 5 // Older backups have 1. The header says which.
+    private const val MAX_SCRYPT_BYTES = 64L * 1024 * 1024
     private const val KEY_LEN = 32
     private const val TAG_BITS = 128
 
@@ -101,6 +102,10 @@ object BackupCrypto {
             return DomainResult.Err(DomainError.CorruptArchive("Unsupported KDF parameters"))
         }
         val n = 1 shl nLog2
+        // The header comes from the file, and nothing vouches for it before the key exists.
+        if (128L * n * r > MAX_SCRYPT_BYTES) {
+            return DomainResult.Err(DomainError.CorruptArchive("Unsupported KDF parameters"))
+        }
         val key = SCrypt.generate(password.toByteArray(Charsets.UTF_8), salt, n, r, p, KEY_LEN)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

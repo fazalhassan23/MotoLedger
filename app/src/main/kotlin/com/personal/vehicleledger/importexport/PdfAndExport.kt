@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
+import com.personal.vehicleledger.data.MediaStoreManager
 import com.pvl.domain.CostClass
 import com.pvl.domain.TcoSummary
 import com.pvl.domain.csv.CsvParser
@@ -408,7 +409,7 @@ object SelectiveExporter {
         mimeType: String,
         writeContent: (OutputStream) -> Unit,
     ): Intent {
-        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val dir = File(context.cacheDir, MediaStoreManager.SHARED_DIR).apply { mkdirs() }
         val file = File(dir, filename.replace(Regex("[^A-Za-z0-9._-]"), "_"))
         FileOutputStream(file).use(writeContent)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

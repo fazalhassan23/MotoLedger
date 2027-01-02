@@ -35,6 +35,12 @@ data class ZipLimits(
     val smallTextAllowlistBytes: Long = 65_536L,
 )
 
+/** Bytes unpacked so far. ZIPs inside a ZIP share one, so nesting can't get around [ZipLimits.maxUncompressedBytes]. */
+class ZipBudget {
+    var unpackedBytes = 0L
+        internal set
+}
+
 data class SafeZipMember(
     val normalizedPath: String,
     val bytes: ByteArray,
@@ -80,18 +86,18 @@ object SafeZip {
     fun readEntries(
         input: InputStream,
         limits: ZipLimits = ZipLimits(),
+        budget: ZipBudget = ZipBudget(),
         onEntry: (SafeZipMember) -> DomainResult<Unit>,
     ): DomainResult<Int> {
         val buffered = input.buffered()
         buffered.mark(8)
-        val header = buffered.readNBytes(4)
+        val header = buffered.readUpTo(4)
         if (!isZipBytes(header)) {
             return DomainResult.Err(DomainError.CorruptArchive("Invalid ZIP magic bytes"))
         }
         buffered.reset()
 
         val seenNormalized = HashSet<String>()
-        var totalUncompressed = 0L
         var count = 0
         val buf = ByteArray(16 * 1024)
 
@@ -123,11 +129,11 @@ object SafeZip {
                         val read = zis.read(buf)
                         if (read <= 0) break
                         memberBytes += read
-                        totalUncompressed += read
+                        budget.unpackedBytes += read
                         if (memberBytes > limits.maxMemberBytes) {
                             return DomainResult.Err(DomainError.CorruptArchive("Entry $normalized exceeds ${limits.maxMemberBytes} bytes"))
                         }
-                        if (totalUncompressed > limits.maxUncompressedBytes) {
+                        if (budget.unpackedBytes > limits.maxUncompressedBytes) {
                             return DomainResult.Err(DomainError.CorruptArchive("Archive uncompressed bytes exceed ${limits.maxUncompressedBytes}"))
                         }
                         digest.update(buf, 0, read)
@@ -242,6 +248,8 @@ object FuelioArchiveScanner {
         val routeTracks = mutableListOf<StagedRouteTrack>()
         val unknownMembers = mutableListOf<UnknownArchiveMember>()
 
+        val budget = ZipBudget()
+
         fun handleEntry(member: SafeZipMember, depth: Int): DomainResult<Unit> {
             val lower = member.normalizedPath.lowercase(Locale.ROOT)
             val basename = member.normalizedPath.substringAfterLast('/').substringAfterLast("::")
@@ -254,7 +262,7 @@ object FuelioArchiveScanner {
                         unknownMembers += UnknownArchiveMember(member.normalizedPath, member.sha256, member.bytes.size.toLong(), "UNEXPECTED_NON_ZIP_NESTED")
                         DomainResult.Ok(Unit)
                     } else {
-                        val nestedRes = SafeZip.readEntries(ByteArrayInputStream(member.bytes), limits) { inner ->
+                        val nestedRes = SafeZip.readEntries(ByteArrayInputStream(member.bytes), limits, budget) { inner ->
                             handleEntry(inner.copy(normalizedPath = "${member.normalizedPath}::${inner.normalizedPath}"), depth + 1)
                         }
                         if (nestedRes is DomainResult.Err) nestedRes else DomainResult.Ok(Unit)
@@ -278,7 +286,7 @@ object FuelioArchiveScanner {
                         DomainResult.Ok(Unit)
                     } else {
                         var track: GpxTrack? = null
-                        val innerRes = SafeZip.readEntries(ByteArrayInputStream(member.bytes), limits.copy(maxEntries = 4)) { inner ->
+                        val innerRes = SafeZip.readEntries(ByteArrayInputStream(member.bytes), limits.copy(maxEntries = 4), budget) { inner ->
                             if (inner.normalizedPath.lowercase(Locale.ROOT).endsWith(".csv") && track == null) {
                                 val text = decodeStrictUtf8OrNull(inner.bytes) ?: ""
                                 track = parseRouteTelemetryCsv(text)
@@ -331,7 +339,7 @@ object FuelioArchiveScanner {
             }
         }
 
-        val scanRes = SafeZip.readEntries(ByteArrayInputStream(bytes), limits) { m -> handleEntry(m, depth = 1) }
+        val scanRes = SafeZip.readEntries(ByteArrayInputStream(bytes), limits, budget) { m -> handleEntry(m, depth = 1) }
         if (scanRes is DomainResult.Err) return scanRes
 
         return DomainResult.Ok(

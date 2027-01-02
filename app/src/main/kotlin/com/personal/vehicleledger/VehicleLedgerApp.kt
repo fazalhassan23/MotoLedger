@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 class AppContainer(
     context: Context,
@@ -69,6 +70,9 @@ class VehicleLedgerApp : Application(), Configuration.Provider {
                 }
                 WorkScheduler.scheduleAll(this@VehicleLedgerApp)
             }
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { container.mediaStore.deleteTemporaryFiles(olderThanMs = TimeUnit.DAYS.toMillis(1)) }
         }
         CoroutineScope(Dispatchers.IO).launch {
             val tripDao = container.db.tripDao()

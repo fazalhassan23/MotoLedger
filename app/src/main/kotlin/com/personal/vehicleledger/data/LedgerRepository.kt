@@ -1117,6 +1117,6 @@ class LedgerRepository(
         }
         mediaStore.mediaDir.listFiles()?.forEach { it.delete() }
         mediaStore.thumbDir.listFiles()?.forEach { it.delete() }
-        mediaStore.stagingDir.listFiles()?.forEach { it.delete() }
+        mediaStore.deleteTemporaryFiles()
     }
 }

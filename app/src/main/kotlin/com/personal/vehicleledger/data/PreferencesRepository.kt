@@ -2,6 +2,7 @@ package com.personal.vehicleledger.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -111,12 +112,14 @@ class PreferencesRepository(private val context: Context) {
     @Volatile
     private var latestSnapshot: AppPreferences? = null
 
-    val preferences: Flow<AppPreferences> = context.pvlDataStore.data.map { p ->
+    val preferences: Flow<AppPreferences> = context.pvlDataStore.data.map(::read).onEach { latestSnapshot = it }
+
+    private fun read(p: Preferences): AppPreferences {
         val regional = regionalPreferences()
         val muted = p[Keys.mutedVehicles]?.let {
             runCatching { json.decodeFromString<Set<String>>(it) }.getOrNull()
         } ?: emptySet()
-        AppPreferences(
+        return AppPreferences(
             activeVehicleId = p[Keys.activeVehicleId],
             defaultCurrency = p[Keys.defaultCurrency] ?: regional.defaultCurrency,
             defaultDistanceUnit = p[Keys.defaultDistanceUnit] ?: regional.defaultDistanceUnit,
@@ -153,22 +156,22 @@ class PreferencesRepository(private val context: Context) {
             lastManualBackupAt = p[Keys.lastManualBackupAt],
             backupReminderSnoozedUntil = p[Keys.backupReminderSnoozedUntil],
         )
-    }.onEach { latestSnapshot = it }
+    }
 
     fun cachedOrNull(): AppPreferences? = latestSnapshot
 
     suspend fun current(): AppPreferences = latestSnapshot ?: preferences.first().also { latestSnapshot = it }
 
+    /** Reads and writes in one step, so two changes at the same moment can't undo each other. */
     suspend fun update(transform: (AppPreferences) -> AppPreferences) {
-        val next = transform(current())
-        writeAll(next)
+        latestSnapshot = read(context.pvlDataStore.edit { write(it, transform(read(it))) })
     }
 
     suspend fun setActiveVehicle(id: String?) = update { it.copy(activeVehicleId = id) }
 
-    suspend fun resetToDefaults() {
-        val currentActive = current().activeVehicleId
-        writeAll(regionalPreferences().copy(activeVehicleId = currentActive, onboardingCompleted = true))
+    /** App lock stays on, because the reset is about looks and services and must not open the records to others. */
+    suspend fun resetToDefaults() = update {
+        regionalPreferences().copy(activeVehicleId = it.activeVehicleId, biometricLock = it.biometricLock, onboardingCompleted = true)
     }
 
     suspend fun exportJson(): String = json.encodeToString(current())
@@ -176,47 +179,48 @@ class PreferencesRepository(private val context: Context) {
     /** App lock stays as it is set on this phone: a backup must neither switch it off nor lock someone out. */
     suspend fun restoreFromJson(raw: String) {
         val decoded = runCatching { json.decodeFromString<AppPreferences>(raw) }.getOrNull() ?: return
-        writeAll(decoded.copy(biometricLock = current().biometricLock))
+        update { decoded.copy(biometricLock = it.biometricLock) }
     }
 
-    private suspend fun writeAll(s: AppPreferences) {
-        context.pvlDataStore.edit { p ->
-            if (s.activeVehicleId != null) p[Keys.activeVehicleId] = s.activeVehicleId else p.remove(Keys.activeVehicleId)
-            p[Keys.defaultCurrency] = s.defaultCurrency
-            p[Keys.defaultDistanceUnit] = s.defaultDistanceUnit
-            p[Keys.defaultQuantityUnit] = s.defaultQuantityUnit
-            p[Keys.defaultTimezone] = s.defaultTimezone
-            p[Keys.themeMode] = s.themeMode
-            p[Keys.dynamicColors] = s.dynamicColors
-            p[Keys.homeLayout] = HomeLayout.fromStored(s.homeLayout).id
-            p[Keys.localeTag] = s.localeTag
-            p[Keys.privacyMode] = s.privacyMode
-            p[Keys.biometricLock] = s.biometricLock
-            p[Keys.reminderHour] = s.reminderHour
-            p[Keys.reminderMinute] = s.reminderMinute
-            p[Keys.mutedVehicles] = json.encodeToString(s.mutedVehicleIds)
-            p[Keys.weatherOptIn] = s.weatherOptIn
-            p[Keys.stationOverpassOptIn] = s.stationOverpassOptIn
-            p[Keys.openFreeMapOptIn] = s.openFreeMapOptIn
-            p[Keys.customPriceFeedUrl] = s.customPriceFeedUrl
-            p[Keys.stationRadiusKm] = s.stationRadiusKm
-            p[Keys.priceTtlHours] = s.priceTtlHours
-            p[Keys.cloudProvider] = s.cloudProvider
-            p[Keys.cloudAutoBackup] = s.cloudAutoBackup
-            p[Keys.cloudRetentionCount] = s.cloudRetentionCount
-            p[Keys.onboardingCompleted] = s.onboardingCompleted
-            if (s.pinnedWidgetVehicleId != null) p[Keys.pinnedWidgetVehicleId] = s.pinnedWidgetVehicleId else p.remove(Keys.pinnedWidgetVehicleId)
-            p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
-            p[Keys.localAutoBackupEnabled] = s.localAutoBackupEnabled
-            if (s.localAutoBackupTreeUri != null) p[Keys.localAutoBackupTreeUri] = s.localAutoBackupTreeUri else p.remove(Keys.localAutoBackupTreeUri)
-            p[Keys.localRetentionCount] = s.localRetentionCount.coerceAtLeast(1)
-            if (s.lastLocalAutoBackupAt != null) p[Keys.lastLocalAutoBackupAt] = s.lastLocalAutoBackupAt else p.remove(Keys.lastLocalAutoBackupAt)
-            if (s.lastLocalAutoBackupError != null) p[Keys.lastLocalAutoBackupError] = s.lastLocalAutoBackupError else p.remove(Keys.lastLocalAutoBackupError)
-            if (s.lastCloudAutoBackupAt != null) p[Keys.lastCloudAutoBackupAt] = s.lastCloudAutoBackupAt else p.remove(Keys.lastCloudAutoBackupAt)
-            if (s.lastCloudAutoBackupError != null) p[Keys.lastCloudAutoBackupError] = s.lastCloudAutoBackupError else p.remove(Keys.lastCloudAutoBackupError)
-            if (s.lastManualBackupAt != null) p[Keys.lastManualBackupAt] = s.lastManualBackupAt else p.remove(Keys.lastManualBackupAt)
-            if (s.backupReminderSnoozedUntil != null) p[Keys.backupReminderSnoozedUntil] = s.backupReminderSnoozedUntil else p.remove(Keys.backupReminderSnoozedUntil)
-        }
-        latestSnapshot = s.copy(homeLayout = HomeLayout.fromStored(s.homeLayout).id)
+    private fun write(p: MutablePreferences, s: AppPreferences) {
+        p.setOrRemove(Keys.activeVehicleId, s.activeVehicleId)
+        p[Keys.defaultCurrency] = s.defaultCurrency
+        p[Keys.defaultDistanceUnit] = s.defaultDistanceUnit
+        p[Keys.defaultQuantityUnit] = s.defaultQuantityUnit
+        p[Keys.defaultTimezone] = s.defaultTimezone
+        p[Keys.themeMode] = s.themeMode
+        p[Keys.dynamicColors] = s.dynamicColors
+        p[Keys.homeLayout] = HomeLayout.fromStored(s.homeLayout).id
+        p[Keys.localeTag] = s.localeTag
+        p[Keys.privacyMode] = s.privacyMode
+        p[Keys.biometricLock] = s.biometricLock
+        p[Keys.reminderHour] = s.reminderHour
+        p[Keys.reminderMinute] = s.reminderMinute
+        p[Keys.mutedVehicles] = json.encodeToString(s.mutedVehicleIds)
+        p[Keys.weatherOptIn] = s.weatherOptIn
+        p[Keys.stationOverpassOptIn] = s.stationOverpassOptIn
+        p[Keys.openFreeMapOptIn] = s.openFreeMapOptIn
+        p[Keys.customPriceFeedUrl] = s.customPriceFeedUrl
+        p[Keys.stationRadiusKm] = s.stationRadiusKm
+        p[Keys.priceTtlHours] = s.priceTtlHours
+        p[Keys.cloudProvider] = s.cloudProvider
+        p[Keys.cloudAutoBackup] = s.cloudAutoBackup
+        p[Keys.cloudRetentionCount] = s.cloudRetentionCount
+        p[Keys.onboardingCompleted] = s.onboardingCompleted
+        p.setOrRemove(Keys.pinnedWidgetVehicleId, s.pinnedWidgetVehicleId)
+        p[Keys.autoOdoOnTrip] = s.autoOdoOnTrip
+        p[Keys.localAutoBackupEnabled] = s.localAutoBackupEnabled
+        p.setOrRemove(Keys.localAutoBackupTreeUri, s.localAutoBackupTreeUri)
+        p[Keys.localRetentionCount] = s.localRetentionCount.coerceAtLeast(1)
+        p.setOrRemove(Keys.lastLocalAutoBackupAt, s.lastLocalAutoBackupAt)
+        p.setOrRemove(Keys.lastLocalAutoBackupError, s.lastLocalAutoBackupError)
+        p.setOrRemove(Keys.lastCloudAutoBackupAt, s.lastCloudAutoBackupAt)
+        p.setOrRemove(Keys.lastCloudAutoBackupError, s.lastCloudAutoBackupError)
+        p.setOrRemove(Keys.lastManualBackupAt, s.lastManualBackupAt)
+        p.setOrRemove(Keys.backupReminderSnoozedUntil, s.backupReminderSnoozedUntil)
+    }
+
+    private fun MutablePreferences.setOrRemove(key: Preferences.Key<String>, value: String?) {
+        if (value != null) this[key] = value else remove(key)
     }
 }
