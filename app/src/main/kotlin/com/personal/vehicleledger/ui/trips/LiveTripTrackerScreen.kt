@@ -26,7 +26,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.personal.vehicleledger.R
+import com.personal.vehicleledger.data.db.TripPointEntity
 import com.personal.vehicleledger.data.distanceUnitOrKm
+import com.personal.vehicleledger.tracking.LiveTripEstimates
 import com.personal.vehicleledger.tracking.LiveTripNotification
 import com.personal.vehicleledger.tracking.LiveTripSessionContext
 import com.personal.vehicleledger.tracking.TrackingSessionRuntimeState
@@ -85,6 +87,26 @@ fun LiveTripTrackerScreen(
             vm.notify("Location permission denied; manual trip entry remains available.")
         }
     }
+
+    fun startRecording() {
+        if (sessionVehicle == null) {
+            vm.notify("Add a vehicle in Garage before recording trips.")
+            return
+        }
+        val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasLoc) {
+            ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, sessionVehicle.id))
+        } else {
+            val perms = buildList {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            permissionLauncher.launch(perms.toTypedArray())
+        }
+    }
+
+    fun tripCommand(action: String) = Intent(context, TripTrackingService::class.java).setAction(action)
 
     val tripId = sess?.tripId
     val points by remember(tripId) {
@@ -190,47 +212,8 @@ fun LiveTripTrackerScreen(
             )
         }
     ) { pad ->
-        // The compact versions fit beside the map on a phone held sideways.
         val summary = @Composable { compact: Boolean ->
-            PremiumCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Elapsed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            LiveTripNotification.formatDuration(activeMs),
-                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Distance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            formatDistance(rt?.distanceM ?: 0L, distUnit),
-                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text("Speed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        val speedLabel = when {
-                            sess == null -> "--"
-                            paused -> "Paused"
-                            rt?.currentSpeedMps != null -> LiveTripNotification.formatSpeed(rt.currentSpeedMps, distUnit)
-                            else -> "0 ${if (distUnit == DistanceUnit.MI) "mph" else "km/h"}"
-                        }
-                        Text(
-                            speedLabel,
-                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (sess?.status == "RECORDING") LedgerTheme.colors.economy.content else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
+            LiveTripSummary(compact, sess?.status, paused, activeMs, rt, distUnit)
         }
         val map = @Composable { modifier: Modifier ->
             LiveTelemetryMapCard(
@@ -254,175 +237,29 @@ fun LiveTripTrackerScreen(
             )
         }
         val controls = @Composable { compact: Boolean ->
-            if (sess == null) {
-                PrimaryButton(
-                    onClick = {
-                        if (sessionVehicle == null) {
-                            vm.notify("Add a vehicle in Garage before recording trips.")
-                            return@PrimaryButton
-                        }
-                        val hasLoc = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                        if (hasLoc) {
-                            ContextCompat.startForegroundService(context, TripTrackingService.startIntent(context, sessionVehicle.id))
-                        } else {
-                            val perms = buildList {
-                                add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            permissionLauncher.launch(perms.toTypedArray())
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.trips_start_gps), fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                val pauseOrResume = @Composable { modifier: Modifier ->
-                    if (sess.status == "RECORDING") {
-                        SecondaryButton(
-                            onClick = { context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE)) },
-                            modifier = modifier,
-                        ) {
-                            Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Pause")
-                        }
-                    } else {
-                        PrimaryButton(
-                            onClick = { ContextCompat.startForegroundService(context, Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_RESUME)) },
-                            modifier = modifier,
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Resume")
-                        }
-                    }
-                }
-                val stopAndSave = @Composable { modifier: Modifier ->
-                    PrimaryButton(
-                        onClick = {
-                            stoppingTripId = sess.tripId
-                            context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_STOP))
-                        },
-                        modifier = modifier,
-                    ) {
-                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Stop & Save")
-                    }
-                }
-                val discard = @Composable {
-                    IconButton(
-                        onClick = { showDiscardConfirm = true },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = "Discard trip", tint = MaterialTheme.colorScheme.error)
-                    }
-                }
-                if (compact) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        stopAndSave(Modifier.fillMaxWidth())
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            pauseOrResume(Modifier.weight(1f))
-                            discard()
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        pauseOrResume(Modifier.weight(1f))
-                        stopAndSave(Modifier.weight(1.1f))
-                        discard()
-                    }
-                }
-            }
+            LiveTripControls(
+                compact = compact,
+                status = sess?.status,
+                onStart = ::startRecording,
+                onPause = { context.startService(tripCommand(TripTrackingService.ACTION_PAUSE)) },
+                onResume = { ContextCompat.startForegroundService(context, tripCommand(TripTrackingService.ACTION_RESUME)) },
+                onStop = {
+                    stoppingTripId = sess?.tripId
+                    context.startService(tripCommand(TripTrackingService.ACTION_STOP))
+                },
+                onDiscard = { showDiscardConfirm = true },
+            )
         }
         val details = @Composable { compact: Boolean ->
-            val unavailable = stringResource(R.string.status_unavailable)
-            StatPair(stacked = compact) { tile ->
-                LiveStatTile(
-                    title = "Speed (Avg / Max)",
-                    value = if (rt?.movingAvgSpeedMps != null) LiveTripNotification.formatSpeed(rt.movingAvgSpeedMps, distUnit) else unavailable,
-                    subtitle = rt?.maxSpeedMps?.let { "Max ${LiveTripNotification.formatSpeed(it, distUnit)}" } ?: "Waiting for motion",
-                    icon = Icons.Default.Speed,
-                    iconBg = LedgerTheme.colors.odometer.container,
-                    iconFg = LedgerTheme.colors.odometer.content,
-                    modifier = tile,
-                )
-                LiveStatTile(
-                    title = "Moving & Stops",
-                    value = if ((rt?.movingMs ?: 0L) > 0L) LiveTripNotification.formatDuration(rt!!.movingMs) else "00:00",
-                    subtitle = "${rt?.stopsCount ?: 0} dwell stop(s)",
-                    icon = Icons.Default.Timer,
-                    iconBg = LedgerTheme.colors.neutral.container,
-                    iconFg = LedgerTheme.colors.neutral.content,
-                    modifier = tile,
-                )
-            }
-
-            StatPair(stacked = compact) { tile ->
-                LiveStatTile(
-                    title = "Est. Fuel Used",
-                    value = estimates?.fuelText ?: unavailable,
-                    subtitle = if (sessionCtx?.weightedEconomy == null) "Needs 2 full fills" else "Based on weighted avg",
-                    icon = Icons.Default.LocalGasStation,
-                    iconBg = LedgerTheme.colors.fuel.container,
-                    iconFg = LedgerTheme.colors.fuel.content,
-                    modifier = tile,
-                )
-                LiveStatTile(
-                    title = "Est. Trip Cost",
-                    value = estimates?.costText ?: unavailable,
-                    subtitle = if (estimates?.costText != null) "Estimate only" else "Needs economy & price",
-                    icon = Icons.Default.AccountBalanceWallet,
-                    iconBg = LedgerTheme.colors.expense.container,
-                    iconFg = LedgerTheme.colors.expense.content,
-                    modifier = tile,
-                )
-            }
-
-            StatPair(stacked = compact) { tile ->
-                LiveStatTile(
-                    title = "Projected Odometer",
-                    value = estimates?.projectedOdoM?.let { formatDistance(it, distUnit) } ?: unavailable,
-                    subtitle = sessionCtx?.baseOdoM?.let { "Base ${formatDistance(it, distUnit)}" } ?: "No baseline odometer",
-                    icon = Icons.Default.Pin,
-                    iconBg = LedgerTheme.colors.economy.container,
-                    iconFg = LedgerTheme.colors.economy.content,
-                    modifier = tile,
-                )
-                val lastAlt = acceptedPts.lastOrNull()?.altitudeM
-                LiveStatTile(
-                    title = "Category & Signal",
-                    value = sessionCtx?.matchedCategoryName ?: "Unclassified",
-                    subtitle = "${acceptedPts.size}/${points.size} pts" + (lastAlt?.let { " • Alt ${it.roundToInt()} m" } ?: ""),
-                    icon = Icons.Default.Sensors,
-                    iconBg = LedgerTheme.colors.neutral.container,
-                    iconFg = LedgerTheme.colors.neutral.content,
-                    modifier = tile,
-                )
-            }
-
-            val speedUnitLabel = if (distUnit == DistanceUnit.MI) "mph" else "km/h"
-            val speedFactor = if (distUnit == DistanceUnit.MI) 2.23693629 else 3.6
-            val speedPts = remember(acceptedPts, speedFactor) {
-                acceptedPts.mapIndexedNotNull { idx, p ->
-                    p.speedMps?.let { ChartPoint("#${idx + 1}", it * speedFactor) }
-                }.takeLast(40)
-            }
-            if (speedPts.size >= 2) {
-                ChartWithTableToggle("Live Speed Profile", speedUnitLabel, speedPts)
-            }
+            LiveTripDetails(
+                compact = compact,
+                runtime = rt,
+                estimates = estimates,
+                sessionContext = sessionCtx,
+                acceptedPoints = acceptedPts,
+                recordedPoints = points.size,
+                distUnit = distUnit,
+            )
         }
 
         BoxWithConstraints(modifier = Modifier.padding(pad).fillMaxSize()) {
@@ -484,11 +321,235 @@ fun LiveTripTrackerScreen(
             onConfirm = {
                 showDiscardConfirm = false
                 stoppingTripId = null
-                context.startService(Intent(context, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_DISCARD))
+                context.startService(tripCommand(TripTrackingService.ACTION_DISCARD))
                 onBack()
             },
             onDismiss = { showDiscardConfirm = false },
         )
+    }
+}
+
+/** The compact version fits beside the map on a phone held sideways. */
+@Composable
+private fun LiveTripSummary(
+    compact: Boolean,
+    status: String?,
+    paused: Boolean,
+    activeMs: Long,
+    runtime: TrackingSessionRuntimeState?,
+    distUnit: DistanceUnit,
+) {
+    PremiumCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Elapsed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    LiveTripNotification.formatDuration(activeMs),
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Distance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    formatDistance(runtime?.distanceM ?: 0L, distUnit),
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text("Speed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val speedLabel = when {
+                    status == null -> "--"
+                    paused -> "Paused"
+                    runtime?.currentSpeedMps != null -> LiveTripNotification.formatSpeed(runtime.currentSpeedMps, distUnit)
+                    else -> "0 ${if (distUnit == DistanceUnit.MI) "mph" else "km/h"}"
+                }
+                Text(
+                    speedLabel,
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (status == "RECORDING") LedgerTheme.colors.economy.content else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/** Start while nothing records ([status] is null), otherwise pause or resume, stop and discard. */
+@Composable
+private fun LiveTripControls(
+    compact: Boolean,
+    status: String?,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    if (status == null) {
+        PrimaryButton(
+            onClick = onStart,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.trips_start_gps), fontWeight = FontWeight.SemiBold)
+        }
+    } else {
+        val pauseOrResume = @Composable { modifier: Modifier ->
+            if (status == "RECORDING") {
+                SecondaryButton(
+                    onClick = onPause,
+                    modifier = modifier,
+                ) {
+                    Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Pause")
+                }
+            } else {
+                PrimaryButton(
+                    onClick = onResume,
+                    modifier = modifier,
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Resume")
+                }
+            }
+        }
+        val stopAndSave = @Composable { modifier: Modifier ->
+            PrimaryButton(
+                onClick = onStop,
+                modifier = modifier,
+            ) {
+                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Stop & Save")
+            }
+        }
+        val discard = @Composable {
+            IconButton(
+                onClick = onDiscard,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Discard trip", tint = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (compact) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                stopAndSave(Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    pauseOrResume(Modifier.weight(1f))
+                    discard()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pauseOrResume(Modifier.weight(1f))
+                stopAndSave(Modifier.weight(1.1f))
+                discard()
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTripDetails(
+    compact: Boolean,
+    runtime: TrackingSessionRuntimeState?,
+    estimates: LiveTripEstimates?,
+    sessionContext: LiveTripSessionContext?,
+    acceptedPoints: List<TripPointEntity>,
+    recordedPoints: Int,
+    distUnit: DistanceUnit,
+) {
+    val unavailable = stringResource(R.string.status_unavailable)
+    StatPair(stacked = compact) { tile ->
+        LiveStatTile(
+            title = "Speed (Avg / Max)",
+            value = if (runtime?.movingAvgSpeedMps != null) LiveTripNotification.formatSpeed(runtime.movingAvgSpeedMps, distUnit) else unavailable,
+            subtitle = runtime?.maxSpeedMps?.let { "Max ${LiveTripNotification.formatSpeed(it, distUnit)}" } ?: "Waiting for motion",
+            icon = Icons.Default.Speed,
+            iconBg = LedgerTheme.colors.odometer.container,
+            iconFg = LedgerTheme.colors.odometer.content,
+            modifier = tile,
+        )
+        LiveStatTile(
+            title = "Moving & Stops",
+            value = if ((runtime?.movingMs ?: 0L) > 0L) LiveTripNotification.formatDuration(runtime!!.movingMs) else "00:00",
+            subtitle = "${runtime?.stopsCount ?: 0} dwell stop(s)",
+            icon = Icons.Default.Timer,
+            iconBg = LedgerTheme.colors.neutral.container,
+            iconFg = LedgerTheme.colors.neutral.content,
+            modifier = tile,
+        )
+    }
+
+    StatPair(stacked = compact) { tile ->
+        LiveStatTile(
+            title = "Est. Fuel Used",
+            value = estimates?.fuelText ?: unavailable,
+            subtitle = if (sessionContext?.weightedEconomy == null) "Needs 2 full fills" else "Based on weighted avg",
+            icon = Icons.Default.LocalGasStation,
+            iconBg = LedgerTheme.colors.fuel.container,
+            iconFg = LedgerTheme.colors.fuel.content,
+            modifier = tile,
+        )
+        LiveStatTile(
+            title = "Est. Trip Cost",
+            value = estimates?.costText ?: unavailable,
+            subtitle = if (estimates?.costText != null) "Estimate only" else "Needs economy & price",
+            icon = Icons.Default.AccountBalanceWallet,
+            iconBg = LedgerTheme.colors.expense.container,
+            iconFg = LedgerTheme.colors.expense.content,
+            modifier = tile,
+        )
+    }
+
+    StatPair(stacked = compact) { tile ->
+        LiveStatTile(
+            title = "Projected Odometer",
+            value = estimates?.projectedOdoM?.let { formatDistance(it, distUnit) } ?: unavailable,
+            subtitle = sessionContext?.baseOdoM?.let { "Base ${formatDistance(it, distUnit)}" } ?: "No baseline odometer",
+            icon = Icons.Default.Pin,
+            iconBg = LedgerTheme.colors.economy.container,
+            iconFg = LedgerTheme.colors.economy.content,
+            modifier = tile,
+        )
+        val lastAlt = acceptedPoints.lastOrNull()?.altitudeM
+        LiveStatTile(
+            title = "Category & Signal",
+            value = sessionContext?.matchedCategoryName ?: "Unclassified",
+            subtitle = "${acceptedPoints.size}/$recordedPoints pts" + (lastAlt?.let { " • Alt ${it.roundToInt()} m" } ?: ""),
+            icon = Icons.Default.Sensors,
+            iconBg = LedgerTheme.colors.neutral.container,
+            iconFg = LedgerTheme.colors.neutral.content,
+            modifier = tile,
+        )
+    }
+
+    val speedUnitLabel = if (distUnit == DistanceUnit.MI) "mph" else "km/h"
+    val speedFactor = if (distUnit == DistanceUnit.MI) 2.23693629 else 3.6
+    val speedPts = remember(acceptedPoints, speedFactor) {
+        acceptedPoints.mapIndexedNotNull { idx, p ->
+            p.speedMps?.let { ChartPoint("#${idx + 1}", it * speedFactor) }
+        }.takeLast(40)
+    }
+    if (speedPts.size >= 2) {
+        ChartWithTableToggle("Live Speed Profile", speedUnitLabel, speedPts)
     }
 }
 

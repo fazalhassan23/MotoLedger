@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.R
 import com.personal.vehicleledger.data.HomeLayout
+import com.personal.vehicleledger.data.db.FuelEntryEntity
+import com.personal.vehicleledger.data.db.TankEntity
 import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.data.economyUnitOrKmPerL
@@ -44,11 +46,12 @@ import com.personal.vehicleledger.ui.components.*
 import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.personal.vehicleledger.ui.theme.LedgerTone
 import com.pvl.domain.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.pvl.domain.DistanceUnit
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(
@@ -418,7 +421,6 @@ private fun UpcomingServiceCard(state: MainUiState, distanceUnit: DistanceUnit, 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GarageHomeContent(
     state: MainUiState,
@@ -445,22 +447,10 @@ private fun GarageHomeContent(
     val distUnit = active.distanceUnitOrKm()
     val econUnit = tank.economyUnitOrKmPerL()
     val economy = remember(state.segments, tank?.id, econUnit) { economySummary(state.segments, tank?.id, econUnit) }
-    val latestEcon = economy.latest
-    val weightedEcon = economy.weighted
     val lastFuel = remember(state.fuels, tank?.id) { state.fuels.firstOrNull { tank == null || it.tankId == tank.id } }
-    val lastOdo = state.latestOdoM?.let { formatDistance(it, distUnit) } ?: "Unknown"
 
     val curB = remember(state.fuels, state.costs, active.currency, curMonth) { monthSpending(state.fuels, state.costs, active.currency, curMonth) }
     val prevB = remember(state.fuels, state.costs, active.currency, prevMonth) { monthSpending(state.fuels, state.costs, active.currency, prevMonth) }
-
-    // The card is never larger than the screen is wide, so a camera photo needn't be decoded in full.
-    val photoCoverPx = LocalContext.current.resources.displayMetrics.widthPixels
-    val heroBitmap by produceState<ImageBitmap?>(initialValue = null, active.id, state.activeHeroPhotoPath) {
-        val path = state.activeHeroPhotoPath
-        value = if (path == null) null else withContext(Dispatchers.IO) {
-            runCatching { decodePhotoCovering(path, photoCoverPx)?.asImageBitmap() }.getOrNull()
-        }
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -495,147 +485,15 @@ private fun GarageHomeContent(
             item { ActiveTripCard(session, onOpenLiveTrip) }
         }
 
-        // Photo-led Garage Hero Card (~185 dp at 360 dp width, grows naturally for longer text / font scale)
         item {
-            val subtitle = listOfNotNull(
-                active.make?.takeIf { it.isNotBlank() },
-                active.model?.takeIf { it.isNotBlank() },
-                active.modelYear?.toString(),
-            ).joinToString(" ").ifBlank { tank?.let { humanizeFuel(it.fuelFamily) } ?: humanizeCode(active.kind) }
-
-            val latestEconStr = if (state.prefs.privacyMode) {
-                "•••"
-            } else {
-                latestEcon?.let { "${formatNumber(it)} ${econUnit.label}" }
-                    ?: stringResource(R.string.status_unavailable)
-            }
-            val curSpendStr = formatMoney(curB.net, active.currency, state.prefs.privacyMode)
-
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = Color(0xFF0E2A20),
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp),
-            ) {
-                Box(modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp)) {
-                    heroBitmap?.let { bitmap ->
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = active.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    }
-                    // High-contrast scrim for readability over bright or dark photos
-                    Box(
-                        modifier = Modifier.matchParentSize().background(
-                            Brush.horizontalGradient(
-                                colors = if (heroBitmap != null) {
-                                    listOf(
-                                        Color(0xE60B1E17),
-                                        Color(0x990B1E17),
-                                        Color(0x1A0B1E17),
-                                    )
-                                } else {
-                                    listOf(
-                                        Color(0xE60B1E17),
-                                        Color(0xB80B1E17),
-                                        Color(0x4D0B1E17),
-                                    )
-                                },
-                            ),
-                        ),
-                    )
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp).padding(14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    active.name,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFD0E3DC),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "Odo: $lastOdo",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                )
-                                TextButton(
-                                    onClick = onChangePhotoClick,
-                                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = Color(0xFFB7E4C7), modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Change vehicle photo", color = Color(0xFFB7E4C7), style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-
-                            if (heroBitmap == null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(92.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0x33FFFFFF))
-                                        .clickable(onClick = onChangePhotoClick),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = vehicleIconForKind(active.kind),
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(42.dp),
-                                    )
-                                }
-                            } else {
-                                Spacer(Modifier.width(96.dp))
-                            }
-                        }
-
-                        // Slim bottom strip inside the same hero
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xAA081611),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    "This month: $curSpendStr",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    "${stringResource(R.string.home_latest)}: $latestEconStr",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFB7E4C7),
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            GarageHeroCard(
+                state = state,
+                active = active,
+                tank = tank,
+                latestEconomy = economy.latest?.let { "${formatNumber(it)} ${econUnit.label}" },
+                monthNet = curB.net,
+                onChangePhotoClick = onChangePhotoClick,
+            )
         }
 
         if (state.tanks.size > 1) {
@@ -655,41 +513,7 @@ private fun GarageHomeContent(
             }
         }
 
-        // Next Service Reminder directly below the hero
-        item {
-            val today = LocalDate.now()
-            val open = remember(state.reminders, today, state.latestOdoM) { openReminders(state.reminders, today, state.latestOdoM) }
-            val nextRem = open.firstOrNull()
-            PremiumCard(onClick = onOpenReminders) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    IconSquircle(Icons.Default.Build, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, size = 36.dp, iconSize = 18.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.home_upcoming_service), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (nextRem != null) {
-                            Text("${nextRem.first.title} • ${reminderDueText(nextRem.first, distUnit)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        } else {
-                            Text(reminderSummary(open.size, dueCount = 0), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
-                }
-                if (nextRem != null) {
-                    nextRem.second.progress?.let { p ->
-                        LinearProgressIndicator(
-                            progress = { p.toFloat().coerceIn(0f, 1f) },
-                            color = reminderTone(nextRem.second.severity).content,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainer,
-                            drawStopIndicator = {},
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 12.dp).height(5.dp).clip(RoundedCornerShape(3.dp)),
-                        )
-                    }
-                }
-            }
-        }
+        item { NextServiceCard(state, distUnit, onOpenReminders) }
 
         item {
             QuickActions(
@@ -706,30 +530,15 @@ private fun GarageHomeContent(
 
         item { RecentEntriesCard(state, onEditFuel, onEditCost) }
 
-        // Compact lower details: Weighted economy, Last fill, Month comparison
         item {
-            PremiumCard {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.home_weighted_avg), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            if (state.prefs.privacyMode) "•••" else weightedEcon?.let { "${formatNumber(it)} ${econUnit.label}" } ?: stringResource(R.string.status_unavailable),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Last fill", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(lastFuel?.let { formatDay(it.localDatetime, currentLocale()) } ?: "None", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${stringResource(R.string.home_last_month)} (${formatMonth(prevMonth, currentLocale())})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(formatMoney(prevB.net, active.currency, state.prefs.privacyMode), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+            GarageFiguresCard(
+                weightedEconomy = economy.weighted?.let { "${formatNumber(it)} ${econUnit.label}" },
+                lastFuel = lastFuel,
+                prevMonth = prevMonth,
+                prevMonthNet = prevB.net,
+                currency = active.currency,
+                privacyMode = state.prefs.privacyMode,
+            )
         }
 
         item { EfficiencyDropCard(economy.segments, econUnit) }
@@ -740,5 +549,230 @@ private fun GarageHomeContent(
         }
 
         item { StationSummaryCard(state, active.currency, onOpenExplore) }
+    }
+}
+
+/** Photo, name, odometer and this month's figures. Grows with longer text and larger fonts. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GarageHeroCard(
+    state: MainUiState,
+    active: VehicleEntity,
+    tank: TankEntity?,
+    latestEconomy: String?,
+    monthNet: BigDecimal,
+    onChangePhotoClick: () -> Unit,
+) {
+    // The card is never larger than the screen is wide, so a camera photo needn't be decoded in full.
+    val photoCoverPx = LocalContext.current.resources.displayMetrics.widthPixels
+    val heroBitmap by produceState<ImageBitmap?>(initialValue = null, active.id, state.activeHeroPhotoPath) {
+        val path = state.activeHeroPhotoPath
+        value = if (path == null) null else withContext(Dispatchers.IO) {
+            runCatching { decodePhotoCovering(path, photoCoverPx)?.asImageBitmap() }.getOrNull()
+        }
+    }
+
+    val subtitle = listOfNotNull(
+        active.make?.takeIf { it.isNotBlank() },
+        active.model?.takeIf { it.isNotBlank() },
+        active.modelYear?.toString(),
+    ).joinToString(" ").ifBlank { tank?.let { humanizeFuel(it.fuelFamily) } ?: humanizeCode(active.kind) }
+
+    val latest = if (state.prefs.privacyMode) "•••" else latestEconomy ?: stringResource(R.string.status_unavailable)
+    val odometer = state.latestOdoM?.let { formatDistance(it, active.distanceUnitOrKm()) } ?: "Unknown"
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xFF0E2A20),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp)) {
+            heroBitmap?.let { bitmap ->
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = active.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            // High-contrast scrim for readability over bright or dark photos
+            Box(
+                modifier = Modifier.matchParentSize().background(
+                    Brush.horizontalGradient(
+                        colors = if (heroBitmap != null) {
+                            listOf(
+                                Color(0xE60B1E17),
+                                Color(0x990B1E17),
+                                Color(0x1A0B1E17),
+                            )
+                        } else {
+                            listOf(
+                                Color(0xE60B1E17),
+                                Color(0xB80B1E17),
+                                Color(0x4D0B1E17),
+                            )
+                        },
+                    ),
+                ),
+            )
+
+            Column(
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 185.dp).padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            active.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD0E3DC),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "Odo: $odometer",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                        TextButton(
+                            onClick = onChangePhotoClick,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = Color(0xFFB7E4C7), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Change vehicle photo", color = Color(0xFFB7E4C7), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    if (heroBitmap == null) {
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0x33FFFFFF))
+                                .clickable(onClick = onChangePhotoClick),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = vehicleIconForKind(active.kind),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(42.dp),
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.width(96.dp))
+                    }
+                }
+
+                // Slim bottom strip inside the same hero
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xAA081611),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "This month: ${formatMoney(monthNet, active.currency, state.prefs.privacyMode)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "${stringResource(R.string.home_latest)}: $latest",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFB7E4C7),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NextServiceCard(state: MainUiState, distUnit: DistanceUnit, onOpenReminders: () -> Unit) {
+    val today = LocalDate.now()
+    val open = remember(state.reminders, today, state.latestOdoM) { openReminders(state.reminders, today, state.latestOdoM) }
+    val nextRem = open.firstOrNull()
+    PremiumCard(onClick = onOpenReminders) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IconSquircle(Icons.Default.Build, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, size = 36.dp, iconSize = 18.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.home_upcoming_service), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (nextRem != null) {
+                    Text("${nextRem.first.title} • ${reminderDueText(nextRem.first, distUnit)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(reminderSummary(open.size, dueCount = 0), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(stringResource(R.string.home_view_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+        }
+        if (nextRem != null) {
+            nextRem.second.progress?.let { p ->
+                LinearProgressIndicator(
+                    progress = { p.toFloat().coerceIn(0f, 1f) },
+                    color = reminderTone(nextRem.second.severity).content,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainer,
+                    drawStopIndicator = {},
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 12.dp).height(5.dp).clip(RoundedCornerShape(3.dp)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GarageFiguresCard(
+    weightedEconomy: String?,
+    lastFuel: FuelEntryEntity?,
+    prevMonth: YearMonth,
+    prevMonthNet: BigDecimal,
+    currency: String,
+    privacyMode: Boolean,
+) {
+    PremiumCard {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.home_weighted_avg), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (privacyMode) "•••" else weightedEconomy ?: stringResource(R.string.status_unavailable),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Last fill", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(lastFuel?.let { formatDay(it.localDatetime, currentLocale()) } ?: "None", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${stringResource(R.string.home_last_month)} (${formatMonth(prevMonth, currentLocale())})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(formatMoney(prevMonthNet, currency, privacyMode), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }

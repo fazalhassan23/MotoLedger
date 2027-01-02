@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.vehicleledger.data.db.CostTemplateEntity
 import com.personal.vehicleledger.data.db.ReminderEntity
+import com.personal.vehicleledger.data.db.VehicleEntity
 import com.personal.vehicleledger.data.distanceUnitOrKm
 import com.personal.vehicleledger.data.toLocalDateOrNull
 import com.personal.vehicleledger.ui.MainUiState
@@ -52,7 +53,9 @@ import com.personal.vehicleledger.ui.components.humanizeCode
 import com.personal.vehicleledger.ui.components.humanizeStatus
 import com.personal.vehicleledger.ui.theme.LedgerTheme
 import com.pvl.domain.*
+import com.pvl.domain.MaintenancePreset
 import com.pvl.domain.MaintenancePresets
+import com.pvl.domain.ServicePrediction
 import com.pvl.domain.VehiclePresetType
 import com.pvl.domain.report.*
 import kotlinx.coroutines.launch
@@ -122,18 +125,10 @@ fun RemindersScreen(
                 onSelect = { tab = it },
             )
             if (tab == 0) {
-                val defaultPresetType = when (active.kind.uppercase()) {
-                    "MOTORCYCLE", "SCOOTER", "BIKE" -> VehiclePresetType.MOTORCYCLE
-                    else -> VehiclePresetType.CAR
-                }
-                var presetType by remember(active.id, active.kind) { mutableStateOf(defaultPresetType) }
                 val predictions = remember(state.reminders, state.odoObservations, today) {
                     servicePredictions(state.reminders, datedOdometer(state.odoObservations), today)
                 }
                 val existingTitles = remember(state.reminders) { state.reminders.map { it.title.trim().lowercase() }.toSet() }
-                val missingPresets = remember(presetType, existingTitles) {
-                    MaintenancePresets.forType(presetType).filter { it.title.lowercase() !in existingTitles }
-                }
 
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!notifGranted) {
@@ -156,141 +151,34 @@ fun RemindersScreen(
                         }
                     }
                     item(key = "quick_presets") {
-                        PremiumCard {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Common services", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    if (missingPresets.isNotEmpty()) {
-                                        TextButton(
-                                            onClick = {
-                                                missingPresets.forEach { preset ->
-                                                    val due = MaintenancePresets.computeNextDue(preset, today, state.latestOdoM)
-                                                    vm.saveReminder(active.id, preset.title, due.dueDate, due.dueOdoM, due.repeatMonths, due.repeatDistanceM, due.warningDays, due.warningDistanceM, preset.note)
-                                                }
-                                                vm.notify("Scheduled ${missingPresets.size} routine items")
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        ) { Text("Add all") }
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    VehiclePresetType.entries.forEach { vt ->
-                                        FilterChip(
-                                            selected = presetType == vt,
-                                            onClick = { presetType = vt },
-                                            label = { Text(vt.label) },
-                                        )
-                                    }
-                                }
-                                if (missingPresets.isEmpty()) {
-                                    Text("You already have all the common ${presetType.label.lowercase()} services.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else {
-                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        missingPresets.forEach { preset ->
-                                            val intervalHint = listOfNotNull(
-                                                preset.repeatDistanceKm?.let { formatDistance(it * 1_000L, distUnit) },
-                                                preset.repeatMonths?.let { "$it months" },
-                                            ).joinToString(" / ")
-                                            AssistChip(
-                                                onClick = {
-                                                    val due = MaintenancePresets.computeNextDue(preset, today, state.latestOdoM)
-                                                    vm.saveReminder(active.id, preset.title, due.dueDate, due.dueOdoM, due.repeatMonths, due.repeatDistanceM, due.warningDays, due.warningDistanceM, preset.note)
-                                                    vm.notify("Scheduled: ${preset.title}")
-                                                },
-                                                label = { Text("${preset.title} ($intervalHint)") },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        CommonServicesCard(
+                            vehicle = active,
+                            existingTitles = existingTitles,
+                            distUnit = distUnit,
+                            onSchedule = { presets ->
+                                presets.forEach { schedulePreset(vm, active.id, it, today, state.latestOdoM) }
+                                vm.notify(if (presets.size == 1) "Scheduled: ${presets.single().title}" else "Scheduled ${presets.size} routine items")
+                            },
+                        )
                     }
                     items(state.reminders, key = { it.id }) { r ->
-                        val spec = ReminderSpec(r.dueDate?.let(LocalDate::parse), r.dueOdoM, r.warningDays, r.warningDistanceM, r.anchorDate?.let(LocalDate::parse), r.anchorOdoM, r.repeatMonths, r.repeatDistanceM)
-                        val st = Reminders.evaluate(spec, today, state.latestOdoM)
-                        val (pillBg, pillFg) = when (st.severity) {
-                            ReminderSeverity.DUE -> LedgerTheme.colors.danger.container to LedgerTheme.colors.danger.content
-                            ReminderSeverity.URGENT, ReminderSeverity.UPCOMING -> LedgerTheme.colors.fuel.container to LedgerTheme.colors.fuel.content
-                            else -> LedgerTheme.colors.economy.container to LedgerTheme.colors.economy.content
-                        }
-                        PremiumCard {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconSquircle(Icons.Default.Build, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, size = 32.dp, iconSize = 16.dp)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(r.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    StatusPill(
-                                        // An open reminder is described by how close it is; "Active" adds nothing.
-                                        if (r.status == "ACTIVE") humanizeStatus(st.severity.name) else humanizeStatus(r.status),
-                                        pillBg,
-                                        pillFg,
-                                    )
+                        ReminderCard(
+                            reminder = r,
+                            today = today,
+                            latestOdoM = state.latestOdoM,
+                            distUnit = distUnit,
+                            prediction = predictions[r.id],
+                            onLogService = { onLogService(r.id) },
+                            onMarkDone = { completeOnlyReminder = r },
+                            onSnooze = { vm.snoozeReminder(r) },
+                            onUndo = {
+                                scope.launch {
+                                    if (vm.getLastReminderLinkedCostId(r.id) != null) undoLinkedCostReminder = r else vm.undoReminder(r.id)
                                 }
-                                r.dueDate?.let { Text("Due date: ${formatDay(it, currentLocale())} (${st.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                r.dueOdoM?.let { dueM ->
-                                    val remStr = st.distanceRemainingM?.let { rem ->
-                                        if (rem < 0) "${formatDistance(-rem, distUnit)} overdue" else "${formatDistance(rem, distUnit)} left"
-                                    } ?: "Odometer unknown"
-                                    Text("Due at: ${formatDistance(dueM, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    val pred = predictions[r.id]
-                                    if (pred != null) {
-                                        val daily = formatDistance(pred.avgDailyMetres.toLong(), distUnit)
-                                        Text(
-                                            "Likely around ${formatDay(pred.estimatedDate.toString(), currentLocale())}, at your usual $daily a day",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                        )
-                                    }
-                                }
-                                if (r.repeatDistanceM != null && r.dueOdoM == null && r.status == "ACTIVE") {
-                                    Text(
-                                        "Log an odometer reading so the next service can be worked out.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                                st.progress?.let { p ->
-                                    LinearProgressIndicator(
-                                        progress = { p.toFloat() },
-                                        color = pillFg,
-                                        drawStopIndicator = {},
-                                        trackColor = MaterialTheme.colorScheme.surfaceContainer,
-                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
-                                            PrimaryButton(onClick = { onLogService(r.id) }) { Text("Log service") }
-                                            SecondaryButton(onClick = { completeOnlyReminder = r }) { Text("Mark done") }
-                                        }
-                                    }
-                                    OverflowMenu(
-                                        buildList {
-                                            if (r.status == "ACTIVE" || r.status == "UNRESOLVED") {
-                                                add(OverflowAction("Snooze 3 days") { vm.snoozeReminder(r) })
-                                            }
-                                            if (r.occurrence > 0) {
-                                                add(
-                                                    OverflowAction("Undo last completion") {
-                                                        scope.launch {
-                                                            val linkedId = vm.getLastReminderLinkedCostId(r.id)
-                                                            if (linkedId != null) {
-                                                                undoLinkedCostReminder = r
-                                                            } else {
-                                                                vm.undoReminder(r.id, deleteLinkedCost = false)
-                                                            }
-                                                        }
-                                                    },
-                                                )
-                                            }
-                                            add(OverflowAction("Edit") { onEditReminder(r.id) })
-                                            add(OverflowAction("Delete", destructive = true) { deleteReminder = r })
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                            },
+                            onEdit = { onEditReminder(r.id) },
+                            onDelete = { deleteReminder = r },
+                        )
                     }
                 }
             } else {
@@ -307,32 +195,15 @@ fun RemindersScreen(
                         }
                     }
                     items(state.templates, key = { it.id }) { t ->
-                        val catName = state.costCategories.firstOrNull { it.id == t.categoryId }?.name ?: "Other"
-                        val intervalLabel = when {
-                            t.intervalMonths != null -> if (t.intervalMonths == 1) "Every month" else "Every ${t.intervalMonths} months"
-                            t.intervalDays != null -> if (t.intervalDays == 1) "Every day" else "Every ${t.intervalDays} days"
-                            else -> "One-time"
-                        }
-                        PremiumCard {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("${t.title} (${humanizeStatus(t.status)})", fontWeight = FontWeight.Bold)
-                                Text("$catName • ${humanizeCode(t.direction)} • $intervalLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Expected: ${formatMoney(t.amountDecimal, t.currency, state.prefs.privacyMode)} • Next: ${formatDay(t.nextDate ?: t.anchorDate, currentLocale())}", style = MaterialTheme.typography.bodySmall)
-                                Text("Counts as spending only once it is added to your log.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (t.status == "ACTIVE") {
-                                        PrimaryButton(
-                                            onClick = { vm.postTemplateNow(t) },
-                                        ) { Text("Add to log now") }
-                                    }
-                                    SecondaryButton(onClick = { vm.toggleRecurringTemplateStatus(t) }) {
-                                        Text(if (t.status == "ACTIVE") "Pause" else "Resume")
-                                    }
-                                    TextButton(onClick = { onEditRecurring(t.id) }) { Text("Edit") }
-                                    TextButton(onClick = { deleteTemplate = t }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                                }
-                            }
-                        }
+                        RecurringCostCard(
+                            template = t,
+                            categoryName = state.costCategories.firstOrNull { it.id == t.categoryId }?.name ?: "Other",
+                            hideMoney = state.prefs.privacyMode,
+                            onPostNow = { vm.postTemplateNow(t) },
+                            onToggle = { vm.toggleRecurringTemplateStatus(t) },
+                            onEdit = { onEditRecurring(t.id) },
+                            onDelete = { deleteTemplate = t },
+                        )
                     }
                 }
             }
@@ -354,51 +225,17 @@ fun RemindersScreen(
     }
 
     completeOnlyReminder?.let { rem ->
-        val du = (active?.distanceUnitOrKm() ?: DistanceUnit.KM)
-        val initOdo = state.latestOdoM?.let { du.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
-        var dateText by remember(rem) { mutableStateOf(today.toString()) }
-        var odoText by remember(rem) { mutableStateOf(initOdo) }
-        var dialogErr by remember(rem) { mutableStateOf<String?>(null) }
-
-        InputDialog(
-            title = "Complete: ${rem.title}",
-            onDismissRequest = { completeOnlyReminder = null },
-            confirmButton = {
-                PrimaryButton(onClick = {
-                    val parsedDate = dateText.trim().toLocalDateOrNull()
-                    if (parsedDate == null) {
-                        dialogErr = "Enter a valid date (YYYY-MM-DD)."
-                        return@PrimaryButton
-                    }
-                    val odoVal = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
-                    if (odoText.isNotBlank() && odoVal == null) {
-                        dialogErr = "Enter a valid odometer number."
-                        return@PrimaryButton
-                    }
-                    vm.completeReminder(rem.id, createCostDraft = false, completedDate = parsedDate, completedOdoM = odoVal?.let { du.toMetres(it) })
-                    completeOnlyReminder = null
-                }) { Text("Complete") }
+        CompleteReminderDialog(
+            reminder = rem,
+            distUnit = active?.distanceUnitOrKm() ?: DistanceUnit.KM,
+            today = today,
+            latestOdoM = state.latestOdoM,
+            onComplete = { date, odoM ->
+                vm.completeReminder(rem.id, createCostDraft = false, completedDate = date, completedOdoM = odoM)
+                completeOnlyReminder = null
             },
-            dismissButton = { TextButton(onClick = { completeOnlyReminder = null }) { Text("Cancel") } },
-        ) {
-            dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
-            OutlinedTextField(
-                value = odoText,
-                onValueChange = { odoText = it; dialogErr = null },
-                label = { Text("Odometer (${du.label}, optional)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (rem.repeatDistanceM != null && odoText.isBlank()) {
-                Text(
-                    "Without an odometer reading, this repeating reminder will stay active until a reading is entered.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+            onDismiss = { completeOnlyReminder = null },
+        )
     }
 
     undoLinkedCostReminder?.let { rem ->
@@ -436,6 +273,261 @@ fun RemindersScreen(
             },
             onDismiss = { deleteReminder = null },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReminderCard(
+    reminder: ReminderEntity,
+    today: LocalDate,
+    latestOdoM: Long?,
+    distUnit: DistanceUnit,
+    prediction: ServicePrediction?,
+    onLogService: () -> Unit,
+    onMarkDone: () -> Unit,
+    onSnooze: () -> Unit,
+    onUndo: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val spec = ReminderSpec(
+        dueDate = reminder.dueDate?.let(LocalDate::parse),
+        dueOdoM = reminder.dueOdoM,
+        warningDays = reminder.warningDays,
+        warningDistanceM = reminder.warningDistanceM,
+        anchorDate = reminder.anchorDate?.let(LocalDate::parse),
+        anchorOdoM = reminder.anchorOdoM,
+        repeatMonths = reminder.repeatMonths,
+        repeatDistanceM = reminder.repeatDistanceM,
+    )
+    val open = reminder.status == "ACTIVE" || reminder.status == "UNRESOLVED"
+    val state = Reminders.evaluate(spec, today, latestOdoM)
+    val (pillBg, pillFg) = when (state.severity) {
+        ReminderSeverity.DUE -> LedgerTheme.colors.danger.container to LedgerTheme.colors.danger.content
+        ReminderSeverity.URGENT, ReminderSeverity.UPCOMING -> LedgerTheme.colors.fuel.container to LedgerTheme.colors.fuel.content
+        else -> LedgerTheme.colors.economy.container to LedgerTheme.colors.economy.content
+    }
+    PremiumCard {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconSquircle(Icons.Default.Build, LedgerTheme.colors.neutral.container, LedgerTheme.colors.neutral.content, size = 32.dp, iconSize = 16.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(reminder.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                StatusPill(
+                    // An open reminder is described by how close it is; "Active" adds nothing.
+                    if (reminder.status == "ACTIVE") humanizeStatus(state.severity.name) else humanizeStatus(reminder.status),
+                    pillBg,
+                    pillFg,
+                )
+            }
+            reminder.dueDate?.let { Text("Due date: ${formatDay(it, currentLocale())} (${state.daysRemaining ?: "-"} days)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            reminder.dueOdoM?.let { dueM ->
+                val remStr = state.distanceRemainingM?.let { rem ->
+                    if (rem < 0) "${formatDistance(-rem, distUnit)} overdue" else "${formatDistance(rem, distUnit)} left"
+                } ?: "Odometer unknown"
+                Text("Due at: ${formatDistance(dueM, distUnit)} ($remStr)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (prediction != null) {
+                    val daily = formatDistance(prediction.avgDailyMetres.toLong(), distUnit)
+                    Text(
+                        "Likely around ${formatDay(prediction.estimatedDate.toString(), currentLocale())}, at your usual $daily a day",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+            }
+            if (reminder.repeatDistanceM != null && reminder.dueOdoM == null && reminder.status == "ACTIVE") {
+                Text(
+                    "Log an odometer reading so the next service can be worked out.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            state.progress?.let { p ->
+                LinearProgressIndicator(
+                    progress = { p.toFloat() },
+                    color = pillFg,
+                    drawStopIndicator = {},
+                    trackColor = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (open) {
+                        PrimaryButton(onClick = onLogService) { Text("Log service") }
+                        SecondaryButton(onClick = onMarkDone) { Text("Mark done") }
+                    }
+                }
+                OverflowMenu(
+                    buildList {
+                        if (open) {
+                            add(OverflowAction("Snooze 3 days", onClick = onSnooze))
+                        }
+                        if (reminder.occurrence > 0) {
+                            add(OverflowAction("Undo last completion", onClick = onUndo))
+                        }
+                        add(OverflowAction("Edit", onClick = onEdit))
+                        add(OverflowAction("Delete", destructive = true, onClick = onDelete))
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecurringCostCard(
+    template: CostTemplateEntity,
+    categoryName: String,
+    hideMoney: Boolean,
+    onPostNow: () -> Unit,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val intervalLabel = when {
+        template.intervalMonths != null -> if (template.intervalMonths == 1) "Every month" else "Every ${template.intervalMonths} months"
+        template.intervalDays != null -> if (template.intervalDays == 1) "Every day" else "Every ${template.intervalDays} days"
+        else -> "One-time"
+    }
+    PremiumCard {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${template.title} (${humanizeStatus(template.status)})", fontWeight = FontWeight.Bold)
+            Text("$categoryName • ${humanizeCode(template.direction)} • $intervalLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Expected: ${formatMoney(template.amountDecimal, template.currency, hideMoney)} • Next: ${formatDay(template.nextDate ?: template.anchorDate, currentLocale())}", style = MaterialTheme.typography.bodySmall)
+            Text("Counts as spending only once it is added to your log.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (template.status == "ACTIVE") {
+                    PrimaryButton(
+                        onClick = onPostNow,
+                    ) { Text("Add to log now") }
+                }
+                SecondaryButton(onClick = onToggle) {
+                    Text(if (template.status == "ACTIVE") "Pause" else "Resume")
+                }
+                TextButton(onClick = onEdit) { Text("Edit") }
+                TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommonServicesCard(
+    vehicle: VehicleEntity,
+    existingTitles: Set<String>,
+    distUnit: DistanceUnit,
+    onSchedule: (List<MaintenancePreset>) -> Unit,
+) {
+    val usualType = when (vehicle.kind.uppercase()) {
+        "MOTORCYCLE", "SCOOTER", "BIKE" -> VehiclePresetType.MOTORCYCLE
+        else -> VehiclePresetType.CAR
+    }
+    var presetType by remember(vehicle.id, vehicle.kind) { mutableStateOf(usualType) }
+    val missingPresets = remember(presetType, existingTitles) {
+        MaintenancePresets.forType(presetType).filter { it.title.lowercase() !in existingTitles }
+    }
+    PremiumCard {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Common services", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (missingPresets.isNotEmpty()) {
+                    TextButton(
+                        onClick = { onSchedule(missingPresets) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) { Text("Add all") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VehiclePresetType.entries.forEach { vt ->
+                    FilterChip(
+                        selected = presetType == vt,
+                        onClick = { presetType = vt },
+                        label = { Text(vt.label) },
+                    )
+                }
+            }
+            if (missingPresets.isEmpty()) {
+                Text("You already have all the common ${presetType.label.lowercase()} services.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    missingPresets.forEach { preset ->
+                        val intervalHint = listOfNotNull(
+                            preset.repeatDistanceKm?.let { formatDistance(it * 1_000L, distUnit) },
+                            preset.repeatMonths?.let { "$it months" },
+                        ).joinToString(" / ")
+                        AssistChip(
+                            onClick = { onSchedule(listOf(preset)) },
+                            label = { Text("${preset.title} ($intervalHint)") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun schedulePreset(vm: MainViewModel, vehicleId: String, preset: MaintenancePreset, today: LocalDate, odometerM: Long?) {
+    val due = MaintenancePresets.computeNextDue(preset, today, odometerM)
+    vm.saveReminder(
+        vehicleId, preset.title, due.dueDate, due.dueOdoM, due.repeatMonths, due.repeatDistanceM,
+        due.warningDays, due.warningDistanceM, preset.note,
+    )
+}
+
+@Composable
+private fun CompleteReminderDialog(
+    reminder: ReminderEntity,
+    distUnit: DistanceUnit,
+    today: LocalDate,
+    latestOdoM: Long?,
+    onComplete: (date: LocalDate, odoM: Long?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val initOdo = latestOdoM?.let { distUnit.fromMetres(it).setScale(1, RoundingMode.HALF_EVEN).plain() } ?: ""
+    var dateText by remember(reminder) { mutableStateOf(today.toString()) }
+    var odoText by remember(reminder) { mutableStateOf(initOdo) }
+    var dialogErr by remember(reminder) { mutableStateOf<String?>(null) }
+
+    InputDialog(
+        title = "Complete: ${reminder.title}",
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            PrimaryButton(onClick = {
+                val parsedDate = dateText.trim().toLocalDateOrNull()
+                if (parsedDate == null) {
+                    dialogErr = "Enter a valid date (YYYY-MM-DD)."
+                    return@PrimaryButton
+                }
+                val odoVal = if (odoText.isBlank()) null else odoText.toDecimalOrNull()
+                if (odoText.isNotBlank() && odoVal == null) {
+                    dialogErr = "Enter a valid odometer number."
+                    return@PrimaryButton
+                }
+                onComplete(parsedDate, odoVal?.let { distUnit.toMetres(it) })
+            }) { Text("Complete") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        dialogErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        DatePickerField(label = "Completion Date", value = dateText, onValueChange = { dateText = it; dialogErr = null })
+        OutlinedTextField(
+            value = odoText,
+            onValueChange = { odoText = it; dialogErr = null },
+            label = { Text("Odometer (${distUnit.label}, optional)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (reminder.repeatDistanceM != null && odoText.isBlank()) {
+            Text(
+                "Without an odometer reading, this repeating reminder will stay active until a reading is entered.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
