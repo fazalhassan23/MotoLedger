@@ -9,6 +9,7 @@
 - **Security (leftovers)**: "Delete all data" also removes shared reports, scanned pictures and the last crash report. Such temporary files are otherwise removed after a day.
 - **Security (libraries)**: Bouncy Castle 1.87 replaces 1.78.1, which had known flaws.
 - **Fixed (settings)**: Two settings changed at the same moment are both kept.
+- **Fixed (receipts)**: The unit printed on a receipt is used. Before, 12.5 L was filled in as 12.5 gallons on a vehicle that uses gallons. The price is converted too, and a unit that can't be converted is not filled in. A price printed like 125.50/L is read in full.
 - **Smaller download**: The app is about half the size to download, with one file for all phones. Android unpacks it when installing, so it takes about the same space on the phone as before.
 - **Fixed (fuel price)**: Tapping a price or fuel economy that the app filled in selects it, so typing replaces it. Before, typing 3.2 over a price of 3 could save 33.2.
 - **Fixed (Quick Trip widget)**: It shows when a trip is recording, paused or interrupted, however the trip was started. Before, it could keep saying "Start / Manage Trip".

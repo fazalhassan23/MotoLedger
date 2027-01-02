@@ -271,6 +271,30 @@ class ReceiptParserTest {
         assertFalse(c.consistent); assertNull(c.quantity); assertNull(c.unitPrice)
     }
 
+    @Test fun `the printed unit is read beside the amount, in the price or along the line`() {
+        fun unitOf(vararg lines: String) = ReceiptParser.parse(lines.joinToString("\n")).also { assertTrue(lines.first(), it.consistent) }.unit
+        assertEquals(ReceiptParser.PrintedUnit.LITRE, unitOf("Octane 12.50 L", "Rate 125.00 /L", "TOTAL 1562.50"))
+        assertEquals(ReceiptParser.PrintedUnit.LITRE, unitOf("Diesel 40,00 litres", "Price 1,50", "Total 60,00"))
+        assertEquals(ReceiptParser.PrintedUnit.LITRE, unitOf("৪০.০০ লিটার", "দর ১২৫.০০ টাকা", "মোট ৫০০০.০০ টাকা"))
+        assertEquals(ReceiptParser.PrintedUnit.GALLON, unitOf("GALLONS: 10.000", "PRICE 3.499/GAL", "TOTAL 34.99"))
+        assertEquals(ReceiptParser.PrintedUnit.US_GALLON, unitOf("10.000 US gal", "PRICE 3.499", "TOTAL 34.99"))
+        assertEquals(ReceiptParser.PrintedUnit.M3, unitOf("12.5 m³", "Rate 43.00", "Total 537.50"))
+        assertEquals(ReceiptParser.PrintedUnit.KG, unitOf("8 kg", "Rate 60.00", "Total 480.00"))
+        assertNull(unitOf("Petrol 10.00", "Rate 120.00", "Total 1200.00"))
+    }
+
+    @Test fun `a bare gallon follows the vehicle`() {
+        val gallon = ReceiptParser.PrintedUnit.GALLON
+        assertEquals(QuantityUnit.UK_GAL, gallon.toQuantityUnit(QuantityUnit.UK_GAL))
+        assertEquals(QuantityUnit.US_GAL, gallon.toQuantityUnit(QuantityUnit.US_GAL))
+        assertEquals(QuantityUnit.US_GAL, gallon.toQuantityUnit(QuantityUnit.L))
+    }
+
+    @Test fun `a price printed with its unit keeps its decimals`() {
+        val c = ReceiptParser.parse("Octane 12.50 L\nRate 125.50/L\nTOTAL 1568.75")
+        assertEquals(0, BigDecimal("125.5").compareTo(c.unitPrice))
+    }
+
     @Test fun `bilingual Bengali numerals, CNG m3 receipt, and odometer OCR parsing`() {
         val bnReceipt = """
             পদ্মা ফিলিং স্টেশন
