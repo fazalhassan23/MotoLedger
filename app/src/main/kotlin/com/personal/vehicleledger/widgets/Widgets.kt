@@ -31,6 +31,7 @@ import androidx.glance.text.TextStyle
 import com.personal.vehicleledger.MainActivity
 import com.personal.vehicleledger.VehicleLedgerApp
 import com.pvl.domain.ConsumptionEngine
+import com.pvl.domain.Economy
 import com.pvl.domain.EconomyUnit
 import com.pvl.domain.SegmentQuality
 import com.pvl.domain.plain
@@ -58,7 +59,7 @@ class DashboardWidget : GlanceAppWidget() {
                 val latest = segs.lastOrNull { it.quality == SegmentQuality.MEASURED.name }
                 val dist = latest?.distanceM ?: 0L
                 val q = latest?.consumedDecimal?.toDecimalOrNull()
-                val econ = if (dist > 0 && q != null) com.pvl.domain.Economy.compute(dist, q, unit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain() else null
+                val econ = if (dist > 0 && q != null) Economy.compute(dist, q, unit)?.setScale(2, RoundingMode.HALF_EVEN)?.plain() else null
                 subtitle = if (econ != null) "Latest: $econ ${unit.label}" else "No measured economy yet"
             }
         }

@@ -1,6 +1,7 @@
 package com.personal.vehicleledger
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.data.HomeLayout
 import com.personal.vehicleledger.data.LedgerRepository
@@ -8,12 +9,23 @@ import com.personal.vehicleledger.data.MediaStoreManager
 import com.personal.vehicleledger.data.PreferencesRepository
 import com.personal.vehicleledger.data.SaveCostCommand
 import com.personal.vehicleledger.data.SaveFuelCommand
+import com.personal.vehicleledger.data.SecureCredentialStore
+import com.personal.vehicleledger.data.db.AttachmentEntity
 import com.personal.vehicleledger.data.db.BluetoothBindingEntity
+import com.personal.vehicleledger.data.db.CostTemplateEntity
+import com.personal.vehicleledger.data.db.ReminderEntity
 import com.personal.vehicleledger.data.db.RoutePlanEntity
 import com.personal.vehicleledger.data.db.RouteStopEntity
 import com.personal.vehicleledger.data.db.TrackingSessionEntity
+import com.personal.vehicleledger.data.db.TripCategoryEntity
 import com.personal.vehicleledger.data.db.VehicleLedgerDatabase
 import com.personal.vehicleledger.data.db.WorkScheduleEntity
+import com.personal.vehicleledger.providers.CloudBackupManager
+import com.personal.vehicleledger.support.CrashReportStore
+import com.personal.vehicleledger.support.FeedbackDiagnostics
+import com.personal.vehicleledger.support.FeedbackKind
+import com.personal.vehicleledger.tracking.WorkScheduler
+import com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill
 import com.pvl.domain.Direction
 import com.pvl.domain.DistanceUnit
 import com.pvl.domain.DomainError
@@ -116,7 +128,7 @@ class DatabaseAndLedgerTest {
         db.mediaDao().upsertMedia(media)
         val fuel1 = db.fuelDao().getByVehicle(v1).first()
         db.mediaDao().upsertAttachment(
-            com.personal.vehicleledger.data.db.AttachmentEntity(UUID.randomUUID().toString(), media.id, fuelId = fuel1.id, role = "RECEIPT")
+            AttachmentEntity(UUID.randomUUID().toString(), media.id, fuelId = fuel1.id, role = "RECEIPT")
         )
 
         val preview = repo.previewDeleteVehicle(v1)
@@ -180,7 +192,7 @@ class DatabaseAndLedgerTest {
     @Test
     fun `TC-FR-10 and FR-11 recurring template idempotent and reminder completion atomic`() = runBlocking {
         val v1 = (repo.createVehicleWithDefaultTank("Bike") as DomainResult.Ok).value
-        val tmpl = com.personal.vehicleledger.data.db.CostTemplateEntity(
+        val tmpl = CostTemplateEntity(
             id = "t1", vehicleId = v1, categoryId = "cat_insurance", title = "Insurance",
             amountDecimal = "5000", currency = "BDT", direction = Direction.EXPENSE.name,
             anchorDate = "2026-01-31", intervalMonths = 1, nextDate = "2026-01-31",
@@ -194,7 +206,7 @@ class DatabaseAndLedgerTest {
 
         val remId = "r1"
         db.reminderDao().upsert(
-            com.personal.vehicleledger.data.db.ReminderEntity(
+            ReminderEntity(
                 id = remId, vehicleId = v1, title = "Oil Change",
                 dueDate = "2026-02-01", dueOdoM = 5_000_000L, repeatMonths = 6, repeatDistanceM = 5_000_000L,
                 status = "ACTIVE", createdMs = 1000L, updatedMs = 1000L,
@@ -241,7 +253,7 @@ class DatabaseAndLedgerTest {
 
         // 2. Work schedule mask + DAO CRUD
         db.tripDao().upsertCategory(
-            com.personal.vehicleledger.data.db.TripCategoryEntity(
+            TripCategoryEntity(
                 id = "trip_business",
                 name = "Business",
                 color = null,
@@ -354,35 +366,35 @@ class DatabaseAndLedgerTest {
 
     @Test
     fun `cloud backup PKCE authorization stores verifier and builds valid redirect uri`() {
-        val creds = com.personal.vehicleledger.data.SecureCredentialStore(context)
-        val cloud = com.personal.vehicleledger.providers.CloudBackupManager(context, creds)
+        val creds = SecureCredentialStore(context)
+        val cloud = CloudBackupManager(context, creds)
         val driveUri = cloud.startPkceAuthorization("DRIVE", "test-client-123")
         assertEquals("https", driveUri.scheme)
         assertEquals("accounts.google.com", driveUri.host)
         assertEquals("S256", driveUri.getQueryParameter("code_challenge_method"))
-        assertEquals(com.personal.vehicleledger.providers.CloudBackupManager.REDIRECT_URI, driveUri.getQueryParameter("redirect_uri"))
-        assertEquals("test-client-123", creds.get(com.personal.vehicleledger.data.SecureCredentialStore.KEY_DRIVE_CLIENT_ID))
-        assertNotNull(creds.get(com.personal.vehicleledger.data.SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER))
+        assertEquals(CloudBackupManager.REDIRECT_URI, driveUri.getQueryParameter("redirect_uri"))
+        assertEquals("test-client-123", creds.get(SecureCredentialStore.KEY_DRIVE_CLIENT_ID))
+        assertNotNull(creds.get(SecureCredentialStore.KEY_OAUTH_PKCE_VERIFIER))
 
-        creds.put(com.personal.vehicleledger.data.SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN, "tok-abc")
+        creds.put(SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN, "tok-abc")
         cloud.disconnect("DRIVE")
-        assertNull(creds.get(com.personal.vehicleledger.data.SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN))
+        assertNull(creds.get(SecureCredentialStore.KEY_DRIVE_ACCESS_TOKEN))
     }
 
     @Test
     fun `reminder check scheduler computes initial delay to next target hour`() {
-        val morning = java.time.LocalDateTime.of(2026, 6, 15, 7, 30)
+        val morning = LocalDateTime.of(2026, 6, 15, 7, 30)
         // Target 09:00 same day -> 90 minutes away
-        assertEquals(90L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 9))
+        assertEquals(90L, WorkScheduler.computeInitialDelayMinutes(morning, 9))
         // Target 07:00 already passed -> next day 07:00 -> 23h 30m = 1410 minutes
-        assertEquals(1410L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 7))
+        assertEquals(1410L, WorkScheduler.computeInitialDelayMinutes(morning, 7))
         // Out-of-range hours clamp cleanly to [0, 23] (23:00 - 07:30 = 15h 30m = 930m)
-        assertEquals(15 * 60L + 30L, com.personal.vehicleledger.tracking.WorkScheduler.computeInitialDelayMinutes(morning, 24))
+        assertEquals(15 * 60L + 30L, WorkScheduler.computeInitialDelayMinutes(morning, 24))
     }
 
     @Test
     fun `feedback diagnostics builds non-PII report, GitHub URL, and persists crash logs`() {
-        val store = com.personal.vehicleledger.support.CrashReportStore(context)
+        val store = CrashReportStore(context)
         store.clearLastCrash()
         assertNull(store.readLastCrash())
 
@@ -391,7 +403,7 @@ class DatabaseAndLedgerTest {
         assertNotNull(saved)
         assertTrue(saved!!.contains("Synthetic test crash"))
 
-        val diag = com.personal.vehicleledger.support.FeedbackDiagnostics.buildDiagnosticBlock(
+        val diag = FeedbackDiagnostics.buildDiagnosticBlock(
             localeTag = "en",
             themeMode = "SYSTEM",
             capabilitySummary = listOf("Weather=READY"),
@@ -401,8 +413,8 @@ class DatabaseAndLedgerTest {
         assertTrue(diag.contains("Weather=READY"))
         assertTrue(diag.contains("Synthetic test crash"))
 
-        val url = com.personal.vehicleledger.support.FeedbackDiagnostics.buildGitHubIssueUrl(
-            kind = com.personal.vehicleledger.support.FeedbackKind.BUG,
+        val url = FeedbackDiagnostics.buildGitHubIssueUrl(
+            kind = FeedbackKind.BUG,
             summary = "Chart glitch",
             details = "Steps to reproduce",
             diagnostics = diag,
@@ -410,8 +422,8 @@ class DatabaseAndLedgerTest {
         assertTrue(url.startsWith("https://github.com/fazalhassan23/MotoLedger/issues/new?"))
         assertTrue(url.contains("labels=bug"))
 
-        val plain = com.personal.vehicleledger.support.FeedbackDiagnostics.buildPlainReport(
-            kind = com.personal.vehicleledger.support.FeedbackKind.BUG,
+        val plain = FeedbackDiagnostics.buildPlainReport(
+            kind = FeedbackKind.BUG,
             summary = "Chart glitch",
             details = "Steps to reproduce",
             diagnostics = diag,
@@ -497,16 +509,16 @@ class DatabaseAndLedgerTest {
         ))
         val fuel = db.fuelDao().getByVehicle(id).single()
         val fuels = listOf(fuel.copy(id = "unknown", unitPriceDecimal = null), fuel)
-        assertEquals("123.456789", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(null, fuels, tankId))
-        assertEquals("", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(null, fuels, "other-tank"))
-        assertEquals("", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(fuels.first(), fuels, tankId))
-        assertEquals("123.456789", com.personal.vehicleledger.ui.logs.fuelUnitPricePrefill(fuel, emptyList(), tankId))
+        assertEquals("123.456789", fuelUnitPricePrefill(null, fuels, tankId))
+        assertEquals("", fuelUnitPricePrefill(null, fuels, "other-tank"))
+        assertEquals("", fuelUnitPricePrefill(fuels.first(), fuels, tankId))
+        assertEquals("123.456789", fuelUnitPricePrefill(fuel, emptyList(), tankId))
     }
 
     @Test
     fun `service completion links actual cost and failed cost write rolls back all changes`() = runBlocking {
         val id = (repo.createVehicleWithDefaultTank("Service car") as DomainResult.Ok).value
-        val reminder = com.personal.vehicleledger.data.db.ReminderEntity(
+        val reminder = ReminderEntity(
             id = "actual-service", vehicleId = id, title = "Oil change", categoryId = "cat_service",
             dueDate = "2026-02-01", dueOdoM = 5_000_000L, repeatMonths = 6, repeatDistanceM = 5_000_000L,
             status = "ACTIVE", createdMs = 1000L, updatedMs = 1000L,
@@ -525,7 +537,7 @@ class DatabaseAndLedgerTest {
         var failed = false
         try {
             repo.completeReminder(reminder.id, LocalDate.of(2026, 2, 10), 5_200_000L, actualCost = cost)
-        } catch (_: android.database.sqlite.SQLiteException) {
+        } catch (_: SQLiteException) {
             failed = true
         } finally {
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_completion")

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.ActivityCompat
@@ -31,11 +32,14 @@ import com.pvl.domain.GpsSample
 import com.pvl.domain.SampleDecision
 import com.pvl.domain.StillnessFilter
 import com.pvl.domain.TripMath
-import com.pvl.domain.WrongStartDetector
 import com.pvl.domain.WorkRule
+import com.pvl.domain.WrongStartDetector
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDateTime
@@ -60,8 +64,8 @@ class TripTrackingService : LifecycleService() {
     private var runtimeState = TrackingSessionRuntimeState()
     private var hydratedTripId: String? = null
     private var lastNotifUpdateElapsedMs = 0L
-    private var btDisconnectJob: kotlinx.coroutines.Job? = null
-    private val sampleMutex = kotlinx.coroutines.sync.Mutex()
+    private var btDisconnectJob: Job? = null
+    private val sampleMutex = Mutex()
     private var incrementalDistanceM: Double = 0.0
     private var incrementalMovingMs: Long = 0L
     private var stopAnchor: GpsSample? = null
@@ -117,7 +121,7 @@ class TripTrackingService : LifecycleService() {
                 val graceSec = intent.getIntExtra(EXTRA_GRACE_SECONDS, 120).coerceAtLeast(0)
                 btDisconnectJob?.cancel()
                 btDisconnectJob = lifecycleScope.launch(Dispatchers.IO) {
-                    if (graceSec > 0) kotlinx.coroutines.delay(graceSec * 1000L)
+                    if (graceSec > 0) delay(graceSec * 1000L)
                     if (policy == "PAUSE") pauseRecording() else stopAndFinalize(discard = false)
                 }
             }
@@ -383,7 +387,7 @@ class TripTrackingService : LifecycleService() {
                 }?.categoryId
             } else null
 
-            val distanceM = kotlin.math.round(stats.distanceM).toLong()
+            val distanceM = round(stats.distanceM).toLong()
             val stations = db.stationDao().getAll().filter { it.latitude != null && it.longitude != null }
             fun resolvePlaceLabel(lat: Double, lon: Double): String? {
                 val pt = GeoPoint(lat, lon)
@@ -634,7 +638,7 @@ class TripTrackingService : LifecycleService() {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).apply { data = android.net.Uri.parse("pvl://live-trip") },
+            Intent(this, MainActivity::class.java).apply { data = Uri.parse("pvl://live-trip") },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -689,7 +693,7 @@ class TripTrackingService : LifecycleService() {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).apply { data = android.net.Uri.parse("pvl://live-trip") },
+            Intent(this, MainActivity::class.java).apply { data = Uri.parse("pvl://live-trip") },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

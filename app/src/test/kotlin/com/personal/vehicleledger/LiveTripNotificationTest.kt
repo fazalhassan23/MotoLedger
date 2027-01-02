@@ -4,12 +4,11 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.location.Location
 import androidx.core.app.NotificationCompat
-import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.joinAll
+import androidx.test.core.app.ApplicationProvider
 import com.personal.vehicleledger.data.SaveFuelCommand
 import com.personal.vehicleledger.tracking.LiveTripNotification
 import com.personal.vehicleledger.tracking.LiveTripSessionContext
@@ -23,6 +22,8 @@ import com.pvl.domain.FillKind
 import com.pvl.domain.FuelFamily
 import com.pvl.domain.GeoPoint
 import com.pvl.domain.QuantityUnit
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -320,14 +321,14 @@ class LiveTripNotificationTest {
         assertEquals(2, liveNotif.actions?.size ?: 0)
 
         // Pause -> Discard via service actions
-        service.onStartCommand(android.content.Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE), 0, 2)
+        service.onStartCommand(Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_PAUSE), 0, 2)
         service.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
         assertEquals("PAUSED", app.container.db.tripDao().getActiveSession()?.status)
         val pausedNotif = shadowNm.getNotification(TripTrackingService.NOTIF_ID)
         assertEquals(3, pausedNotif.actions?.size ?: 0)
         assertEquals(listOf("Resume", "Stop", "Discard"), pausedNotif.actions.map { it.title.toString() })
 
-        service.onStartCommand(android.content.Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_DISCARD), 0, 3)
+        service.onStartCommand(Intent(app, TripTrackingService::class.java).setAction(TripTrackingService.ACTION_DISCARD), 0, 3)
         service.lifecycleScope.coroutineContext[Job]!!.children.toList().joinAll()
         assertNull(app.container.db.tripDao().getActiveSession())
         assertNull(app.container.db.tripDao().getById(tripId))

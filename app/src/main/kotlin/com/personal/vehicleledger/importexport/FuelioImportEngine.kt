@@ -8,102 +8,18 @@ import com.personal.vehicleledger.data.MediaStoreManager
 import com.personal.vehicleledger.data.db.*
 import com.pvl.domain.*
 import com.pvl.domain.archive.SafeZip
-import com.pvl.domain.archive.ScannedFuelioArchive
 import com.pvl.domain.fuelio.*
-import com.pvl.domain.importer.ImportQuestion
 import com.pvl.domain.importer.ImportScanner
 import com.pvl.domain.importer.ImportSource
 import com.pvl.domain.importer.VehicleStaging
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-
-enum class ImportMode { MERGE, REPLACE }
-enum class ConflictChoice { KEEP_LOCAL, USE_SOURCE, CREATE_NEW, SKIP }
-
-@Serializable
-data class ReconciliationReport(
-    val sessionId: String,
-    val sourceName: String,
-    val sourceHash: String,
-    val adapterVersion: String,
-    val mode: String,
-    val vehicleCount: Int,
-    val tankCount: Int,
-    val fuelCount: Int,
-    val costCategoryCount: Int,
-    val actualCostCount: Int,
-    val templateCount: Int,
-    val reminderCandidateCount: Int,
-    val stationCount: Int,
-    val mediaCount: Int,
-    val attachmentCount: Int,
-    val gpxTripCount: Int,
-    val unknownMemberCount: Int,
-    val outcomeCounts: Map<String, Int>,
-    val sourceFuelPaid: String,
-    val targetFuelPaid: String,
-    val sourceExpense: String,
-    val targetExpense: String,
-    val sourceIncome: String,
-    val targetIncome: String,
-    val unresolvedReasons: List<String>,
-    val passed: Boolean,
-    val tripLogCount: Int = 0,
-    val linkedRouteCount: Int = 0,
-    val sourceApp: String = ImportSource.FUELIO.displayName,
-)
-
-data class ClassifiedOutcome(
-    val outcome: RowOutcome,
-    val effectiveStatus: RowStatus,
-    val existingTargetId: String?,
-    val conflictReason: String?,
-)
-
-data class VehicleBindingChoice(
-    val fileMember: String,
-    val stagedVehicle: StagedVehicle?,
-    val matchedVehicleId: String?, // null = create new vehicle
-    /** The file names no vehicle and there are some to choose from, so guessing could mix up two vehicles. */
-    val needsChoice: Boolean = false,
-)
-
-data class ImportPreview(
-    val sessionId: String,
-    val sourceName: String,
-    val sourceNamespace: String,
-    val sourceBytes: ByteArray,
-    val options: MappingOptions,
-    val scanned: ScannedFuelioArchive,
-    val vehicleChoices: List<VehicleBindingChoice>,
-    val classifiedOutcomes: List<ClassifiedOutcome>,
-    val unresolvedMessages: List<String>,
-) {
-    /** Questions the file raises that [options] does not answer yet. Committing is refused until this is empty. */
-    val openQuestions: Set<ImportQuestion>
-        get() = scanned.questions.filterTo(linkedSetOf()) {
-            when (it) {
-                ImportQuestion.DISTANCE_UNIT -> options.distanceUnitOverride == null
-                ImportQuestion.VOLUME_UNIT -> options.quantityUnitOverride == null
-                ImportQuestion.DATE_ORDER -> options.dateOrder == null
-                ImportQuestion.PRICE_MEANING -> options.priceMeaning == null
-            }
-        }
-}
-
-data class ApprovedImportPlan(
-    val preview: ImportPreview,
-    val mode: ImportMode = ImportMode.MERGE,
-    val vehicleOverrides: Map<String, String?> = emptyMap(), // fileMember -> targetVehicleId (null = create new)
-    val conflictResolutions: Map<String, ConflictChoice> = emptyMap(), // sourceKey -> choice
-    val allowUnresolved: Boolean = false,
-    val newVehicleNames: Map<String, String> = emptyMap(), // fileMember -> name for a vehicle created by this import
-)
+import kotlin.math.round
 
 /**
  * FR-22 migration engine for Fuelio backups and the exports listed in [ImportSource]: SAF staging ->
@@ -221,7 +137,7 @@ class FuelioImportEngine(
     private suspend fun findRecorded(file: FuelioFile, vehicleId: String, options: MappingOptions): Map<String, String> {
         val vehicleUnit = db.vehicleDao().getById(vehicleId)?.let { runCatching { DistanceUnit.valueOf(it.distanceUnit) }.getOrNull() } ?: DistanceUnit.KM
         val odometers = db.odometerDao().getValidObservations(vehicleId).associate { it.id to it.rawM }
-        fun quantityKey(value: BigDecimal) = value.setScale(2, java.math.RoundingMode.HALF_EVEN).plain()
+        fun quantityKey(value: BigDecimal) = value.setScale(2, RoundingMode.HALF_EVEN).plain()
         fun toWholeUnit(metres: Long?) = metres?.let { Math.round(it / 1000.0) }
 
         val fuels = db.fuelDao().getByVehicle(vehicleId).mapNotNull { f ->
@@ -803,7 +719,7 @@ class FuelioImportEngine(
                             startLocal = startIso,
                             endLocal = endIso,
                             zone = preview.options.zone,
-                            distanceM = st.distanceM ?: matchedTrack?.let { kotlin.math.round(it.distanceM).toLong() },
+                            distanceM = st.distanceM ?: matchedTrack?.let { round(it.distanceM).toLong() },
                             activeDurationMs = st.durationMs ?: matchedTrack?.durationMs,
                             maxSpeedMps = st.topSpeedMps,
                             startLabel = st.startLabel,
@@ -903,7 +819,7 @@ class FuelioImportEngine(
                                 startLocal = startIso,
                                 endLocal = gpx.track.endTime?.toString(),
                                 zone = preview.options.zone,
-                                distanceM = kotlin.math.round(gpx.track.distanceM).toLong(),
+                                distanceM = round(gpx.track.distanceM).toLong(),
                                 activeDurationMs = gpx.track.durationMs,
                                 notes = "Imported GPX candidate from ${gpx.archivePath}",
                                 sourceRouteQuality = if (gpx.track.hasMissingTimestamps) "MISSING_TIMESTAMPS" else "VALID",

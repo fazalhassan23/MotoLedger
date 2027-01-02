@@ -8,10 +8,8 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -25,8 +23,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -35,6 +35,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.fragment.app.FragmentActivity
 import com.personal.vehicleledger.ui.MainViewModel
 import com.personal.vehicleledger.ui.navigation.AppNavHost
@@ -145,10 +148,10 @@ class MainActivity : FragmentActivity() {
                                 // Only for a phone that has no screen lock left. Otherwise this would open the app to anyone.
                                 if (lockError != null && !hasScreenLock()) {
                                     Spacer(Modifier.height(8.dp))
-                                    androidx.compose.material3.OutlinedButton(
+                                    OutlinedButton(
                                         onClick = {
                                             runCatching {
-                                                startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+                                                startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                                             }
                                         },
                                         shape = RoundedCornerShape(14.dp),
@@ -156,7 +159,7 @@ class MainActivity : FragmentActivity() {
                                         Text("Open phone settings")
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    androidx.compose.material3.TextButton(
+                                    TextButton(
                                         onClick = {
                                             vm.updatePrefs { it.copy(biometricLock = false) }
                                             lockError = null

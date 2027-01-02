@@ -922,8 +922,8 @@ class LedgerRepository(
             when (val check = Odometer.check(points, tripTime, 0, newLogical)) {
                 is Odometer.Check.HigherThanNext -> {
                     val du = runCatching { DistanceUnit.valueOf(v.distanceUnit) }.getOrDefault(DistanceUnit.KM)
-                    val propDisp = du.fromMetres(newLogical).setScale(1, java.math.RoundingMode.HALF_EVEN).plain()
-                    val nextDisp = du.fromMetres(check.next.logicalM).setScale(1, java.math.RoundingMode.HALF_EVEN).plain()
+                    val propDisp = du.fromMetres(newLogical).setScale(1, RoundingMode.HALF_EVEN).plain()
+                    val nextDisp = du.fromMetres(check.next.logicalM).setScale(1, RoundingMode.HALF_EVEN).plain()
                     return@withTransaction DomainResult.Err(
                         DomainError.Validation(
                             "odometer",

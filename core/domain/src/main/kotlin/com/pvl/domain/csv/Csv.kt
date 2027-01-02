@@ -1,5 +1,6 @@
 package com.pvl.domain.csv
 
+import java.io.BufferedReader
 import java.io.Reader
 
 data class CsvRecord(val recordNo: Int, val fields: List<String>)
@@ -16,7 +17,7 @@ class CsvParser(
     private val maxFields: Int = 2_000,
 ) {
     fun parse(reader: Reader, onRecord: (CsvRecord) -> Unit) {
-        val r = if (reader is java.io.BufferedReader) reader else reader.buffered()
+        val r = if (reader is BufferedReader) reader else reader.buffered()
         val field = StringBuilder()
         val fields = ArrayList<String>()
         var inQuotes = false
